@@ -22,7 +22,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
         public function is_sdk_provider()
         {
-            return in_array( $this->get_provider_id(), Better_Messages_AI_Provider_Factory::PROVIDERS, true );
+            return Better_Messages_AI_Provider_Factory::is_sdk( $this->get_provider_id() );
         }
 
         public static function ai()
@@ -35,6 +35,11 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             return 'better-messages:bot:' . (int) $bot_id;
         }
 
+        public static function key_owner( $bot_id, $provider_id )
+        {
+            return (int) $bot_id > 0 ? self::owner( $bot_id ) : '';
+        }
+
         public function sdk()
         {
             $ai = self::ai();
@@ -43,7 +48,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 return null;
             }
 
-            return $ai->provider( $this->get_provider_id(), $this->api_key, $this->bot_id > 0 ? self::owner( $this->bot_id ) : '' );
+            return $ai->provider( $this->get_provider_id(), $this->api_key, self::key_owner( $this->bot_id, $this->get_provider_id() ) );
         }
 
         public function get_api_key()
@@ -55,7 +60,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $ai = self::ai();
 
             if ( $ai ) {
-                $key = $ai->keys()->get( $this->get_provider_id(), $this->bot_id > 0 ? self::owner( $this->bot_id ) : '' );
+                $key = $ai->keys()->get( $this->get_provider_id(), self::key_owner( $this->bot_id, $this->get_provider_id() ) );
 
                 if ( '' !== $key ) {
                     return $key;
@@ -102,7 +107,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
         public function check_api_key()
         {
             $sdk   = $this->sdk();
-            $owner = $this->bot_id > 0 ? self::owner( $this->bot_id ) : '';
+            $owner = self::key_owner( $this->bot_id, $this->get_provider_id() );
 
             if ( ! $sdk || '' === $sdk->key() ) {
                 if ( '' === $owner ) {
@@ -112,6 +117,16 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             }
 
             $result = $sdk->check();
+
+            if ( is_wp_error( $result ) && Better_Messages_AI_Provider_Factory::is_preset( $this->get_provider_id() ) ) {
+                $data = $result->get_error_data();
+
+                if ( is_array( $data ) && isset( $data['why'] ) && 'tools' === $data['why'] ) {
+                    $result = true;
+                } else if ( 'model' === WordPlus_SDK_AI_Http::kind_of( $result ) ) {
+                    return;
+                }
+            }
 
             if ( null === $this->api_key ) {
                 if ( is_wp_error( $result ) ) {
@@ -572,7 +587,45 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 return;
             }
 
-            yield from $sdk->respond( $request );
+            yield from $sdk->respond( $this->with_tools( $request, $bot_id, $message ) );
+        }
+
+        protected function with_tools( array $request, $bot_id, $message )
+        {
+            if ( ! isset( Better_Messages()->ai ) || empty( Better_Messages()->ai->tools ) || ! $this->is_sdk_provider() ) {
+                return $request;
+            }
+
+            $settings = Better_Messages()->ai->get_bot_settings( $bot_id );
+            $given    = Better_Messages()->ai->tools->for_bot( (int) $bot_id, $settings, array(
+                'thread_id'  => isset( $message->thread_id ) ? (int) $message->thread_id : 0,
+                'message_id' => isset( $message->id ) ? (int) $message->id : 0,
+                'user_id'    => isset( $message->sender_id ) ? (int) $message->sender_id : 0,
+            ) );
+
+            if ( null === $given ) {
+                return $request;
+            }
+
+            $request['tools']     = $given['tools'];
+            $request['call_tool'] = $given['call_tool'];
+
+            return $request;
+        }
+
+        protected function keep_sources( $message_id, $ai_message_id, $answer = null )
+        {
+            if ( ! isset( Better_Messages()->ai ) || empty( Better_Messages()->ai->tools ) ) {
+                return array();
+            }
+
+            $sources = Better_Messages()->ai->tools->take_sources( (int) $message_id, $answer );
+
+            if ( ! empty( $sources ) && $ai_message_id > 0 ) {
+                Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_sources', $sources );
+            }
+
+            return $sources;
         }
 
         public function preview( $bot_id, $bot_user, $message, $ai_message_id = 0, $stream = true )
@@ -586,7 +639,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
             $request = $this->build_request( $bot_id, $bot_user, $message, $ai_message_id, $stream );
 
-            return is_wp_error( $request ) ? $request : $sdk->preview( $request );
+            return is_wp_error( $request ) ? $request : $sdk->preview( $this->with_tools( $request, $bot_id, $message ) );
         }
 
         protected function conversation( $bot_id, $bot_user, $message, $bot_settings )
@@ -1042,6 +1095,84 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             return $result;
         }
 
+        private function answer_cap_reached( $bot_id, $message_id, $ai_user_id, $ai_thread_id, $recipient_user_id, array $reached )
+        {
+            $caps   = Better_Messages()->ai->caps;
+            $words  = $caps->words();
+            $reason = $caps->reason( $reached );
+
+            Better_Messages()->functions->delete_message_meta( $message_id, 'ai_waiting_for_response' );
+            Better_Messages()->functions->delete_thread_meta( $ai_thread_id, 'ai_waiting_for_response' );
+
+            if ( $this->is_group_thread( $ai_thread_id ) ) {
+                Better_Messages()->functions->add_message_meta( $message_id, 'ai_response_error', $words );
+
+                if ( ! empty( Better_Messages()->ai->failures ) ) {
+                    Better_Messages()->ai->failures->group_notice( $bot_id, $ai_user_id, $ai_thread_id, $message_id, $words, $reason );
+                }
+            } else {
+                $ai_message_id = (int) Better_Messages()->functions->get_message_meta( $message_id, 'ai_response_id' );
+
+                if ( $ai_message_id > 0 && Better_Messages()->functions->get_message( $ai_message_id ) ) {
+                    Better_Messages()->functions->update_message( array(
+                        'sender_id'  => $ai_user_id,
+                        'thread_id'  => $ai_thread_id,
+                        'message_id' => $ai_message_id,
+                        'content'    => '<!-- BM-AI -->' . $words,
+                    ) );
+                } else {
+                    $ai_message_id = Better_Messages()->functions->new_message( array(
+                        'sender_id'       => $ai_user_id,
+                        'thread_id'       => $ai_thread_id,
+                        'content'         => '<!-- BM-AI -->' . $words,
+                        'count_unread'    => true,
+                        'return'          => 'message_id',
+                        'error_type'      => 'wp_error',
+                        'skip_moderation' => true,
+                        'meta_data'       => array( 'ai_response_for' => (int) $message_id ),
+                    ) );
+
+                    if ( is_wp_error( $ai_message_id ) ) {
+                        $ai_message_id = 0;
+                    } else {
+                        Better_Messages()->functions->update_message_meta( $message_id, 'ai_response_id', $ai_message_id );
+                    }
+                }
+
+                if ( $ai_message_id > 0 ) {
+                    Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_provider', $this->get_provider_id() );
+                    Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_status', 'failed' );
+                    Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_error', $reason );
+                    Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_error_kind', Better_Messages_AI_Caps::KIND );
+                    Better_Messages()->functions->delete_message_meta( $ai_message_id, 'ai_last_ping' );
+                }
+            }
+
+            $this->record_failure( $bot_id, 'reply', $reason, Better_Messages_AI_Caps::KIND, $ai_thread_id, $message_id, $recipient_user_id );
+
+            do_action( 'better_messages_thread_self_update', $ai_thread_id, $recipient_user_id );
+            do_action( 'better_messages_thread_updated', $ai_thread_id, $recipient_user_id );
+        }
+
+        public function record_failure( $bot_id, $area, $error, $kind = '', $thread_id = 0, $message_id = 0, $user_id = 0, $model = '' )
+        {
+            if ( ! isset( Better_Messages()->ai ) || empty( Better_Messages()->ai->failures ) ) {
+                return 0;
+            }
+
+            return Better_Messages()->ai->failures->record( array(
+                'bot_id'     => (int) $bot_id,
+                'area'       => $area,
+                'error'      => $error,
+                'kind'       => $kind,
+                'provider'   => $this->get_provider_id(),
+                'model'      => $model,
+                'thread_id'  => (int) $thread_id,
+                'message_id' => (int) $message_id,
+                'user_id'    => (int) $user_id,
+            ) );
+        }
+
         public function process_reply( $bot_id, $message_id )
         {
             $lock = Better_Messages()->functions->lock( 'ai_reply|' . (int) $message_id, 0 );
@@ -1090,6 +1221,14 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $ai_user_id    = absint( $bot_user->id ) * -1;
             $ai_thread_id  = $message->thread_id;
 
+            $caps    = isset( Better_Messages()->ai->caps ) ? Better_Messages()->ai->caps : null;
+            $reached = $caps ? $caps->reached( $bot_id ) : null;
+
+            if ( $reached ) {
+                $this->answer_cap_reached( $bot_id, $message_id, $ai_user_id, $ai_thread_id, $recipient_user_id, $reached );
+                return;
+            }
+
             if ( Better_Messages()->websocket ) {
                 Better_Messages()->websocket->send_typing( $ai_thread_id, $ai_user_id );
             }
@@ -1116,6 +1255,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $parts = [];
             $meta  = null;
             $error = null;
+            $error_kind = '';
             $last_typing = time();
 
             while ( $dataProvider->valid() ) {
@@ -1123,6 +1263,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
                 if ( is_array( $part ) && $part[0] === 'error' ) {
                     $error = $part[1];
+                    $error_kind = isset( $part[2] ) ? (string) $part[2] : '';
                     break;
                 }
 
@@ -1149,6 +1290,19 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             if ( $error !== null ) {
                 $user_error = $this->get_user_friendly_error( $error );
                 Better_Messages()->functions->add_message_meta( $message_id, 'ai_response_error', $user_error );
+
+                $this->record_failure( $bot_id, 'group_reply', $error, $error_kind, $ai_thread_id, $message_id, $recipient_user_id );
+
+                if ( isset( Better_Messages()->ai->failures ) && Better_Messages()->ai->failures ) {
+                    $notice_id = Better_Messages()->ai->failures->group_notice( $bot_id, $ai_user_id, $ai_thread_id, $message_id, $user_error, $error );
+
+                    if ( $notice_id ) {
+                        Better_Messages()->functions->update_message_meta( $notice_id, 'ai_provider', $this->get_provider_id() );
+                        do_action( 'better_messages_thread_self_update', $ai_thread_id, $recipient_user_id );
+                        do_action( 'better_messages_thread_updated', $ai_thread_id, $recipient_user_id );
+                    }
+                }
+
                 return;
             }
 
@@ -1159,6 +1313,13 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $raw_text = implode( '', $parts );
             $content = '<!-- BM-AI -->' . $this->convert_mention_placeholders( htmlentities( $raw_text ) );
 
+            $answer_meta = [ 'ai_response_for' => (int) $message_id ];
+            $sources     = $this->keep_sources( $message_id, 0, $raw_text );
+
+            if ( ! empty( $sources ) ) {
+                $answer_meta['ai_sources'] = $sources;
+            }
+
             $ai_message_id = Better_Messages()->functions->new_message( [
                 'sender_id'    => $ai_user_id,
                 'thread_id'    => $ai_thread_id,
@@ -1167,7 +1328,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 'return'       => 'message_id',
                 'error_type'   => 'wp_error',
                 'skip_moderation' => true,
-                'meta_data'    => [ 'ai_response_for' => (int) $message_id ]
+                'meta_data'    => $answer_meta
             ] );
 
             if ( is_wp_error( $ai_message_id ) ) {
@@ -1290,17 +1451,23 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                     'content'    => '<!-- BM-AI -->' . $user_error
                 ];
 
+                Better_Messages()->functions->add_message_meta( $ai_message_id, 'ai_response_error', $raw_error );
+                Better_Messages()->functions->add_message_meta( $message_id, 'ai_response_error', $raw_error );
+
+                if ( isset( Better_Messages()->ai->retry ) && Better_Messages()->ai->retry ) {
+                    Better_Messages()->ai->retry->failed( $bot_id, $message_id, $ai_message_id, isset( $done['kind'] ) ? (string) $done['kind'] : '', $raw_error );
+                }
+
                 Better_Messages()->functions->update_message( $args );
 
                 Better_Messages()->functions->delete_message_meta( $message_id, 'ai_waiting_for_response' );
                 Better_Messages()->functions->delete_thread_meta( $ai_thread_id, 'ai_waiting_for_response' );
                 do_action( 'better_messages_thread_self_update', $ai_thread_id, $recipient_user_id );
                 do_action( 'better_messages_thread_updated', $ai_thread_id, $recipient_user_id );
-
-                Better_Messages()->functions->add_message_meta( $ai_message_id, 'ai_response_error', $raw_error );
-                Better_Messages()->functions->add_message_meta( $message_id, 'ai_response_error', $raw_error );
                 Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_status', 'failed' );
                 Better_Messages()->functions->delete_message_meta( $ai_message_id, 'ai_last_ping' );
+
+                $this->record_failure( $bot_id, 'reply', $raw_error, isset( $done['kind'] ) ? (string) $done['kind'] : '', $ai_thread_id, $ai_message_id, $recipient_user_id );
 
                 return;
             }
@@ -1311,6 +1478,8 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 'message_id' => $ai_message_id,
                 'content'    => '<!-- BM-AI -->' . $this->convert_mention_placeholders( htmlentities( $done['text'] ) )
             ];
+
+            $this->keep_sources( $message_id, $ai_message_id, (string) $done['text'] );
 
             Better_Messages()->functions->update_message( $args );
 

@@ -1,6 +1,20 @@
 <?php
 defined( 'ABSPATH' ) || exit;
 
+if ( ! class_exists( 'WordPlus_SDK_AI_Refused' ) ) {
+    final class WordPlus_SDK_AI_Refused extends \Exception
+    {
+        public $error;
+
+        public function __construct( WP_Error $error )
+        {
+            parent::__construct( $error->get_error_message() );
+
+            $this->error = $error;
+        }
+    }
+}
+
 if ( ! class_exists( 'WordPlus_SDK_AI_Http' ) ) {
     final class WordPlus_SDK_AI_Http
     {
@@ -46,14 +60,78 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Http' ) ) {
                 || $e instanceof \RuntimeException;
         }
 
-        public static function client( $base, array $headers = array(), $provider = '', $json = true )
+        public static function client( $base, array $headers = array(), $provider = '', $json = true, $credentials = 'live' )
         {
             $options = array(
                 'base_uri' => $base,
                 'headers'  => $json ? array_merge( array( 'Content-Type' => 'application/json' ), $headers ) : $headers,
             );
 
-            return new \WordPlusSDK\GuzzleHttp\Client( (array) apply_filters( 'wordplus_ai_http_options', $options, (string) $provider ) );
+            $options = (array) apply_filters( 'wordplus_ai_http_options', $options, (string) $provider );
+
+            $stack = isset( $options['handler'] ) && is_callable( $options['handler'] ) ? new \WordPlusSDK\GuzzleHttp\HandlerStack( $options['handler'] ) : \WordPlusSDK\GuzzleHttp\HandlerStack::create();
+            $stack->push( self::gate( (string) $provider, (string) $credentials ), 'wordplus_gate' );
+            $stack->push( self::noted( (string) $provider ), 'wordplus_service_log' );
+
+            $options['handler'] = $stack;
+
+            return new \WordPlusSDK\GuzzleHttp\Client( $options );
+        }
+
+        private static function noted( $provider )
+        {
+            return function ( callable $handler ) use ( $provider ) {
+                return function ( $request, array $options ) use ( $handler, $provider ) {
+                    return $handler( $request, $options )->then( function ( $response ) use ( $provider ) {
+                        self::heard( $provider, is_object( $response ) && method_exists( $response, 'getStatusCode' ) ? (int) $response->getStatusCode() : 200, '' );
+
+                        return $response;
+                    }, function ( $reason ) use ( $provider ) {
+                        if ( ! $reason instanceof WordPlus_SDK_AI_Refused ) {
+                            self::heard( $provider, self::status( $reason ), self::message( $reason ), self::unanswered( $reason ) );
+                        }
+
+                        return \WordPlusSDK\GuzzleHttp\Promise\Create::rejectionFor( $reason );
+                    } );
+                };
+            };
+        }
+
+        private static function heard( $provider, $status, $message, $unanswered = false )
+        {
+            if ( ! method_exists( 'WordPlus_SDK', 'service_log' ) || ! method_exists( WordPlus_SDK::service_log( 'wordplus_ai_log' ), 'heard' ) ) {
+                return;
+            }
+
+            $log   = WordPlus_SDK::service_log( 'wordplus_ai_log' );
+            $which = '' !== (string) $provider ? (string) $provider : 'ai';
+
+            if ( $status >= 200 && $status < 400 ) {
+                $log->ok( $which );
+                return;
+            }
+
+            $kinds = array( 'key' => 'keys', 'quota' => 'account', 'rate' => 'limit', 'down' => 0 === $status ? 'unreachable' : 'down' );
+            $kind  = $unanswered ? 'down' : self::kind( $status, (string) $message );
+
+            if ( isset( $kinds[ $kind ] ) ) {
+                $log->failed( 'ai_' . $kind, $status > 0 ? sprintf( 'HTTP %d', $status ) : '', array( 'provider' => $which, 'kind' => $kinds[ $kind ], 'status' => (int) $status ) );
+            }
+        }
+
+        private static function gate( $provider, $credentials )
+        {
+            return function ( callable $handler ) use ( $provider, $credentials ) {
+                return function ( $request, array $options ) use ( $handler, $provider, $credentials ) {
+                    $allowed = method_exists( 'WordPlus_SDK', 'gate' ) ? WordPlus_SDK::gate( array( 'part' => 'ai', 'service' => '' !== $provider ? $provider : 'ai', 'credentials' => 'own' === $credentials ? 'own' : 'live', 'does' => 'money' ) ) : true;
+
+                    if ( is_wp_error( $allowed ) ) {
+                        return \WordPlusSDK\GuzzleHttp\Promise\Create::rejectionFor( new WordPlus_SDK_AI_Refused( $allowed ) );
+                    }
+
+                    return $handler( $request, $options );
+                };
+            };
         }
 
         public static function message( $e )

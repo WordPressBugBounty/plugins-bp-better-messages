@@ -413,6 +413,25 @@ class Better_Messages_Privacy {
             );
         }
 
+        $calls_text = array();
+
+        if ( class_exists( 'Better_Messages_Calls' ) ) {
+            $calls_text[] = __( 'When you call another member, a message in your conversation keeps who called, when, and how long the call lasted.', 'bp-better-messages' );
+        }
+
+        if ( class_exists( 'Better_Messages_Calls_Group' ) && function_exists( 'Better_Messages_Group_Calls_Log' ) && Better_Messages_Group_Calls_Log()->ready() ) {
+            $days = Better_Messages_Group_Calls_Log()->keep_days();
+
+            $calls_text[] = __( 'When you start or join a group call, the site keeps which conversation it was in, who started it, who joined it, and when it started and ended.', 'bp-better-messages' );
+            $calls_text[] = $days > 0
+                ? sprintf( _n( 'The record of a group call is deleted after %d day.', 'The record of a group call is deleted after %d days.', $days, 'bp-better-messages' ), $days )
+                : __( 'The record of a group call is kept until its conversation is deleted.', 'bp-better-messages' );
+        }
+
+        if ( ! empty( $calls_text ) ) {
+            $sections[] = sprintf( '<h4>%s</h4><p>%s</p>', __( 'Calls', 'bp-better-messages' ), implode( ' ', $calls_text ) );
+        }
+
         $sections[] = sprintf(
             '<h4>%s</h4><p>%s</p>',
             __( 'Data retention and your rights', 'bp-better-messages' ),

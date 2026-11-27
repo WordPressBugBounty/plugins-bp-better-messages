@@ -590,7 +590,9 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             ON ( {$wpdb->posts}.ID = mt1.post_id )
             LEFT JOIN {$wpdb->postmeta} AS mt_fwd
             ON ( {$wpdb->posts}.ID = mt_fwd.post_id AND mt_fwd.meta_key = 'bp-better-messages-last-forwarded' )
-            WHERE 1=1
+            LEFT JOIN {$wpdb->postmeta} AS mt_sched
+            ON ( {$wpdb->posts}.ID = mt_sched.post_id AND mt_sched.meta_key = 'better-messages-scheduled' )
+            WHERE mt_sched.meta_id IS NULL
             AND ( ( {$wpdb->postmeta}.meta_key = 'bp-better-messages-attachment'
             AND {$wpdb->postmeta}.meta_value = '1' )
             AND ( mt1.meta_key = 'bp-better-messages-upload-time'
@@ -1547,7 +1549,40 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                     continue;
                 }
 
-                if ( Better_Messages()->functions->check_access( $thread_id, $user_id ) ) {
+                if ( Better_Messages()->functions->check_access( $thread_id, $user_id )
+                    && Better_Messages()->functions->can_read_chat_messages( $thread_id, $user_id ) ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public function can_read_in_thread( int $attachment_id, int $thread_id, int $user_id ): bool {
+            global $wpdb;
+
+            if ( ! Better_Messages()->functions->check_access( $thread_id, $user_id )
+                || ! Better_Messages()->functions->can_read_chat_messages( $thread_id, $user_id ) ) {
+                return false;
+            }
+
+            $message_ids = array_filter( array_map( 'intval', (array) get_post_meta( $attachment_id, 'bp-better-messages-message-id' ) ) );
+
+            if ( empty( $message_ids ) ) {
+                return true;
+            }
+
+            $rows = $wpdb->get_results( $wpdb->prepare(
+                "SELECT `sender_id`, `is_pending` FROM `" . bm_get_table('messages') . "` WHERE `thread_id` = %d AND `id` IN (" . implode( ',', $message_ids ) . ")",
+                $thread_id
+            ) );
+
+            if ( empty( $rows ) ) {
+                return true;
+            }
+
+            foreach ( $rows as $row ) {
+                if ( (int) $row->is_pending !== 1 || (int) $row->sender_id === $user_id ) {
                     return true;
                 }
             }
@@ -1596,7 +1631,7 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                         );
                     }
                 } else {
-                    $has_access = Better_Messages()->functions->check_access( $thread_id, $user_id );
+                    $has_access = $this->can_read_in_thread( $attachment_id, $thread_id, $user_id );
                     if ( ! $has_access ) {
                         $has_access = $this->can_open_through_messages( $attachment_id, $user_id, $thread_id );
                     }

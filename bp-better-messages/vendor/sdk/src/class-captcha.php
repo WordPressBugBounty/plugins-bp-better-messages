@@ -56,7 +56,9 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
                     'by'       => '',
                     'work_key' => '',
                     'imported' => false,
+                    'kept'     => array(),
                 ), $all );
+                $this->all['kept'] = is_array( $this->all['kept'] ) ? $this->all['kept'] : array();
             }
 
             return $this->all;
@@ -136,6 +138,14 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
             return '' === $sealed ? '' : self::open( $sealed );
         }
 
+        private function unopened()
+        {
+            $provider = $this->provider();
+
+            return null !== $provider && $provider->needs_keys() && '' === self::constant( 'secret' )
+                && '' !== (string) $this->all()['secret'] && '' === $this->secret();
+        }
+
         public function ready()
         {
             $provider = $this->provider();
@@ -147,14 +157,52 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
             return ! $provider->needs_keys() || ( '' !== $this->site_key() && '' !== $this->secret() );
         }
 
-        public function client( $place = '' )
+        public function in_use( $fallback = '' )
         {
-            if ( ! $this->ready() ) {
+            if ( $this->ready() ) {
+                return $this->provider();
+            }
+
+            $all = $this->providers();
+            $id  = (string) $fallback;
+
+            return '' !== $id && isset( $all[ $id ] ) && ! $all[ $id ]->needs_keys() ? $all[ $id ] : null;
+        }
+
+        const PRIVACY = array(
+            'turnstile'           => 'https://www.cloudflare.com/privacypolicy/',
+            'recaptcha'           => 'https://policies.google.com/privacy',
+            'recaptcha-invisible' => 'https://policies.google.com/privacy',
+            'recaptcha-v3'        => 'https://policies.google.com/privacy',
+            'hcaptcha'            => 'https://www.hcaptcha.com/privacy',
+            'friendly'            => 'https://friendlycaptcha.com/legal/privacy-end-users/',
+        );
+
+        public function privacy_url( $fallback = '' )
+        {
+            $provider = $this->in_use( $fallback );
+
+            if ( null === $provider || $provider->self_hosted() ) {
+                return '';
+            }
+
+            return (string) apply_filters( 'wordplus_captcha_privacy_url', isset( self::PRIVACY[ $provider->id() ] ) ? self::PRIVACY[ $provider->id() ] : '', $provider->id() );
+        }
+
+        private function own( WordPlus_SDK_Captcha_Provider $provider )
+        {
+            return $this->ready() && $this->provider() === $provider;
+        }
+
+        public function client( $place = '', $fallback = '' )
+        {
+            $provider = $this->in_use( $fallback );
+
+            if ( null === $provider ) {
                 return null;
             }
 
-            $provider = $this->provider();
-            $client   = $provider->client( $provider->needs_keys() ? $this->site_key() : '' );
+            $client = $provider->client( $provider->needs_keys() ? $this->site_key() : '' );
 
             $client['action'] = self::action( (string) $place );
 
@@ -170,14 +218,21 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
             return substr( (string) preg_replace( '/[^A-Za-z0-9_]+/', '_', (string) $place ), 0, 32 );
         }
 
-        public function verify( $token, $place = '' )
+        public function verify( $token, $place = '', $fallback = '' )
         {
-            if ( ! $this->ready() ) {
+            $provider = $this->in_use( $fallback );
+
+            if ( null === $provider ) {
+                if ( $this->unopened() ) {
+                    $this->mark( false, 'secret' );
+
+                    return array( 'result' => 'unavailable', 'code' => 'secret' );
+                }
+
                 return array( 'result' => 'off', 'code' => '' );
             }
 
-            $provider = $this->provider();
-            $token    = trim( (string) $token );
+            $token = trim( (string) $token );
 
             if ( '' === $token ) {
                 return array( 'result' => 'fail', 'code' => 'missing' );
@@ -192,6 +247,20 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
             $answer = $provider->verify( $token, $secret, $this->site_key(), $ip, (string) $place, $this->all() );
             $answer = array_merge( array( 'result' => 'unavailable', 'code' => '' ), is_array( $answer ) ? $answer : array() );
 
+            if ( ! $this->own( $provider ) ) {
+                return $answer;
+            }
+
+            if ( 'work' !== $provider->kind() && method_exists( 'WordPlus_SDK', 'service_log' ) && method_exists( WordPlus_SDK::service_log( 'wordplus_antispam_log' ), 'heard' ) ) {
+                $log = WordPlus_SDK::service_log( 'wordplus_antispam_log' );
+
+                if ( 'unavailable' === $answer['result'] ) {
+                    $log->failed( 'captcha_' . ( '' !== (string) $answer['code'] ? (string) $answer['code'] : 'unavailable' ), (string) $answer['code'], array( 'provider' => (string) $provider->id(), 'kind' => 'secret' === $answer['code'] ? 'keys' : 'unreachable' ) );
+                } else {
+                    $log->ok( (string) $provider->id() );
+                }
+            }
+
             if ( 'unavailable' === $answer['result'] && 'secret' === $answer['code'] ) {
                 $this->mark( false, 'secret' );
             } else if ( 'pass' === $answer['result'] && ! $this->all()['working'] ) {
@@ -201,9 +270,9 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
             return $answer;
         }
 
-        public function check( $token, $place = '' )
+        public function check( $token, $place = '', $fallback = '' )
         {
-            $answer = $this->verify( $token, $place );
+            $answer = $this->verify( $token, $place, $fallback );
 
             if ( 'pass' === $answer['result'] || 'off' === $answer['result'] ) {
                 return true;
@@ -242,8 +311,29 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
             $providers = $this->providers();
 
             if ( array_key_exists( 'provider', $fields ) ) {
-                $id              = sanitize_key( (string) $fields['provider'] );
-                $all['provider'] = isset( $providers[ $id ] ) ? $id : '';
+                $id     = sanitize_key( (string) $fields['provider'] );
+                $id     = isset( $providers[ $id ] ) ? $id : '';
+                $before = (string) $all['provider'];
+
+                if ( $id !== $before ) {
+                    if ( '' !== $before && ( '' !== (string) $all['site_key'] || '' !== (string) $all['secret'] ) ) {
+                        $all['kept'][ $before ] = array( 'site_key' => (string) $all['site_key'], 'secret' => (string) $all['secret'], 'end' => (string) $all['end'] );
+                    }
+
+                    $back            = isset( $all['kept'][ $id ] ) && is_array( $all['kept'][ $id ] ) ? $all['kept'][ $id ] : array();
+                    $all['site_key'] = (string) ( $back['site_key'] ?? '' );
+                    $all['secret']   = (string) ( $back['secret'] ?? '' );
+                    $all['end']      = (string) ( $back['end'] ?? '' );
+                    $all['working']  = true;
+                    $all['kind']     = '';
+                    unset( $all['kept'][ $id ] );
+                }
+
+                $all['provider'] = $id;
+            }
+
+            if ( ! empty( $fields['clear_kept'] ) ) {
+                unset( $all['kept'][ sanitize_key( (string) $fields['clear_kept'] ) ] );
             }
 
             if ( array_key_exists( 'site_key', $fields ) ) {
@@ -315,12 +405,66 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
                     'end' => '' !== $secret_constant ? ( strlen( $secret_constant ) > 8 ? substr( $secret_constant, -4 ) : '' ) : (string) $all['end'],
                 ),
                 'score'     => (float) $all['score'],
+                'kept'      => (object) array_map( function ( $keys ) {
+                    return array(
+                        'siteKey' => (string) ( $keys['site_key'] ?? '' ),
+                        'secret'  => array( 'set' => '' !== (string) ( $keys['secret'] ?? '' ), 'end' => (string) ( $keys['end'] ?? '' ) ),
+                    );
+                }, array_filter( (array) $all['kept'], 'is_array' ) ),
                 'ready'     => $this->ready(),
                 'working'   => (bool) $all['working'],
                 'kind'      => (string) $all['kind'],
                 'checked'   => (int) $all['checked'],
                 'constants' => $constants,
             );
+        }
+
+        public function adopt( array $services, $chosen = '', $by = '' )
+        {
+            $all       = $this->all();
+            $providers = $this->providers();
+            $took      = false;
+
+            foreach ( $services as $id => $keys ) {
+                $id     = (string) $id;
+                $secret = trim( (string) ( $keys['secret'] ?? '' ) );
+
+                if ( ! isset( $providers[ $id ] ) || '' === $secret || $id === (string) $all['provider'] || isset( $all['kept'][ $id ] ) ) {
+                    continue;
+                }
+
+                $entry = array(
+                    'site_key' => substr( (string) preg_replace( '/[^A-Za-z0-9_\-.]/', '', (string) ( $keys['site_key'] ?? '' ) ), 0, 200 ),
+                    'secret'   => self::seal( substr( $secret, 0, 300 ) ),
+                    'end'      => strlen( $secret ) > 8 ? substr( $secret, -4 ) : '',
+                );
+
+                if ( '' === $entry['secret'] ) {
+                    continue;
+                }
+
+                if ( '' === (string) $all['provider'] && $id === (string) $chosen ) {
+                    $all['provider'] = $id;
+                    $all['site_key'] = $entry['site_key'];
+                    $all['secret']   = $entry['secret'];
+                    $all['end']      = $entry['end'];
+                    $all['by']       = (string) $by;
+
+                    if ( 'recaptcha-v3' === $id && isset( $keys['score'] ) ) {
+                        $all['score'] = max( 0.1, min( 0.9, round( (float) $keys['score'], 1 ) ) );
+                    }
+                } else {
+                    $all['kept'][ $id ] = $entry;
+                }
+
+                $took = true;
+            }
+
+            if ( $took ) {
+                $this->put( $all );
+            }
+
+            return $took;
         }
 
         public function import_live_support()
@@ -334,12 +478,12 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
             $all['imported'] = true;
             $this->put( $all );
 
-            if ( ! class_exists( 'WordPlus_Support_Settings' ) || ! class_exists( 'WordPlus_Support_Secrets' ) || ! method_exists( 'WordPlus_Support_Secrets', 'get' ) ) {
+            if ( ! class_exists( 'Evo_Support_Settings' ) || ! class_exists( 'Evo_Support_Secrets' ) || ! method_exists( 'Evo_Support_Secrets', 'get' ) ) {
                 return false;
             }
 
-            $site_key = (string) WordPlus_Support_Settings::get( 'turnstileSite' );
-            $secret   = (string) WordPlus_Support_Secrets::get( 'turnstile' );
+            $site_key = (string) Evo_Support_Settings::get( 'turnstileSite' );
+            $secret   = (string) Evo_Support_Secrets::get( 'turnstile' );
 
             if ( '' === $site_key || '' === $secret ) {
                 return false;
@@ -477,7 +621,16 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
         {
             $provider = $this->provider();
 
-            return null !== $provider && 'work' === $provider->kind();
+            if ( null !== $provider && 'work' === $provider->kind() ) {
+                return true;
+            }
+
+            return null === $this->in_use( '' ) && $this->work_fallback();
+        }
+
+        private function work_fallback()
+        {
+            return (bool) apply_filters( 'wordplus_captcha_work_fallback', false );
         }
 
         public function can_manage()
@@ -494,7 +647,7 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
         {
             $fields = array();
 
-            foreach ( array( 'provider', 'site_key', 'secret', 'score', 'clear_secret' ) as $field ) {
+            foreach ( array( 'provider', 'site_key', 'secret', 'score', 'clear_secret', 'clear_kept' ) as $field ) {
                 $value = $request->get_param( $field );
 
                 if ( null !== $value ) {
@@ -507,9 +660,7 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
 
         public function rest_challenge()
         {
-            $provider = $this->provider();
-
-            if ( null === $provider || 'work' !== $provider->kind() ) {
+            if ( ! $this->can_ask_challenge() ) {
                 return new WP_Error( 'wordplus_captcha_off', __( 'This captcha is not enabled on this site.', 'wordplus-sdk' ), array( 'status' => 404 ) );
             }
 

@@ -12,6 +12,8 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
 
         private $install = null;
 
+        private $upgrade = null;
+
         private $trial = null;
 
         private $network = null;
@@ -27,11 +29,13 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
                 'name'             => $slug,
                 'icon'             => '',
                 'licence'          => WordPlus_SDK::CLOUD,
+                'licensing'        => true,
                 'option'           => '',
                 'old_option'       => '',
                 'beta_option'      => '',
                 'paid_build'       => false,
                 'paid_folder'      => '',
+                'installs'         => true,
                 'activate_in_free' => false,
                 'addons'           => array(),
                 'equivalent_plans' => array(),
@@ -44,6 +48,8 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
                 'optin_redirect'   => true,
                 'trial'            => false,
                 'visitors'         => false,
+                'type'             => 'plugin',
+                'stylesheet'       => '',
                 'rest'             => array( 'namespace' => 'wordplus/v1', 'base' => $slug, 'install' => 'wordplus/v1/' . $slug . '/install' ),
                 'force_key'        => '',
                 'force_domain'     => '',
@@ -146,7 +152,25 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
 
         public function basename()
         {
+            if ( $this->is_theme() ) {
+                return $this->stylesheet();
+            }
+
             return plugin_basename( $this->file() );
+        }
+
+        public function is_theme()
+        {
+            return 'theme' === $this->config['type'];
+        }
+
+        public function stylesheet()
+        {
+            if ( ! $this->is_theme() ) {
+                return '';
+            }
+
+            return '' !== (string) $this->config['stylesheet'] ? (string) $this->config['stylesheet'] : $this->slug();
         }
 
         public function get( $key, $default = null )
@@ -166,7 +190,16 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
 
         public function licence_store()
         {
+            if ( ! $this->licensing() ) {
+                return '';
+            }
+
             return WordPlus_SDK::CLOUD === $this->config['licence'] ? WordPlus_SDK::CLOUD : $this->slug();
+        }
+
+        public function licensing()
+        {
+            return false !== $this->config['licensing'];
         }
 
         public function is_paid_build()
@@ -234,18 +267,25 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
         public function admin()
         {
             if ( null === $this->admin ) {
-                require_once __DIR__ . '/class-admin.php';
-                $this->admin = new WordPlus_SDK_Admin( $this );
+                $this->admin = $this->licensing() && WordPlus_SDK::instance()->load_licensing( 'src/class-admin.php', 'WordPlus_SDK_Admin' ) ? new WordPlus_SDK_Admin( $this ) : false;
             }
 
-            return $this->admin;
+            return false === $this->admin ? null : $this->admin;
+        }
+
+        public function upgrade()
+        {
+            if ( null === $this->upgrade ) {
+                $this->upgrade = ! $this->licensing() && '' !== $this->page( 'pricing' ) && WordPlus_SDK::instance()->load_upgrade() ? new WordPlus_SDK_Upgrade( $this ) : false;
+            }
+
+            return false === $this->upgrade ? null : $this->upgrade;
         }
 
         public function trial()
         {
             if ( null === $this->trial ) {
-                require_once __DIR__ . '/class-trial.php';
-                $this->trial = new WordPlus_SDK_Trial( $this );
+                $this->trial = $this->licensing() && WordPlus_SDK::instance()->load_licensing( 'src/class-trial.php', 'WordPlus_SDK_Trial' ) ? new WordPlus_SDK_Trial( $this ) : new WordPlus_SDK_No_Trial( $this );
             }
 
             return $this->trial;
@@ -258,6 +298,17 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
 
         public function updater()
         {
+            if ( null === $this->updater && $this->is_theme() ) {
+                $file = WordPlus_SDK::instance()->locate( 'src/class-theme-updater.php' );
+
+                if ( null !== $file ) {
+                    require_once $file;
+                }
+
+                $updater       = class_exists( 'WordPlus_SDK_Theme_Updater' ) ? WordPlus_SDK_Theme_Updater::start( $this->config ) : null;
+                $this->updater = null !== $updater ? $updater : false;
+            }
+
             if ( null === $this->updater ) {
                 $file = $this->is_paid_build() && '' !== $this->file() ? WordPlus_SDK::instance()->locate( 'src/class-updater.php' ) : null;
 
@@ -275,8 +326,9 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
         public function install()
         {
             if ( null === $this->install ) {
-                if ( ( ! $this->is_paid_build() && '' !== (string) $this->config['paid_folder'] ) || ! empty( $this->config['addons'] ) ) {
-                    require_once __DIR__ . '/class-install.php';
+                $wanted = false !== $this->config['installs']
+                    && ( ( ! $this->is_paid_build() && '' !== (string) $this->config['paid_folder'] ) || ! empty( $this->config['addons'] ) );
+                if ( $wanted && $this->licensing() && WordPlus_SDK::instance()->has_part( 'licensing' ) && WordPlus_SDK::instance()->load_install() ) {
                     $this->install = new WordPlus_SDK_Install( $this );
                 } else {
                     $this->install = false;

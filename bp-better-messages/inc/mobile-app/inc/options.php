@@ -90,6 +90,7 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
                 'appLock'         => 'choice',
                 'appLockAfter'    => '300',
                 'accountDeletion' => 'delete',
+                'screenshotOptions' => array(),
 
                 'iosCertificateDev'  => '',
                 'iosCertificateProd' => '',
@@ -240,6 +241,7 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
 
             $this->settings = wp_parse_args( $args, $this->defaults );
             $this->settings = array_merge( $this->settings, $this->sanitize_login_background( $this->settings ) );
+            $this->settings['screenshotOptions'] = (object) $this->sanitize_screenshot_options( $this->settings['screenshotOptions'] );
         }
 
         public function get_settings( ?WP_REST_Request $request = null ): array
@@ -316,6 +318,70 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
                 'loginGlowSpread'    => (string) $this->sanitize_login_range( isset( $settings['loginGlowSpread'] ) ? $settings['loginGlowSpread'] : 100, 50, 200, 100 ),
                 'loginGlowPosition'  => in_array( $position, array( 'logo', 'top', 'both' ), true ) ? $position : 'both',
             );
+        }
+
+        public function sanitize_screenshot_options( $options ): array
+        {
+            $options = is_array( $options ) ? $options : array();
+            $clean   = array();
+
+            $ids = function ( $list ) {
+                $out = array();
+
+                foreach ( is_array( $list ) ? $list : array() as $id ) {
+                    if ( is_string( $id ) && preg_match( '/^[a-z0-9-]{1,40}$/', $id ) && ! in_array( $id, $out, true ) ) {
+                        $out[] = $id;
+                    }
+                }
+
+                return array_slice( $out, 0, 20 );
+            };
+
+            if ( isset( $options['presets'] ) ) {
+                $clean['presets'] = $ids( $options['presets'] );
+            }
+
+            if ( isset( $options['scenes'] ) ) {
+                $clean['scenes'] = $ids( $options['scenes'] );
+            }
+
+            if ( isset( $options['variants'] ) ) {
+                $clean['variants'] = array_values( array_intersect( array( 'raw', 'framed' ), is_array( $options['variants'] ) ? $options['variants'] : array() ) );
+            }
+
+            if ( isset( $options['headlines'] ) && is_array( $options['headlines'] ) ) {
+                $clean['headlines'] = array();
+
+                foreach ( $options['headlines'] as $scene => $headline ) {
+                    if ( is_string( $scene ) && preg_match( '/^[a-z0-9-]{1,40}$/', $scene ) && is_string( $headline ) ) {
+                        $clean['headlines'][ $scene ] = mb_substr( sanitize_text_field( $headline ), 0, 200 );
+                    }
+                }
+
+                $clean['headlines'] = array_slice( $clean['headlines'], 0, 20, true );
+            }
+
+            if ( isset( $options['frame'] ) && is_array( $options['frame'] ) ) {
+                $frame = array();
+
+                foreach ( array( 'background', 'backgroundEnd', 'headlineColor' ) as $key ) {
+                    if ( isset( $options['frame'][ $key ] ) ) {
+                        $color = $this->sanitize_login_color( $options['frame'][ $key ] );
+
+                        if ( $color !== '' ) {
+                            $frame[ $key ] = $color;
+                        }
+                    }
+                }
+
+                if ( isset( $options['frame']['device'] ) ) {
+                    $frame['device'] = ! in_array( $options['frame']['device'], array( false, 0, '0', 'false', '' ), true );
+                }
+
+                $clean['frame'] = $frame;
+            }
+
+            return $clean;
         }
 
         private function sanitize_login_color( $color ): string
@@ -446,6 +512,10 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
                 unset( $_settings['androidUploadFingerprint'] );
 
                 $_settings = array_merge( $_settings, array_intersect_key( $this->sanitize_login_background( $_settings ), $_settings ) );
+
+                if ( array_key_exists( 'screenshotOptions', $_settings ) ) {
+                    $_settings['screenshotOptions'] = $this->sanitize_screenshot_options( $_settings['screenshotOptions'] );
+                }
 
                 $this->update_settings( $_settings );
             }

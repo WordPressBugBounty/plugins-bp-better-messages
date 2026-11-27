@@ -115,7 +115,7 @@ if ( ! class_exists( 'WordPlus_SDK_Gif_Giphy' ) ) {
                 'random_id' => $random_id,
             ), 'https://api.giphy.com/v1/gifs/' . rawurlencode( $gif_id ) );
 
-            $request = wp_remote_get( $endpoint, array( 'timeout' => 2 ) );
+            $request = $this->fetch( $endpoint, 2 );
 
             if ( is_wp_error( $request ) ) {
                 return false;
@@ -157,7 +157,7 @@ if ( ! class_exists( 'WordPlus_SDK_Gif_Giphy' ) ) {
                 'offset'  => 0,
             ), 'https://api.giphy.com/v1/gifs/trending' );
 
-            $request = wp_remote_get( $endpoint, array( 'timeout' => 2 ) );
+            $request = $this->fetch( $endpoint, 2 );
 
             if ( is_wp_error( $request ) ) {
                 update_option(
@@ -182,7 +182,7 @@ if ( ! class_exists( 'WordPlus_SDK_Gif_Giphy' ) ) {
 
         protected function fetch_and_format( $endpoint )
         {
-            $request = wp_remote_get( $endpoint, array( 'timeout' => 2 ) );
+            $request = $this->fetch( $endpoint, 2 );
 
             if ( is_wp_error( $request ) ) {
                 return $this->empty_response( $request->get_error_message() );
@@ -205,6 +205,7 @@ if ( ! class_exists( 'WordPlus_SDK_Gif_Giphy' ) ) {
                     'url'    => isset( $gif->images->fixed_width->url ) ? $gif->images->fixed_width->url : '',
                     'width'  => isset( $gif->images->fixed_width->width ) ? (int) $gif->images->fixed_width->width : 0,
                     'height' => isset( $gif->images->fixed_width->height ) ? (int) $gif->images->fixed_width->height : 0,
+                    'title'  => isset( $gif->title ) && is_string( $gif->title ) ? trim( $gif->title ) : '',
                 );
 
                 if ( isset( $gif->images->original_mp4->mp4 ) ) {
@@ -231,7 +232,7 @@ if ( ! class_exists( 'WordPlus_SDK_Gif_Giphy' ) ) {
                 'api_key' => $this->api_key,
             ), 'https://api.giphy.com/v1/randomid' );
 
-            $request = wp_remote_get( $endpoint, array( 'timeout' => 2 ) );
+            $request = $this->fetch( $endpoint, 2 );
 
             if ( is_wp_error( $request ) ) {
                 return '';

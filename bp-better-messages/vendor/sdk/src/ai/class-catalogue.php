@@ -8,13 +8,21 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
 
         const PROVIDERS = array( 'openai', 'anthropic', 'gemini' );
 
+        const SERVICES = array( 'openrouter', 'mistral', 'groq', 'deepseek', 'xai', 'together', 'fireworks', 'cerebras', 'huggingface' );
+
         const PRICES = array( 'input', 'output', 'cacheRead', 'cacheWrite', 'audioInput', 'audioOutput' );
+
+        const TRANSCRIPTION = array( 'input', 'output', 'perMinute' );
 
         const THINKING = array( 'adaptive', 'both', 'budget', 'level', 'none' );
 
         const SAMPLING = array( 'any', 'default', 'none' );
 
         const LEVELS = array( 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max' );
+
+        const KINDS = array( 'chat', 'realtime', 'audio', 'image', 'research', 'code', 'background', 'family' );
+
+        const SUITS = array( 'kind', 'tools', 'family', 'limited', 'id', 'retired' );
 
         const MAX_BYTES = 524288;
         const MAX_MODELS = 400;
@@ -44,6 +52,11 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
             return is_wp_error( $data ) ? null : new self( $data, 'shipped' );
         }
 
+        public static function priced()
+        {
+            return array_merge( self::PROVIDERS, self::SERVICES );
+        }
+
         public static function newest( WordPlus_SDK_AI_Catalogue $shipped, $fetched = null )
         {
             if ( ! $fetched instanceof self || $fetched->updated() <= $shipped->updated() ) {
@@ -52,9 +65,29 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
 
             $data = $fetched->data();
 
+            $known = $shipped->data();
+
+            if ( empty( $data['transcription'] ) && ! empty( $known['transcription'] ) ) {
+                $data['transcription'] = $known['transcription'];
+            }
+
+            foreach ( self::SERVICES as $service ) {
+                if ( ! isset( $data['providers'][ $service ] ) && isset( $known['providers'][ $service ] ) ) {
+                    $data['providers'][ $service ] = $known['providers'][ $service ];
+                }
+            }
+
             foreach ( self::PROVIDERS as $provider ) {
                 if ( isset( $data['providers'][ $provider ] ) ) {
                     $data['providers'][ $provider ]['tiers'] = $shipped->tiers( $provider );
+
+                    foreach ( $data['providers'][ $provider ]['models'] as $key => $entry ) {
+                        foreach ( self::SUITS as $field ) {
+                            if ( ! isset( $entry[ $field ] ) && isset( $known['providers'][ $provider ]['models'][ $key ][ $field ] ) ) {
+                                $data['providers'][ $provider ]['models'][ $key ][ $field ] = $known['providers'][ $provider ]['models'][ $key ][ $field ];
+                            }
+                        }
+                    }
                 }
             }
 
@@ -76,15 +109,16 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
             }
 
             $data = array(
-                'schema'      => self::SCHEMA,
-                'updated'     => (string) $raw['updated'],
-                'providers'   => array(),
-                'tools'       => array(),
-                'images'      => array(),
-                'imageTokens' => array(),
+                'schema'        => self::SCHEMA,
+                'updated'       => (string) $raw['updated'],
+                'providers'     => array(),
+                'tools'         => array(),
+                'images'        => array(),
+                'imageTokens'   => array(),
+                'transcription' => array(),
             );
 
-            foreach ( self::PROVIDERS as $provider ) {
+            foreach ( self::priced() as $provider ) {
                 if ( ! isset( $raw['providers'][ $provider ] ) ) {
                     continue;
                 }
@@ -161,6 +195,20 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
                 }
             }
 
+            foreach ( isset( $raw['transcription'] ) && is_array( $raw['transcription'] ) ? $raw['transcription'] : array() as $model => $prices ) {
+                if ( self::is_key( $model ) && is_array( $prices ) ) {
+                    $entry = array();
+                    foreach ( self::TRANSCRIPTION as $field ) {
+                        if ( isset( $prices[ $field ] ) && self::is_price( $prices[ $field ] ) ) {
+                            $entry[ $field ] = (float) $prices[ $field ];
+                        }
+                    }
+                    if ( ! empty( $entry ) ) {
+                        $data['transcription'][ strtolower( (string) $model ) ] = $entry;
+                    }
+                }
+            }
+
             return $data;
         }
 
@@ -218,6 +266,24 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
 
             if ( isset( $model['unlisted'] ) && self::is_day( $model['unlisted'] ) ) {
                 $entry['unlisted'] = (string) $model['unlisted'];
+            }
+
+            if ( isset( $model['kind'] ) && in_array( $model['kind'], self::KINDS, true ) ) {
+                $entry['kind'] = (string) $model['kind'];
+            }
+            foreach ( array( 'tools', 'limited' ) as $field ) {
+                if ( isset( $model[ $field ] ) && is_bool( $model[ $field ] ) ) {
+                    $entry[ $field ] = $model[ $field ];
+                }
+            }
+            if ( isset( $model['family'] ) && is_string( $model['family'] ) && '' !== trim( $model['family'] ) && strlen( $model['family'] ) <= 40 ) {
+                $entry['family'] = wp_strip_all_tags( $model['family'] );
+            }
+            if ( isset( $model['id'] ) && self::is_key( $model['id'] ) ) {
+                $entry['id'] = strtolower( (string) $model['id'] );
+            }
+            if ( isset( $model['retired'] ) && self::is_day( $model['retired'] ) ) {
+                $entry['retired'] = (string) $model['retired'];
             }
 
             return $entry;
@@ -327,6 +393,54 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
         private static function is_day( $value )
         {
             return is_string( $value ) && 1 === preg_match( '/^20\d\d-[01]\d-[0-3]\d$/', $value );
+        }
+
+        public static function changes( WordPlus_SDK_AI_Catalogue $before, WordPlus_SDK_AI_Catalogue $after, $day = null )
+        {
+            $old     = $before->data();
+            $new     = $after->data();
+            $changes = array();
+
+            foreach ( self::priced() as $provider ) {
+                $keys = array_unique( array_merge(
+                    array_keys( isset( $old['providers'][ $provider ]['models'] ) ? $old['providers'][ $provider ]['models'] : array() ),
+                    array_keys( isset( $new['providers'][ $provider ]['models'] ) ? $new['providers'][ $provider ]['models'] : array() )
+                ) );
+                sort( $keys );
+
+                foreach ( $keys as $key ) {
+                    $was = self::base_price( $before->price( $provider, $key, $day ) );
+                    $now = self::base_price( $after->price( $provider, $key, $day ) );
+
+                    if ( $was !== $now ) {
+                        $changes[] = array(
+                            'provider' => $provider,
+                            'model'    => (string) $key,
+                            'label'    => $after->label( $provider, $key ),
+                            'before'   => $was,
+                            'after'    => $now,
+                        );
+                    }
+                }
+            }
+
+            return $changes;
+        }
+
+        private static function base_price( $price )
+        {
+            if ( ! is_array( $price ) ) {
+                return null;
+            }
+
+            $out = array();
+            foreach ( self::PRICES as $field ) {
+                if ( isset( $price[ $field ] ) ) {
+                    $out[ $field ] = (float) $price[ $field ];
+                }
+            }
+
+            return $out;
         }
 
         public function updated()
@@ -503,11 +617,157 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
             return (string) $model;
         }
 
+        public function choices( $provider, array $models, $day = null )
+        {
+            $day   = null === $day ? gmdate( 'Y-m-d' ) : (string) $day;
+            $tiers = $this->tiers( $provider );
+            $seen  = array();
+            $out   = array();
+            $last  = array();
+
+            foreach ( $models as $model ) {
+                $model = (string) $model;
+                if ( '' === $model || isset( $seen[ $model ] ) ) {
+                    continue;
+                }
+                $seen[ $model ] = true;
+
+                $tier = '';
+                foreach ( array( 'fast', 'capable' ) as $name ) {
+                    if ( isset( $tiers[ $name ] ) && in_array( $model, (array) $tiers[ $name ], true ) ) {
+                        $tier = $name;
+                        break;
+                    }
+                }
+
+                $price = $this->price( $provider, $model, $day );
+                $key   = $this->key( $provider, $model, 'price' );
+                $next  = null;
+
+                foreach ( null !== $key && isset( $this->data['providers'][ $provider ]['models'][ $key ]['changes'] ) ? $this->data['providers'][ $provider ]['models'][ $key ]['changes'] : array() as $change ) {
+                    if ( (string) $change['from'] > $day ) {
+                        $next = array( 'from' => (string) $change['from'], 'input' => (float) $change['price']['input'], 'output' => (float) $change['price']['output'] );
+                        break;
+                    }
+                }
+
+                $entry = array(
+                    'value' => $model,
+                    'label' => $this->label( $provider, $model ),
+                    'tier'  => $tier,
+                    'price' => is_array( $price ) ? array(
+                        'input'      => (float) $price['input'],
+                        'output'     => (float) $price['output'],
+                        'cacheRead'  => (float) ( isset( $price['cacheRead'] ) ? $price['cacheRead'] : $price['input'] ),
+                        'cacheWrite' => (float) ( isset( $price['cacheWrite'] ) ? $price['cacheWrite'] : $price['input'] ),
+                    ) : null,
+                    'long'  => is_array( $price ) && isset( $price['long'] ) ? array(
+                        'over'   => (int) $price['long']['over'],
+                        'input'  => (float) $price['long']['input'],
+                        'output' => (float) $price['long']['output'],
+                    ) : null,
+                    'next'  => $next,
+                );
+
+                if ( null === $entry['price'] ) {
+                    $last[] = $entry;
+                } else {
+                    $out[] = $entry;
+                }
+            }
+
+            return array_merge( $out, $last );
+        }
+
+        public function offered( $provider, $account = null, $day = null )
+        {
+            $day     = null === $day ? gmdate( 'Y-m-d' ) : (string) $day;
+            $entries = isset( $this->data['providers'][ $provider ]['models'] ) ? $this->data['providers'][ $provider ]['models'] : array();
+            $account = is_array( $account ) ? array_values( array_unique( array_filter( array_map( 'strtolower', array_map( 'strval', $account ) ) ) ) ) : null;
+            $models  = array();
+            $missing = 0;
+            $matched = array();
+
+            foreach ( $entries as $key => $entry ) {
+                $key = (string) $key;
+
+                $ids = null === $account || ! isset( $entry['kind'] ) ? array() : self::ids_of( $key, $account );
+                foreach ( $ids as $id ) {
+                    $matched[ $id ] = true;
+                }
+
+                if ( ! self::suits( $entry, $day ) ) {
+                    continue;
+                }
+
+                if ( null === $account ) {
+                    if ( isset( $entry['unlisted'] ) || ! empty( $entry['limited'] ) ) {
+                        continue;
+                    }
+                    $value = isset( $entry['id'] ) ? $entry['id'] : $key;
+                } elseif ( empty( $ids ) ) {
+                    if ( empty( $entry['limited'] ) && ! isset( $entry['unlisted'] ) ) {
+                        $missing++;
+                    }
+                    continue;
+                } else {
+                    $value = in_array( $key, $ids, true ) ? $key : (string) end( $ids );
+                }
+
+                $models[] = array(
+                    'value'  => $value,
+                    'key'    => $key,
+                    'family' => isset( $entry['family'] ) ? (string) $entry['family'] : '',
+                );
+            }
+
+            $others = array();
+            foreach ( null === $account ? array() : $account as $id ) {
+                if ( ! isset( $matched[ $id ] ) ) {
+                    $others[] = $id;
+                }
+            }
+
+            return array( 'models' => $models, 'missing' => $missing, 'other' => count( $others ), 'others' => $others );
+        }
+
+        public function suits_assistant( $provider, $model, $day = null )
+        {
+            $day = null === $day ? gmdate( 'Y-m-d' ) : (string) $day;
+            $id  = strtolower( (string) $model );
+
+            foreach ( isset( $this->data['providers'][ $provider ]['models'] ) ? $this->data['providers'][ $provider ]['models'] : array() as $key => $entry ) {
+                if ( $id === (string) $key || ( isset( $entry['id'] ) && $id === $entry['id'] ) || array() !== self::ids_of( (string) $key, array( $id ) ) ) {
+                    return isset( $entry['kind'] ) ? self::suits( $entry, $day ) : null;
+                }
+            }
+
+            return null;
+        }
+
+        private static function suits( array $entry, $day )
+        {
+            return isset( $entry['kind'] ) && 'chat' === $entry['kind'] && ! empty( $entry['tools'] ) && ! ( isset( $entry['retired'] ) && $entry['retired'] <= $day );
+        }
+
+        private static function ids_of( $key, array $ids )
+        {
+            $found = preg_grep( '/^' . preg_quote( $key, '/' ) . '(-(\d{4}-\d{2}-\d{2}|\d{8}|\d{3}|latest|preview(-[\d-]+)?))?$/', $ids );
+            $found = array_values( (array) $found );
+            sort( $found );
+
+            return $found;
+        }
+
         public function pricing_rules( $day = null )
         {
             $out = array();
 
-            foreach ( self::PROVIDERS as $provider ) {
+            foreach ( self::priced() as $provider ) {
+                if ( ! isset( $this->data['providers'][ $provider ] ) ) {
+                    continue;
+                }
+
                 $keys = array();
                 foreach ( isset( $this->data['providers'][ $provider ]['models'] ) ? $this->data['providers'][ $provider ]['models'] : array() as $key => $entry ) {
                     if ( isset( $entry['price'] ) ) {
@@ -538,6 +798,21 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Catalogue' ) ) {
                 'gemini_search_2x' => $this->tool_price( 'web_search', 'gemini', 'gemini-2' ),
                 'gemini_search_3x' => $this->tool_price( 'web_search', 'gemini', 'gemini-3' ),
             );
+        }
+
+        public function transcription_price( $model )
+        {
+            $model = strtolower( (string) $model );
+            $all   = isset( $this->data['transcription'] ) && is_array( $this->data['transcription'] ) ? $this->data['transcription'] : array();
+            $found = null;
+
+            foreach ( array_keys( $all ) as $key ) {
+                if ( self::matches( $model, $key ) && ( null === $found || strlen( $key ) > strlen( $found ) ) ) {
+                    $found = $key;
+                }
+            }
+
+            return null === $found ? null : $all[ $found ];
         }
 
         public function export( $day = null )

@@ -227,6 +227,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 'enableSound'        => $sounds && $functions->get_user_meta( $user_id, 'bpbm_disable_sound_notification', true ) === 'yes' ? '0' : '1',
                 'enableSentSound'    => $sounds && $functions->get_user_meta( $user_id, 'bm_disable_sent_sound', true ) === 'yes' ? '0' : '1',
                 'onSiteNotification' => $functions->is_onsite_notification_enabled( $user_id ) ? '1' : '0',
+                'tabNotifications'   => $functions->is_tab_notification_enabled( $user_id ) ? '1' : '0',
                 'disableEnter'       => $functions->is_enter_to_send_enabled( $user_id ) ? '0' : '1',
             );
         }
@@ -751,7 +752,6 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             }
 
             $item['url']      = false;
-            $item['canBlock'] = 0;
             $item['verified'] = 0;
 
             if( $include_personal && Better_Messages()->functions->is_ai_bot_user( $user_id ) ) {

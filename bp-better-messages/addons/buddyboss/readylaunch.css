@@ -216,8 +216,8 @@ body.bm-bb-rl-hide-mini [data-action-key="minimize"] {
     margin: 0;
 }
 
-.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button.send-message,
-.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button.send-message {
+.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled),
+.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) {
     background: transparent;
     color: var(--bb-rl-icon-secondary-color, #6d6d6e);
     border: 0;
@@ -235,14 +235,14 @@ body.bm-bb-rl-hide-mini [data-action-key="minimize"] {
     box-shadow: none;
 }
 
-.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button.send-message:hover,
-.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button.send-message:hover {
+.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled):hover,
+.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled):hover {
     background: var(--bb-rl-background-secondary-color, #f6f6f6);
     color: var(--bb-rl-primary-color, #3E34FF);
 }
 
-.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button.send-message > i,
-.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button.send-message > i {
+.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) > i,
+.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) > i {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -252,8 +252,8 @@ body.bm-bb-rl-hide-mini [data-action-key="minimize"] {
     color: inherit;
 }
 
-.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button.send-message > i::before,
-.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button.send-message > i::before {
+.bm-bb-readylaunch #members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) > i::before,
+.bm-bb-readylaunch .bb-rl-members-list .item-entry .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) > i::before {
     content: "\e16e";
     font-family: 'bb-icons-rl';
     font-size: 18px;
@@ -264,7 +264,7 @@ body.bm-bb-rl-hide-mini [data-action-key="minimize"] {
 
 /* Override !important to defeat the legacy inline display:block + #21759b
  * background set by the existing BB addon JS. */
-.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button.send-message {
+.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) {
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
@@ -284,13 +284,13 @@ body.bm-bb-rl-hide-mini [data-action-key="minimize"] {
     width: auto !important;
 }
 
-.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button.send-message:hover {
+.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled):hover {
     background: var(--bb-rl-background-brand-primary-hover-color, #4937f4) !important;
     border-color: var(--bb-rl-background-brand-primary-hover-color, #4937f4);
     color: var(--bb-rl-text-white-color, #fff) !important;
 }
 
-.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button.send-message > .bm-loader-container {
+.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) > .bm-loader-container {
     display: inline-flex !important;
     align-items: center;
     gap: 6px;
@@ -299,8 +299,8 @@ body.bm-bb-rl-hide-mini [data-action-key="minimize"] {
     line-height: 1;
 }
 
-.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button.send-message > .bm-loader-container > i,
-.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button.send-message > i {
+.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) > .bm-loader-container > i,
+.bm-bb-readylaunch .bb-rl-member-header-actions .generic-button a.bm-pm-button:is(.send-message, .bb-rl-send-message-disabled) > i {
     display: inline-flex;
     align-items: center;
     margin: 0;

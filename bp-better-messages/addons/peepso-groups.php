@@ -379,6 +379,7 @@ if ( !class_exists( 'Better_Messages_Peepso_Groups' ) ) {
             $group_id = Better_Messages()->functions->get_thread_meta( $thread_id, 'peepso_group_id' );
 
             $members = $this->get_groups_members( $group_id );
+            $members = Better_Messages()->moderation->without_banned( (int) $thread_id, (array) $members );
 
             if( count($members) === 0 ) {
                 return false;

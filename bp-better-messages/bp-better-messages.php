@@ -4,7 +4,7 @@
     Plugin Name: Better Messages
     Plugin URI: https://www.wordplus.org
     Description: Realtime private messaging system for WordPress
-    Version: 3.3.0
+    Version: 3.3.1
     Author: WordPlus
     Author URI: https://www.wordplus.org
     Requires PHP: 7.4
@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 if ( ! class_exists( 'Better_Messages' ) ) {
     class Better_Messages
     {
-        public  $version = '3.3.0';
+        public  $version = '3.3.1';
 
         public  $db_version = '3.0.0';
 
@@ -207,6 +207,9 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             require_once __DIR__ . '/inc/cleaner.php';
             require_once __DIR__ . '/inc/system-messages.php';
             require_once __DIR__ . '/inc/bulk-sender.php';
+            require_once __DIR__ . '/inc/scheduled-messages.php';
+            require_once __DIR__ . '/inc/transcripts.php';
+            require_once __DIR__ . '/inc/group-calls-log.php';
             require_once __DIR__ . '/inc/moderation.php';
             require_once __DIR__ . '/inc/anti-spam.php';
             require_once __DIR__ . '/inc/anti-spam-admin.php';
@@ -287,6 +290,9 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             $this->cleaner      = Better_Messages_Cleaner();
             $this->system_messages = Better_Messages_System_Messages();
             $this->bulk_sender  = Better_Messages_Bulk_Sender();
+            Better_Messages_Scheduled_Messages();
+            Better_Messages_Transcripts();
+            Better_Messages_Group_Calls_Log();
             $this->moderation   = Better_Messages_Moderation();
             $this->anti_spam    = Better_Messages_Anti_Spam();
             $this->requests     = Better_Messages_Message_Requests();
@@ -882,8 +888,9 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             'notificationSoundUrl', 'sentSoundUrl', 'callSoundUrl', 'dialingSoundUrl', 'groupCallSoundUrl',
             'sprite', 'emojiDataUrl', 'emojiHash',
             'loginUrl', 'registerUrl', 'adminUrl',
-            'total_unread', 'enableSound', 'enableSentSound', 'onSiteNotification', 'disableEnter', 'callJoinNotice', 'callRecordingNotice',
+            'total_unread', 'enableSound', 'enableSentSound', 'onSiteNotification', 'tabNotifications', 'disableEnter', 'callJoinNotice', 'callRecordingNotice',
             'realtime', 'friends', 'groups', 'courses', 'guests',
+            'friendsLabels',
             'me', 'ukey',
             'translationLanguage',
             'presenceAll',
@@ -896,7 +903,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             'suggestedConversations',
             'voiceMaxDuration',
             'unreadCounter',
-            'ws', 'socket_server', 'api_server', 'realtimeWorker', 'rtcClient', 'rtcWorker', 'realtimeEffects', 'realtimeNoise', 'callBackgrounds', 'callBuiltInBackgrounds', 'callOwnBackgrounds', 'recordingPlayer', 'recordingHls', 'recordingStrings', 'turn_server', 'video_server', 'site_id', 'secret_key',
+            'ws', 'socket_server', 'api_server', 'realtimeWorker', 'rtcClient', 'rtcWorker', 'realtimeEffects', 'realtimeNoise', 'callBackgrounds', 'callBuiltInBackgrounds', 'callOwnBackgrounds', 'callNoiseDefault', 'recordingPlayer', 'recordingHls', 'recordingStrings', 'turn_server', 'video_server', 'site_id', 'secret_key',
             'callRequestTimeLimit', 'fast', 'le', 'encryption', 'rkeys',
             'vapidPublicKey', 'PNworker', 'PNsdk',
             'badWords',
@@ -1167,6 +1174,15 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'onSiteNotification'     => ( $this->functions->is_onsite_notification_enabled( get_current_user_id() ) ? '1' : '0' ),
                 'onsitePosition'         => ( $this->settings['onsitePosition'] === 'right' ? 'right': 'left' ),
                 'titleNotifications'     => ( $this->settings['titleNotifications'] == '1' ? '1' : '0' ),
+                'tabNotifications'       => ( $this->functions->is_tab_notification_enabled( $this->functions->get_current_user_id() ) ? '1' : '0' ),
+                'tabTitleSymbol'         => (string) $this->settings['tabTitleSymbol'],
+                'tabTitleBlink'          => ( $this->settings['tabTitleBlink'] == '1' ? '1' : '0' ),
+                'tabFavicon'             => ( $this->settings['tabFavicon'] == '1' ? '1' : '0' ),
+                'tabFaviconType'         => ( $this->settings['tabFaviconType'] === 'dot' ? 'dot' : 'count' ),
+                'tabFaviconShape'        => ( $this->settings['tabFaviconShape'] === 'square' ? 'square' : 'round' ),
+                'tabFaviconColor'        => (string) $this->settings['tabFaviconColor'],
+                'tabFaviconTextColor'    => (string) $this->settings['tabFaviconTextColor'],
+                'tabFaviconPosition'     => (string) $this->settings['tabFaviconPosition'],
                 'hPBE'                   => ( $this->settings['hidePossibleBreakingElements'] == '1' ? '1' : '0' ),
                 'userSettings'           => ( $this->settings['disableUserSettings'] == '1' ? '0' : '1'),
                 'miniSync'               => ( $this->settings['miniChatDisableSync'] != '1' ? '1' : '0' ),
@@ -1252,6 +1268,14 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 $script_variables['combinedFriends'] = ( $this->settings['combinedFriendsEnable'] == '1' ? '1' : '0' );
                 $script_variables['miniFriends']     = ( $this->settings['miniFriendsEnable'] == '1' ? '1' : '0' );
                 $script_variables['mobileFriends']   = ( $this->settings['mobileFriendsEnable'] == '1' ? '1' : '0' );
+
+                $friends_labels = array_filter( array_map( 'strval', array_intersect_key(
+                    (array) apply_filters( 'better_messages_friends_labels', array() ),
+                    array_flip( array( 'tab', 'search', 'empty', 'notFound' ) )
+                ) ), 'strlen' );
+                if( ! empty( $friends_labels ) ){
+                    $script_variables['friendsLabels'] = $friends_labels;
+                }
             }
 
             if( $groups ){
@@ -1366,6 +1390,9 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                         $script_variables['callBackgrounds']        = $video_effects['pictures'];
                         $script_variables['callBuiltInBackgrounds'] = $video_effects['builtIn'];
                         $script_variables['callOwnBackgrounds']     = ! empty( $video_effects['ownPictures'] ) ? '1' : '0';
+                    }
+                    if ( $script_variables['realtimeNoise'] !== '' && isset( $video_effects['noiseDefault'] ) && $video_effects['noiseDefault'] === 'auto' ) {
+                        $script_variables['callNoiseDefault'] = 'auto';
                     }
                     if ( function_exists( 'Better_Messages_Calls_Recording' ) && Better_Messages_Calls_Recording::available() ) {
                         $recording = wordplus_recording()->page_data();
@@ -1508,8 +1535,14 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                     return $bp_prefix . 'bm_bulk_job_threads';
                 case 'ai_usage' :
                     return $bp_prefix . 'bm_ai_usage';
+                case 'ai_failures' :
+                    return $bp_prefix . 'bm_ai_failures';
                 case 'files' :
                     return $bp_prefix . 'bm_files';
+                case 'scheduled' :
+                    return $bp_prefix . 'bm_scheduled_messages';
+                case 'group_calls' :
+                    return $bp_prefix . 'bm_group_calls';
             }
         } else {
             switch ( $table ){
@@ -1550,8 +1583,14 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                     return $bp_prefix . 'bm_bulk_job_threads';
                 case 'ai_usage' :
                     return $bp_prefix . 'bm_ai_usage';
+                case 'ai_failures' :
+                    return $bp_prefix . 'bm_ai_failures';
                 case 'files' :
                     return $bp_prefix . 'bm_files';
+                case 'scheduled' :
+                    return $bp_prefix . 'bm_scheduled_messages';
+                case 'group_calls' :
+                    return $bp_prefix . 'bm_group_calls';
             }
         }
 
@@ -1623,11 +1662,6 @@ if ( ! class_exists( 'Better_Messages' ) ) {
     require_once trailingslashit(dirname(__FILE__))     . 'addons/automatorwp/automatorwp.php';
 
     add_action( 'plugins_loaded', 'Better_Messages_Init', 20 );
-
-    if ( isset( $_SERVER['REQUEST_URI'] ) && preg_match( '#/(apple-app-site-association|assetlinks\.json)#', (string) $_SERVER['REQUEST_URI'] ) && file_exists( __DIR__ . '/inc/mobile-app/inc/links.php' ) ) {
-        require_once __DIR__ . '/inc/mobile-app/inc/links.php';
-        Better_Messages_Mobile_App_Links::capture();
-    }
 
     require_once trailingslashit( dirname(__FILE__) ) . 'inc/admin-error-display.php';
     require_once trailingslashit( dirname(__FILE__) ) . 'inc/install.php';

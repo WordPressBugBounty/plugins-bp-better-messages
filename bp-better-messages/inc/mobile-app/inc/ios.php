@@ -354,6 +354,199 @@ if (!class_exists('Better_Messages_Mobile_App_IOS')):
             }
         }
 
+        public function store_version_closed_states(): array
+        {
+            return array(
+                'ACCEPTED',
+                'PENDING_APPLE_RELEASE',
+                'PENDING_DEVELOPER_RELEASE',
+                'PROCESSING_FOR_DISTRIBUTION',
+                'PROCESSING_FOR_APP_STORE',
+                'READY_FOR_DISTRIBUTION',
+                'READY_FOR_SALE',
+                'REPLACED_WITH_NEW_VERSION',
+                'REMOVED_FROM_SALE',
+                'DEVELOPER_REMOVED_FROM_SALE',
+            );
+        }
+
+        public function store_version_editable_states(): array
+        {
+            return array(
+                'PREPARE_FOR_SUBMISSION',
+                'DEVELOPER_REJECTED',
+                'REJECTED',
+                'METADATA_REJECTED',
+                'INVALID_BINARY',
+            );
+        }
+
+        private function store_version_state( array $version ): string
+        {
+            $attributes = isset( $version['attributes'] ) && is_array( $version['attributes'] ) ? $version['attributes'] : array();
+
+            if( ! empty( $attributes['appVersionState'] ) ){
+                return (string) $attributes['appVersionState'];
+            }
+
+            return isset( $attributes['appStoreState'] ) ? (string) $attributes['appStoreState'] : '';
+        }
+
+        private function store_request( string $method, string $path, $body = null )
+        {
+            $args = array(
+                'method'  => $method,
+                'timeout' => 30,
+                'headers' => array(
+                    'Authorization' => 'Bearer ' . $this->get_jwt(),
+                    'Content-Type'  => 'application/json',
+                ),
+            );
+
+            if( $body !== null ){
+                $args['body'] = wp_json_encode( $body );
+            }
+
+            $response = wp_remote_request( 'https://api.appstoreconnect.apple.com' . $path, $args );
+
+            $apple_error = $this->api_error( $response );
+
+            if( $apple_error ){
+                return $apple_error;
+            }
+
+            $decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+            return is_array( $decoded ) ? $decoded : array();
+        }
+
+        public function store_version_url( string $app_id ): string
+        {
+            return 'https://appstoreconnect.apple.com/apps/' . rawurlencode( $app_id ) . '/distribution/ios/version/inflight';
+        }
+
+        public function prepare_store_version( string $bundle_identifier, string $marketing_version, string $build_number ): array
+        {
+            $result = array(
+                'state'   => 'error',
+                'version' => $marketing_version,
+            );
+
+            if( $bundle_identifier === '' || $marketing_version === '' || $build_number === '' ){
+                $result['message'] = _x( 'The build does not say which app and version it is.', 'WP Admin (Mobile App)', 'bp-better-messages' );
+                return $result;
+            }
+
+            $app_id = $this->get_app_id_from_bundle( $bundle_identifier );
+
+            if( is_wp_error( $app_id ) ){
+                $result['message'] = $app_id->get_error_message();
+                return $result;
+            }
+
+            $result['app_id'] = (string) $app_id;
+            $result['url']    = $this->store_version_url( (string) $app_id );
+
+            $versions = $this->store_request( 'GET', '/v1/apps/' . rawurlencode( $app_id ) . '/appStoreVersions?filter[platform]=IOS&limit=50' );
+
+            if( is_wp_error( $versions ) ){
+                $result['message'] = $versions->get_error_message();
+                return $result;
+            }
+
+            $closed = $this->store_version_closed_states();
+            $target = null;
+            $other  = null;
+
+            foreach( isset( $versions['data'] ) && is_array( $versions['data'] ) ? $versions['data'] : array() as $version ){
+                $string = isset( $version['attributes']['versionString'] ) ? (string) $version['attributes']['versionString'] : '';
+
+                if( $string === $marketing_version ){
+                    $target = $version;
+                } else if( $other === null && ! in_array( $this->store_version_state( $version ), $closed, true ) ){
+                    $other = $version;
+                }
+            }
+
+            if( $target === null && $other !== null ){
+                $result['state'] = 'other_open';
+                $result['other'] = (string) $other['attributes']['versionString'];
+                return $result;
+            }
+
+            if( $target === null ){
+                $created = $this->store_request( 'POST', '/v1/appStoreVersions', array(
+                    'data' => array(
+                        'type'          => 'appStoreVersions',
+                        'attributes'    => array(
+                            'platform'      => 'IOS',
+                            'versionString' => $marketing_version,
+                        ),
+                        'relationships' => array(
+                            'app' => array(
+                                'data' => array( 'type' => 'apps', 'id' => (string) $app_id ),
+                            ),
+                        ),
+                    ),
+                ) );
+
+                if( is_wp_error( $created ) ){
+                    $result['message'] = $created->get_error_message();
+                    return $result;
+                }
+
+                if( empty( $created['data']['id'] ) ){
+                    $result['message'] = _x( 'Apple did not create the version.', 'WP Admin (Mobile App)', 'bp-better-messages' );
+                    return $result;
+                }
+
+                $target = $created['data'];
+                $result['created'] = true;
+            }
+
+            $state = $this->store_version_state( $target );
+
+            if( ! in_array( $state, $this->store_version_editable_states(), true ) ){
+                $result['state']        = in_array( $state, $closed, true ) ? 'closed' : 'locked';
+                $result['store_state'] = $state;
+                return $result;
+            }
+
+            $builds = $this->store_request( 'GET', '/v1/builds?filter[app]=' . rawurlencode( $app_id ) . '&filter[version]=' . rawurlencode( $build_number ) . '&filter[preReleaseVersion.version]=' . rawurlencode( $marketing_version ) . '&limit=1' );
+
+            if( is_wp_error( $builds ) ){
+                $result['message'] = $builds->get_error_message();
+                return $result;
+            }
+
+            $build = isset( $builds['data'][0] ) && is_array( $builds['data'][0] ) ? $builds['data'][0] : null;
+            $processing = $build && isset( $build['attributes']['processingState'] ) ? (string) $build['attributes']['processingState'] : '';
+
+            if( ! $build || $processing === 'PROCESSING' ){
+                $result['state'] = 'processing';
+                return $result;
+            }
+
+            if( $processing !== 'VALID' ){
+                $result['state']       = 'build_invalid';
+                $result['store_state'] = $processing;
+                return $result;
+            }
+
+            $attached = $this->store_request( 'PATCH', '/v1/appStoreVersions/' . rawurlencode( $target['id'] ) . '/relationships/build', array(
+                'data' => array( 'type' => 'builds', 'id' => (string) $build['id'] ),
+            ) );
+
+            if( is_wp_error( $attached ) ){
+                $result['message'] = $attached->get_error_message();
+                return $result;
+            }
+
+            $result['state'] = 'ready';
+
+            return $result;
+        }
+
         public function get_certificate( string $certificateId )
         {
             $jwt = $this->get_jwt();

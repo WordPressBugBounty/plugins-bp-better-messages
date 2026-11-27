@@ -4,7 +4,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
     class Better_Messages_Rest_Api_DB_Migrate
     {
 
-        private $db_version = 3.03;
+        private $db_version = 3.08;
 
         public static function instance()
         {
@@ -117,8 +117,75 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 bm_get_table('bulk_jobs'),
                 bm_get_table('bulk_job_threads'),
                 bm_get_table('ai_usage'),
+                bm_get_table('ai_failures'),
                 bm_get_table('files'),
+                bm_get_table('scheduled'),
+                bm_get_table('group_calls'),
             ];
+        }
+
+        public function group_calls_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('group_calls') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `thread_id` bigint(20) NOT NULL,
+                    `type` varchar(10) NOT NULL DEFAULT 'video',
+                    `started_by` bigint(20) NOT NULL DEFAULT 0,
+                    `started_at` bigint(20) NOT NULL DEFAULT 0,
+                    `ended_at` bigint(20) NOT NULL DEFAULT 0,
+                    `joined` int(11) NOT NULL DEFAULT 0,
+                    `peak` int(11) NOT NULL DEFAULT 0,
+                    `people` longtext NOT NULL,
+                    `recording_id` bigint(20) NOT NULL DEFAULT 0,
+                    `credits` decimal(14,4) NOT NULL DEFAULT 0,
+                    `sampled_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    KEY `blog_ended` (`blog_id`, `ended_at`),
+                    KEY `thread_type` (`thread_id`, `type`, `ended_at`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function ai_failures_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('ai_failures') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `bot_id` bigint(20) NOT NULL DEFAULT 0,
+                    `area` varchar(20) NOT NULL DEFAULT '',
+                    `kind` varchar(20) NOT NULL DEFAULT '',
+                    `provider` varchar(60) NOT NULL DEFAULT '',
+                    `model` varchar(190) NOT NULL DEFAULT '',
+                    `thread_id` bigint(20) NOT NULL DEFAULT 0,
+                    `message_id` bigint(20) NOT NULL DEFAULT 0,
+                    `user_id` bigint(20) NOT NULL DEFAULT 0,
+                    `error` text NOT NULL,
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    KEY `bot_id_created_at` (`bot_id`, `created_at`),
+                    KEY `created_at_index` (`created_at`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function scheduled_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('scheduled') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `thread_id` bigint(20) NOT NULL,
+                    `sender_id` bigint(20) NOT NULL,
+                    `message` longtext NOT NULL,
+                    `meta` longtext NOT NULL,
+                    `attachments` text NOT NULL,
+                    `send_at` bigint(20) NOT NULL DEFAULT 0,
+                    `next_try` bigint(20) NOT NULL DEFAULT 0,
+                    `status` varchar(20) NOT NULL DEFAULT 'scheduled',
+                    `attempts` int(11) NOT NULL DEFAULT 0,
+                    `message_id` bigint(20) NOT NULL DEFAULT 0,
+                    `error` varchar(64) NOT NULL DEFAULT '',
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    `updated_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    KEY `status_next_try` (`blog_id`, `status`, `next_try`),
+                    KEY `sender_status` (`sender_id`, `status`),
+                    KEY `thread_sender` (`thread_id`, `sender_id`)
+                ) ENGINE=InnoDB;";
         }
 
         public function files_table_sql(){
@@ -320,8 +387,15 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 bm_get_table('bulk_jobs'),
                 bm_get_table('bulk_job_threads'),
                 bm_get_table('ai_usage'),
+                bm_get_table('ai_failures'),
                 bm_get_table('files'),
+                bm_get_table('scheduled'),
+                bm_get_table('group_calls'),
             ];
+
+            if ( class_exists( 'Better_Messages_AI_Knowledge' ) && '1' === get_option( Better_Messages_AI_Knowledge::INSTALLED ) ) {
+                $tables[] = Better_Messages_AI_Knowledge::table();
+            }
 
             foreach( $tables as $table ){
                 $wpdb->query( "ALTER TABLE `{$table}` CONVERT TO CHARACTER SET {$charset} COLLATE {$collation};" );
@@ -544,14 +618,24 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                     `is_summary` tinyint(1) NOT NULL DEFAULT 0,
                     `points_charged` int(11) NOT NULL DEFAULT 0,
                     `cost_data` longtext NOT NULL,
+                    `provider` varchar(60) NOT NULL DEFAULT '',
+                    `account` varchar(40) NOT NULL DEFAULT '',
+                    `cost` double DEFAULT NULL,
                     `created_at` bigint(20) NOT NULL DEFAULT 0,
                     PRIMARY KEY (`id`),
                     KEY `bot_id_index` (`bot_id`),
                     KEY `bot_id_created_at` (`bot_id`, `created_at`),
+                    KEY `created_at_index` (`created_at`),
                     KEY `message_id_index` (`message_id`)
                 ) ENGINE=InnoDB;",
 
-                $this->files_table_sql()
+                $this->files_table_sql(),
+
+                $this->scheduled_table_sql(),
+
+                $this->group_calls_table_sql(),
+
+                $this->ai_failures_table_sql()
             ];
 
             dbDelta($sql);
@@ -1253,6 +1337,39 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 ],
                 '3.03' => [
                     array( $this, 'keep_new_defaults_off' )
+                ],
+                '3.04' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+                        dbDelta( [ $this->scheduled_table_sql() ] );
+                    }
+                ],
+                '3.05' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+                        dbDelta( [ $this->group_calls_table_sql() ] );
+                    }
+                ],
+                '3.06' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+                        dbDelta( [ $this->group_calls_table_sql() ] );
+                    }
+                ],
+                '3.07' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+                        dbDelta( [ $this->ai_failures_table_sql() ] );
+
+                        if( ! get_option( 'better_messages_ai_failures_since' ) ){
+                            update_option( 'better_messages_ai_failures_since', time(), false );
+                        }
+                    }
+                ],
+                '3.08' => [
+                    function (){
+                        $this->ai_usage_costs();
+                    }
                 ]
             ];
 
@@ -1280,6 +1397,52 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
             }
 
             update_option( 'better_messages_2_db_version', $this->db_version, false );
+        }
+
+        public function ai_usage_costs(){
+            global $wpdb;
+
+            $table = bm_get_table('ai_usage');
+
+            if( empty( $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $table ) ) ) ){
+                return;
+            }
+
+            if( empty( $wpdb->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'provider'" ) ) ){
+                $wpdb->query( "ALTER TABLE `{$table}` ADD `provider` varchar(60) NOT NULL DEFAULT '' AFTER `cost_data`" );
+            }
+
+            if( empty( $wpdb->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'account'" ) ) ){
+                $wpdb->query( "ALTER TABLE `{$table}` ADD `account` varchar(40) NOT NULL DEFAULT '' AFTER `provider`" );
+            }
+
+            if( empty( $wpdb->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'cost'" ) ) ){
+                $wpdb->query( "ALTER TABLE `{$table}` ADD `cost` double DEFAULT NULL AFTER `account`" );
+            }
+
+            if( empty( $wpdb->get_results( "SHOW INDEX FROM `{$table}` WHERE Key_name = 'created_at_index'" ) ) ){
+                $wpdb->query( "ALTER TABLE `{$table}` ADD KEY `created_at_index` (`created_at`)" );
+            }
+
+            $last = 0;
+
+            do {
+                $rows = $wpdb->get_results( $wpdb->prepare( "SELECT `id`, `cost_data` FROM `{$table}` WHERE `id` > %d AND `provider` = '' ORDER BY `id` ASC LIMIT 2000", $last ) );
+
+                foreach ( $rows as $row ) {
+                    $last = (int) $row->id;
+                    $data = json_decode( (string) $row->cost_data, true );
+
+                    if( ! is_array( $data ) ){
+                        continue;
+                    }
+
+                    $wpdb->update( $table, array(
+                        'provider' => substr( sanitize_key( isset( $data['provider'] ) ? (string) $data['provider'] : '' ), 0, 60 ),
+                        'cost'     => isset( $data['totalCost'] ) && is_numeric( $data['totalCost'] ) ? (float) $data['totalCost'] : null,
+                    ), array( 'id' => $last ), array( '%s', '%f' ), array( '%d' ) );
+                }
+            } while ( count( $rows ) === 2000 );
         }
 
         public function guests_blog_and_email(){
@@ -1778,13 +1941,37 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                         'is_summary'     => "tinyint(1) NOT NULL DEFAULT 0",
                         'points_charged' => "int(11) NOT NULL DEFAULT 0",
                         'cost_data'      => "longtext NOT NULL",
+                        'provider'       => "varchar(60) NOT NULL DEFAULT ''",
+                        'account'        => "varchar(40) NOT NULL DEFAULT ''",
+                        'cost'           => "double DEFAULT NULL",
                         'created_at'     => "bigint(20) NOT NULL DEFAULT 0",
                     ],
                     'primary_key' => 'id',
                     'keys' => [
                         'bot_id_index'      => 'bot_id',
                         'bot_id_created_at' => 'bot_id, created_at',
+                        'created_at_index'  => 'created_at',
                         'message_id_index'  => 'message_id',
+                    ],
+                ],
+                'ai_failures' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'bot_id'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'area'       => "varchar(20) NOT NULL DEFAULT ''",
+                        'kind'       => "varchar(20) NOT NULL DEFAULT ''",
+                        'provider'   => "varchar(60) NOT NULL DEFAULT ''",
+                        'model'      => "varchar(190) NOT NULL DEFAULT ''",
+                        'thread_id'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'message_id' => "bigint(20) NOT NULL DEFAULT 0",
+                        'user_id'    => "bigint(20) NOT NULL DEFAULT 0",
+                        'error'      => "text NOT NULL",
+                        'created_at' => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'keys' => [
+                        'bot_id_created_at' => 'bot_id, created_at',
+                        'created_at_index'  => 'created_at',
                     ],
                 ],
                 'files' => [
@@ -1812,6 +1999,51 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                         'blog_thread_created' => 'blog_id, thread_id, created_at',
                         'blog_uploader'       => 'blog_id, uploader_id',
                         'blog_created'        => 'blog_id, created_at',
+                    ],
+                ],
+                'group_calls' => [
+                    'columns' => [
+                        'id'           => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'      => "bigint(20) NOT NULL DEFAULT 1",
+                        'thread_id'    => "bigint(20) NOT NULL",
+                        'type'         => "varchar(10) NOT NULL DEFAULT 'video'",
+                        'started_by'   => "bigint(20) NOT NULL DEFAULT 0",
+                        'started_at'   => "bigint(20) NOT NULL DEFAULT 0",
+                        'ended_at'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'joined'       => "int(11) NOT NULL DEFAULT 0",
+                        'peak'         => "int(11) NOT NULL DEFAULT 0",
+                        'people'       => "longtext NOT NULL",
+                        'recording_id' => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'keys' => [
+                        'blog_ended'  => 'blog_id, ended_at',
+                        'thread_type' => 'thread_id, type, ended_at',
+                    ],
+                ],
+                'scheduled' => [
+                    'columns' => [
+                        'id'          => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'     => "bigint(20) NOT NULL DEFAULT 1",
+                        'thread_id'   => "bigint(20) NOT NULL",
+                        'sender_id'   => "bigint(20) NOT NULL",
+                        'message'     => "longtext NOT NULL",
+                        'meta'        => "longtext NOT NULL",
+                        'attachments' => "text NOT NULL",
+                        'send_at'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'next_try'    => "bigint(20) NOT NULL DEFAULT 0",
+                        'status'      => "varchar(20) NOT NULL DEFAULT 'scheduled'",
+                        'attempts'    => "int(11) NOT NULL DEFAULT 0",
+                        'message_id'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'error'       => "varchar(64) NOT NULL DEFAULT ''",
+                        'created_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'updated_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'keys' => [
+                        'status_next_try' => 'blog_id, status, next_try',
+                        'sender_status'   => 'sender_id, status',
+                        'thread_sender'   => 'thread_id, sender_id',
                     ],
                 ],
             ];

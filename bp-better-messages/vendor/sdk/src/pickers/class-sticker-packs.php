@@ -8,6 +8,8 @@ if ( ! class_exists( 'WordPlus_SDK_Sticker_Packs' ) ) {
 
         private $packs_cache = null;
 
+        private $read_none = false;
+
         public function __construct( WordPlus_SDK_Stickers $stickers )
         {
             $this->stickers = $stickers;
@@ -18,7 +20,10 @@ if ( ! class_exists( 'WordPlus_SDK_Sticker_Packs' ) ) {
             if ( $this->packs_cache !== null ) {
                 return $this->packs_cache;
             }
-            $packs = get_option( WordPlus_SDK_Stickers::OPTION, array() );
+            $packs = get_option( WordPlus_SDK_Stickers::OPTION, null );
+
+            $this->read_none = ! is_array( $packs ) || array() === $packs;
+
             if ( ! is_array( $packs ) ) {
                 $packs = array();
             }
@@ -164,9 +169,9 @@ if ( ! class_exists( 'WordPlus_SDK_Sticker_Packs' ) ) {
             $pack['updated_at'] = time();
 
             $packs[] = $pack;
-            $this->save_all( $packs );
+            $saved   = $this->save_all( $packs );
 
-            return $pack;
+            return is_wp_error( $saved ) ? $saved : $pack;
         }
 
         public function update( $id, $data )
@@ -245,8 +250,8 @@ if ( ! class_exists( 'WordPlus_SDK_Sticker_Packs' ) ) {
                 $reordered[]        = $pack;
             }
 
-            $this->save_all( $reordered );
-            return true;
+            $saved = $this->save_all( $reordered );
+            return is_wp_error( $saved ) ? $saved : true;
         }
 
         public function add_sticker( $pack_id, $sticker )
@@ -417,6 +422,18 @@ if ( ! class_exists( 'WordPlus_SDK_Sticker_Packs' ) ) {
         public function save_all( $packs )
         {
             $packs = array_values( (array) $packs );
+
+            if ( $this->read_none && method_exists( 'WordPlus_SDK', 'stored_option' ) ) {
+                $stored = WordPlus_SDK::stored_option( WordPlus_SDK_Stickers::OPTION, array() );
+
+                if ( is_wp_error( $stored ) || ( is_array( $stored ) && array() !== $stored ) ) {
+                    $this->packs_cache = null;
+
+                    return WordPlus_SDK::unread_error();
+                }
+            }
+
+            $this->read_none = array() === $packs;
             update_option( WordPlus_SDK_Stickers::OPTION, $packs, false );
             $this->packs_cache = null;
             $this->packs_cache = $this->get_all();

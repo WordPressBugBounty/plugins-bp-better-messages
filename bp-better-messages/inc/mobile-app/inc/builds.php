@@ -137,6 +137,20 @@ if ( ! class_exists('Better_Messages_Mobile_App_Builds') ) {
                 $sanitized['handle'] = sanitize_text_field( $error['handle'] );
             }
 
+            if( ! empty( $error['bundles'] ) && is_array( $error['bundles'] ) ){
+                $bundles = array_values( array_filter( array_map( function( $bundle ){
+                    return is_string( $bundle ) && preg_match( '/^[A-Za-z0-9.\-]{1,155}$/', $bundle ) ? $bundle : null;
+                }, array_slice( $error['bundles'], 0, 5 ) ) ) );
+
+                if( count( $bundles ) > 0 ){
+                    $sanitized['bundles'] = $bundles;
+                }
+            }
+
+            if( ! empty( $error['app_group'] ) && is_string( $error['app_group'] ) && preg_match( '/^group\.[A-Za-z0-9.\-]{1,155}$/', $error['app_group'] ) ){
+                $sanitized['app_group'] = $error['app_group'];
+            }
+
             return $sanitized;
         }
 
@@ -386,7 +400,7 @@ if ( ! class_exists('Better_Messages_Mobile_App_Builds') ) {
 
             $build = $wpdb->get_row(
                 $wpdb->prepare(
-                    "SELECT id, status, site_id, secret FROM $table WHERE `id` = %d",
+                    "SELECT id, platform, type, status, site_id, secret, build_info FROM $table WHERE `id` = %d",
                     $build_id )
             );
 
@@ -426,7 +440,54 @@ if ( ! class_exists('Better_Messages_Mobile_App_Builds') ) {
                 $response['errors'] = $result->errors;
             }
 
+            if( $status === 'uploaded' && $build->platform === 'ios' && $build->type === 'production' ){
+                $store = $this->store_version_for_build( $build, (bool) $request->get_param( 'refresh' ) );
+
+                if( $store ){
+                    $response['store'] = $store;
+                }
+            }
+
             return $response;
+        }
+
+        public function store_version_for_build( $build, bool $refresh = false ): ?array
+        {
+            global $wpdb;
+
+            $table      = Better_Messages_Mobile_App()->builds_table;
+            $build_info = json_decode( (string) $build->build_info, true );
+
+            if( ! is_array( $build_info ) ){
+                return null;
+            }
+
+            $kept = isset( $build_info['store_version'] ) && is_array( $build_info['store_version'] ) ? $build_info['store_version'] : null;
+
+            if( $kept && ( $kept['state'] === 'ready' || ( ! $refresh && isset( $kept['checked_at'] ) && time() - (int) $kept['checked_at'] < 60 ) ) ){
+                unset( $kept['checked_at'] );
+                return $kept;
+            }
+
+            if( ! get_option( 'better-messages-app-ios-auth', false ) ){
+                return null;
+            }
+
+            $store = Better_Messages()->mobile_app->ios->prepare_store_version(
+                isset( $build_info['bundle']['identifier'] ) ? (string) $build_info['bundle']['identifier'] : '',
+                isset( $build_info['mkt_version'] ) ? (string) $build_info['mkt_version'] : '',
+                isset( $build_info['version'] ) ? (string) $build_info['version'] : ''
+            );
+
+            if( $kept && ! empty( $kept['created'] ) ){
+                $store['created'] = true;
+            }
+
+            $build_info['store_version'] = array_merge( $store, array( 'checked_at' => time() ) );
+
+            $wpdb->update( $table, array( 'build_info' => wp_json_encode( $build_info ) ), array( 'id' => (int) $build->id ), array( '%s' ), array( '%d' ) );
+
+            return $store;
         }
 
         public function delete_build( WP_REST_Request $request )
@@ -1567,10 +1628,6 @@ if ( ! class_exists('Better_Messages_Mobile_App_Builds') ) {
 
             $last_release = Better_Messages()->mobile_app->ios->get_last_version( $app_id );
 
-            $invalid_states = [
-                'READY_FOR_DISTRIBUTION'
-            ];
-
             if( is_wp_error( $last_release ) ){
                 if( $last_release->get_error_code() !== 'version_not_found' ){
                     return $last_release;
@@ -1578,11 +1635,7 @@ if ( ! class_exists('Better_Messages_Mobile_App_Builds') ) {
                     $last_marketing_version = '1.0';
                 }
             } else {
-                if( in_array( $last_release['state'], $invalid_states ) ){
-                    $last_marketing_version = $this->incrementMinorVersion( $last_release['versionString'] );
-                } else {
-                    $last_marketing_version = $last_release['versionString'];
-                }
+                $last_marketing_version = $this->ios_marketing_version( $last_release );
             }
 
             $api_url = esc_url_raw(get_rest_url(null, '/better-messages/v1/'));
@@ -1619,6 +1672,28 @@ if ( ! class_exists('Better_Messages_Mobile_App_Builds') ) {
             }
 
             return $return;
+        }
+
+        public function ios_marketing_version( array $release ): string
+        {
+            $closed_states = Better_Messages()->mobile_app->ios->store_version_closed_states();
+
+            $version = isset( $release['versionString'] ) ? (string) $release['versionString'] : '';
+
+            if( $version === '' ){
+                return '1.0';
+            }
+
+            $states = array(
+                isset( $release['appVersionState'] ) ? (string) $release['appVersionState'] : '',
+                isset( $release['appStoreState'] ) ? (string) $release['appStoreState'] : '',
+            );
+
+            if( count( array_intersect( $states, $closed_states ) ) > 0 ){
+                return $this->incrementMinorVersion( $version );
+            }
+
+            return $version;
         }
 
         public function incrementMinorVersion($version) {

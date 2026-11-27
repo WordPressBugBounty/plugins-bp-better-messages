@@ -273,6 +273,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Direct' ) ) {
             $location = $storage->get_location( (string) $row->location );
             $failed   = new WP_Error( 'rest_upload_failed', _x( 'The file did not arrive complete. Please try again.', 'Storage', 'wordplus-sdk' ), array( 'status' => 400 ) );
 
+            if ( ! $this->hold( $row ) ) {
+                return new WP_Error( 'rest_not_found', _x( 'This upload is no longer available. Please try again.', 'Storage', 'wordplus-sdk' ), array( 'status' => 404 ) );
+            }
+
             if ( ! $location ) {
                 $storage->delete_row( $row->id );
 
@@ -337,6 +341,30 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Direct' ) ) {
             return true;
         }
 
+        private function hold( $row )
+        {
+            global $wpdb;
+
+            $deadline = time() + self::ABANDON_TIME;
+            $held     = $wpdb->query( $wpdb->prepare(
+                "UPDATE {$wpdb->wordplus_storage_objects} SET next_attempt_at = %d, updated_at = %d WHERE id = %d AND state = 'uploading'",
+                $deadline, time(), (int) $row->id
+            ) );
+
+            if ( 1 !== (int) $held ) {
+                $current = $this->storage->read_object( (int) $row->id );
+
+                if ( ! is_object( $current ) || 'uploading' !== $current->state ) {
+                    return false;
+                }
+            }
+
+            $this->storage->forget_rows();
+            $row->next_attempt_at = $deadline;
+
+            return true;
+        }
+
         public function complete( $row, $ref, $variant = '' )
         {
             $this->storage->update_row( $row->id, array(
@@ -355,7 +383,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Direct' ) ) {
             $access   = $location ? $storage->folder_access( $location ) : 'never';
 
             if ( 'wait' === $access ) {
-                $storage->update_row( $row->id, array( 'next_attempt_at' => time() + HOUR_IN_SECONDS ) );
+                $storage->update_row( $row->id, array( 'state' => (string) $row->state, 'next_attempt_at' => time() + HOUR_IN_SECONDS ) );
 
                 return;
             }
@@ -402,16 +430,29 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Direct' ) ) {
                 return 0;
             }
 
+            $now  = time();
             $rows = $wpdb->get_results( $wpdb->prepare(
                 "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND state = 'uploading' AND next_attempt_at <= %d ORDER BY id ASC LIMIT %d",
-                get_current_blog_id(), time(), (int) $limit
+                get_current_blog_id(), $now, (int) $limit
             ) );
+            $gone = 0;
 
             foreach ( $rows as $row ) {
+                $taken = $wpdb->query( $wpdb->prepare(
+                    "UPDATE {$wpdb->wordplus_storage_objects} SET state = 'removing', updated_at = %d WHERE id = %d AND state = 'uploading' AND next_attempt_at <= %d",
+                    $now, (int) $row->id, $now
+                ) );
+
+                if ( 1 !== (int) $taken ) {
+                    continue;
+                }
+
+                $this->storage->forget_rows();
                 $this->discard( $row );
+                $gone++;
             }
 
-            return count( $rows );
+            return $gone;
         }
     }
 }

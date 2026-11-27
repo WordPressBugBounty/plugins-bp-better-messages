@@ -12,6 +12,8 @@ if ( ! interface_exists( 'WordPlus_SDK_Polls_Store' ) ) {
 
         public function find( $context, $object_id );
 
+        public function find_many( $context, array $object_ids, $user_id = null );
+
         public function transaction( callable $run );
 
         public function lock( $poll_id );
@@ -24,6 +26,8 @@ if ( ! interface_exists( 'WordPlus_SDK_Polls_Store' ) ) {
 
         public function update( $poll_id, array $fields );
 
+        public function redefine( $poll_id, array $definition, array $results );
+
         public function voters( $poll_id, $option_id, $offset, $limit );
 
         public function due( $context, $now, $limit );
@@ -33,12 +37,28 @@ if ( ! interface_exists( 'WordPlus_SDK_Polls_Store' ) ) {
         public function remove_scope( $context, $scope_id );
 
         public function erase_user( $user_id );
+
+        public function user_votes( $user_id, $context, $offset, $limit );
     }
 }
 
 if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
     final class WordPlus_SDK_Polls
     {
+        const API = 3;
+
+        const LOADER = 'wordplus-polls-loader';
+
+        const FORM = 'wordplus-polls-form';
+
+        const FORM_DEPS = array( 'react', 'react-dom', 'wp-i18n' );
+
+        const QUIZ = 'wordplus-polls-quiz';
+
+        const QUIZ_TOOLS = 'wordplus-polls-quiz-tools';
+
+        const QUIZ_DEPS = array( 'wp-i18n' );
+
         const QUESTION = 255;
 
         const OPTION = 100;
@@ -61,9 +81,127 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
 
         private $read = array();
 
+        private $picks = array();
+
+        private $enqueued = false;
+
+        private $quiz_loads = false;
+
+        private $sets = null;
+
         public function __construct( $sdk = null )
         {
             $this->sdk = $sdk;
+        }
+
+        public function api()
+        {
+            return self::API;
+        }
+
+        public function sets()
+        {
+            if ( null === $this->sets ) {
+                require_once __DIR__ . '/class-polls-sets.php';
+                $this->sets = new WordPlus_SDK_Poll_Sets( $this );
+            }
+
+            return $this->sets;
+        }
+
+        private function has_sets()
+        {
+            $version = (int) get_option( 'wordplus_polls_db', 0 );
+
+            return $version >= 4 || 2 === $version;
+        }
+
+        public function script()
+        {
+            if ( ! $this->enqueued && $this->sdk ) {
+                $this->enqueued = true;
+
+                wp_register_script( self::FORM, $this->sdk->url( 'polls/polls-form.min.js' ), self::FORM_DEPS, $this->sdk->asset_version( 'polls/polls-form.min.js' ), true );
+                wp_register_script( self::LOADER, $this->sdk->url( 'polls/polls-loader.min.js' ), array(), $this->sdk->asset_version( 'polls/polls-loader.min.js' ), true );
+                wp_add_inline_script( self::LOADER, 'window.wordplusPollsConfig = ' . wp_json_encode( $this->page_config() ) . ';', 'before' );
+            }
+
+            return self::LOADER;
+        }
+
+        public function enqueue()
+        {
+            wp_enqueue_script( $this->script() );
+        }
+
+        public function page_config()
+        {
+            return array(
+                'app'     => $this->sdk->asset_url( 'polls/polls-form.min.js' ),
+                'style'   => $this->sdk->asset_url( 'polls/polls-form.min.css' ),
+                'scripts' => $this->sdk->script_chain( self::FORM_DEPS ),
+                'lang'    => str_replace( '_', '-', (string) determine_locale() ),
+                'rtl'     => (bool) is_rtl(),
+            );
+        }
+
+        public function enqueue_quiz( array $what = array( 'take' => true ) )
+        {
+            if ( ! $this->sdk ) {
+                return array();
+            }
+
+            $handles = array();
+
+            foreach ( array( 'take' => self::QUIZ, 'tools' => self::QUIZ_TOOLS ) as $key => $handle ) {
+                if ( ! empty( $what[ $key ] ) ) {
+                    wp_enqueue_script( $this->quiz_script( $handle ) );
+                    $handles[] = $handle;
+                }
+            }
+
+            if ( ! empty( $what['load'] ) ) {
+                $loader = $this->script();
+
+                if ( ! $this->quiz_loads ) {
+                    $this->quiz_loads = true;
+                    wp_add_inline_script( $loader, 'window.wordplusQuizConfig = window.wordplusQuizConfig || ' . wp_json_encode( $this->quiz_config() ) . ';', 'before' );
+                }
+
+                wp_enqueue_script( $loader );
+                $handles[] = self::LOADER;
+            }
+
+            return $handles;
+        }
+
+        private function quiz_script( $handle )
+        {
+            if ( ! wp_script_is( $handle, 'registered' ) ) {
+                $file = self::QUIZ === $handle ? 'polls/polls-quiz.min.js' : 'polls/polls-quiz-tools.min.js';
+                $deps = self::QUIZ === $handle ? $this->sdk->i18n()->deps( self::QUIZ, self::QUIZ_DEPS ) : $this->sdk->i18n()->deps( self::QUIZ_TOOLS, self::QUIZ_DEPS );
+
+                wp_register_script( $handle, $this->sdk->url( $file ), $deps, $this->sdk->asset_version( $file ), array( 'in_footer' => true, 'strategy' => 'defer' ) );
+                wp_add_inline_script( $handle, 'window.wordplusQuizConfig = window.wordplusQuizConfig || ' . wp_json_encode( $this->quiz_config() ) . ';', 'before' );
+            }
+
+            return $handle;
+        }
+
+        public function quiz_config()
+        {
+            $i18n = $this->sdk->i18n();
+
+            return array(
+                'style'      => $this->sdk->asset_url( 'polls/polls-quiz.min.css' ),
+                'toolsStyle' => $this->sdk->asset_url( 'polls/polls-quiz-tools.min.css' ),
+                'nonce'      => wp_create_nonce( 'wp_rest' ),
+                'rtl'        => (bool) is_rtl(),
+                'load'       => array(
+                    'take'  => array_merge( $this->sdk->script_chain( $i18n->deps( self::QUIZ, self::QUIZ_DEPS ) ), array( array( 'handle' => self::QUIZ, 'src' => $this->sdk->asset_url( 'polls/polls-quiz.min.js' ) ) ) ),
+                    'tools' => array_merge( $this->sdk->script_chain( $i18n->deps( self::QUIZ_TOOLS, self::QUIZ_DEPS ) ), array( array( 'handle' => self::QUIZ_TOOLS, 'src' => $this->sdk->asset_url( 'polls/polls-quiz-tools.min.js' ) ) ) ),
+                ),
+            );
         }
 
         public function store()
@@ -83,6 +221,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
         {
             $this->store = $store;
             $this->read  = array();
+            $this->picks = array();
         }
 
         public function install()
@@ -92,8 +231,10 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
 
         public function uninstall()
         {
+            $this->sets()->store()->uninstall();
             $this->store()->uninstall();
-            $this->read = array();
+            $this->read  = array();
+            $this->picks = array();
         }
 
         public function check( $definition, $now = null )
@@ -165,6 +306,55 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             return $this->read[ $key ];
         }
 
+        public function prime( $context, array $object_ids, $user_id = null )
+        {
+            $context = (string) $context;
+            $user_id = null === $user_id ? null : (int) $user_id;
+            $wanted  = array();
+            $found   = array();
+
+            foreach ( array_unique( array_map( 'intval', $object_ids ) ) as $object_id ) {
+                $key = self::key( $context, $object_id );
+
+                if ( $object_id <= 0 ) {
+                    continue;
+                }
+
+                if ( ! array_key_exists( $key, $this->read ) ) {
+                    $wanted[] = $object_id;
+                } elseif ( is_array( $this->read[ $key ] ) ) {
+                    if ( null !== $user_id && ! isset( $this->picks[ self::picks_key( $this->read[ $key ]['id'], $user_id ) ] ) ) {
+                        $wanted[] = $object_id;
+                    } else {
+                        $found[ $object_id ] = $this->read[ $key ];
+                    }
+                }
+            }
+
+            if ( empty( $wanted ) ) {
+                return $found;
+            }
+
+            foreach ( $wanted as $object_id ) {
+                $this->read[ self::key( $context, $object_id ) ] = null;
+            }
+
+            foreach ( $this->store()->find_many( $context, $wanted, $user_id ) as $poll ) {
+                if ( null !== $user_id ) {
+                    $picks = isset( $poll['picks'] ) && is_array( $poll['picks'] ) ? array_map( 'intval', $poll['picks'] ) : array();
+                    sort( $picks );
+                    $this->picks[ self::picks_key( $poll['id'], $user_id ) ] = $picks;
+                }
+
+                unset( $poll['picks'] );
+
+                $this->read[ self::key( $context, $poll['object_id'] ) ] = $poll;
+                $found[ (int) $poll['object_id'] ]                       = $poll;
+            }
+
+            return $found;
+        }
+
         public function state( array $poll, $now = null )
         {
             $results = isset( $poll['results'] ) && is_array( $poll['results'] ) ? $poll['results'] : $this->store()->results( $poll );
@@ -174,7 +364,13 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
 
         public function member( array $poll, $user_id )
         {
-            return self::member_of( $poll, $this->store()->picks( (int) $poll['id'], (int) $user_id ) );
+            $key = self::picks_key( $poll['id'], $user_id );
+
+            if ( ! isset( $this->picks[ $key ] ) ) {
+                $this->picks[ $key ] = $this->store()->picks( (int) $poll['id'], (int) $user_id );
+            }
+
+            return self::member_of( $poll, $this->picks[ $key ] );
         }
 
         public function vote( array $poll, $user_id, $option_ids, $now = null )
@@ -185,7 +381,8 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             $changed = false;
 
             $result = $store->transaction( function () use ( $store, $poll, $user_id, $option_ids, $now, &$changed ) {
-                $locked = $store->lock( (int) $poll['id'] );
+                $changed = false;
+                $locked  = $store->lock( (int) $poll['id'] );
 
                 if ( null === $locked ) {
                     return self::missing();
@@ -203,14 +400,146 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 }
 
                 $store->replace( $locked['id'], $user_id, $checked['value'], $now );
-                $locked['results'] = $store->results( $locked );
+                $locked['results'] = $this->moved( $locked, $before, $checked['value'] );
                 $store->update( $locked['id'], array( 'results' => $locked['results'] ) );
                 $changed = true;
 
                 return $locked;
             } );
 
-            return $this->settled( $result, $changed );
+            unset( $this->picks[ self::picks_key( $poll['id'], $user_id ) ] );
+
+            return $this->settled( $result, $changed, array( 'type' => 'vote', 'user_id' => $user_id ) );
+        }
+
+        private function moved( array $poll, array $before, array $after )
+        {
+            $kept = isset( $poll['results'] ) && is_array( $poll['results'] ) ? $poll['results'] : null;
+
+            if ( null === $kept || ! isset( $kept['counts'], $kept['voters'] ) || ! is_array( $kept['counts'] ) ) {
+                return $this->store()->results( $poll );
+            }
+
+            $counts = array();
+
+            foreach ( $poll['options'] as $option ) {
+                $id            = (int) $option['id'];
+                $counts[ $id ] = isset( $kept['counts'][ $id ] ) ? max( 0, (int) $kept['counts'][ $id ] ) : 0;
+            }
+
+            foreach ( array_diff( $before, $after ) as $id ) {
+                $counts[ (int) $id ] = max( 0, $counts[ (int) $id ] - 1 );
+            }
+
+            foreach ( array_diff( $after, $before ) as $id ) {
+                $counts[ (int) $id ]++;
+            }
+
+            $voters  = (int) $kept['voters'] + ( empty( $before ) ? 1 : 0 ) - ( empty( $after ) ? 1 : 0 );
+            $results = array( 'counts' => $counts, 'voters' => max( 0, $voters ) );
+
+            if ( ! empty( $poll['anonymous'] ) ) {
+                return $results;
+            }
+
+            $touched = array_map( 'intval', array_merge( $before, $after ) );
+            $recent  = array();
+
+            foreach ( array_keys( $counts ) as $id ) {
+                if ( in_array( $id, $touched, true ) || ! isset( $kept['recent'][ $id ] ) || ! is_array( $kept['recent'][ $id ] ) ) {
+                    $recent[ $id ] = $counts[ $id ] > 0 ? $this->store()->voters( (int) $poll['id'], $id, 0, self::RECENT ) : array();
+                } else {
+                    $recent[ $id ] = $kept['recent'][ $id ];
+                }
+            }
+
+            $results['recent'] = $recent;
+
+            return $results;
+        }
+
+        public function replace( array $poll, $definition, $now = null )
+        {
+            $now        = self::now( $now );
+            $definition = $this->check( $definition, $now );
+
+            if ( is_wp_error( $definition ) ) {
+                return $definition;
+            }
+
+            $store = $this->store();
+
+            if ( ! $store->install() ) {
+                return new WP_Error( 'wordplus_poll_table', __( 'The poll could not be saved', 'wordplus-sdk' ), array( 'status' => 500 ) );
+            }
+
+            $result = $store->transaction( function () use ( $store, $poll, $definition ) {
+                $locked = $store->lock( (int) $poll['id'] );
+
+                if ( null === $locked ) {
+                    return self::missing();
+                }
+
+                $results = isset( $locked['results']['voters'] ) ? $locked['results'] : $store->results( $locked );
+
+                if ( (int) $results['voters'] > 0 ) {
+                    return new WP_Error( 'wordplus_poll_voted', __( 'People have voted in this poll', 'wordplus-sdk' ), array( 'status' => 409 ) );
+                }
+
+                $locked            = array_merge( $locked, $definition, array( 'closedAt' => null, 'closed_by' => null ) );
+                $locked['results'] = self::count_votes( $locked, array() );
+                $store->redefine( $locked['id'], $definition, $locked['results'] );
+
+                return $locked;
+            } );
+
+            if ( is_wp_error( $result ) || ! is_array( $result ) ) {
+                return is_wp_error( $result ) ? $result : self::missing();
+            }
+
+            $this->read[ self::key( $result['context'], $result['object_id'] ) ] = $result;
+
+            do_action( 'wordplus_poll_replaced', $result['context'], $result['object_id'], $result );
+
+            return $result;
+        }
+
+        public static function same_definition( array $a, array $b )
+        {
+            $plain = function ( array $poll ) {
+                return array(
+                    (string) $poll['question'],
+                    array_map( 'strval', array_column( $poll['options'], 'text' ) ),
+                    ! empty( $poll['multiple'] ),
+                    ! empty( $poll['anonymous'] ),
+                    empty( $poll['quiz'] ) ? null : array( (int) $poll['quiz']['answer'], (string) $poll['quiz']['explanation'] ),
+                    isset( $poll['closesAt'] ) ? (int) $poll['closesAt'] : null,
+                    ! empty( $poll['addOptions'] ),
+                    ! empty( $poll['hideResults'] ),
+                );
+            };
+
+            return $plain( $a ) === $plain( $b );
+        }
+
+        public static function definition_of( array $poll )
+        {
+            $options = array();
+
+            foreach ( $poll['options'] as $option ) {
+                $options[] = array( 'id' => (int) $option['id'], 'text' => (string) $option['text'] );
+            }
+
+            return array(
+                'question'    => (string) $poll['question'],
+                'options'     => $options,
+                'multiple'    => ! empty( $poll['multiple'] ),
+                'anonymous'   => ! empty( $poll['anonymous'] ),
+                'quiz'        => empty( $poll['quiz'] ) ? null : array( 'answer' => (int) $poll['quiz']['answer'], 'explanation' => (string) $poll['quiz']['explanation'] ),
+                'closesAt'    => isset( $poll['closesAt'] ) ? (int) $poll['closesAt'] : null,
+                'addOptions'  => ! empty( $poll['addOptions'] ) && empty( $poll['quiz'] ),
+                'hideResults' => ! empty( $poll['hideResults'] ),
+            );
         }
 
         public function add_option( array $poll, $user_id, $text, $now = null )
@@ -245,7 +574,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 return $locked;
             } );
 
-            return $this->settled( $result, $changed );
+            return $this->settled( $result, $changed, array( 'type' => 'option', 'user_id' => $user_id ) );
         }
 
         public function end( array $poll, $user_id, $now = null )
@@ -273,7 +602,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 return $locked;
             } );
 
-            return $this->settled( $result, $changed );
+            return $this->settled( $result, $changed, array( 'type' => 'end', 'user_id' => (int) $user_id ) );
         }
 
         public function voters( array $poll, $option_id, $page = 1, $per_page = 50 )
@@ -313,7 +642,8 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             foreach ( $store->due( (string) $context, $now, max( 1, (int) $limit ) ) as $due ) {
                 $changed = false;
                 $result  = $store->transaction( function () use ( $store, $due, $now, &$changed ) {
-                    $locked = $store->lock( (int) $due['id'] );
+                    $changed = false;
+                    $locked  = $store->lock( (int) $due['id'] );
 
                     if ( null === $locked || null !== $locked['closedAt'] || null === $locked['closesAt'] || $locked['closesAt'] > $now ) {
                         return $locked;
@@ -326,7 +656,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                     return $locked;
                 } );
 
-                $result = $this->settled( $result, $changed );
+                $result = $this->settled( $result, $changed, array( 'type' => 'end', 'user_id' => 0 ) );
 
                 if ( $changed && is_array( $result ) ) {
                     $ended[] = $result;
@@ -344,20 +674,37 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 unset( $this->read[ self::key( $context, $object_id ) ] );
             }
 
+            $this->picks = array();
+
             return empty( $object_ids ) ? 0 : $this->store()->remove( (string) $context, $object_ids );
         }
 
         public function delete_scope( $context, $scope_id )
         {
-            $this->read = array();
+            $this->read  = array();
+            $this->picks = array();
 
             return $this->store()->remove_scope( (string) $context, (int) $scope_id );
+        }
+
+        public function votes_of( $user_id, $context = null, $page = 1, $per_page = 100 )
+        {
+            $page     = max( 1, (int) $page );
+            $per_page = min( 500, max( 1, (int) $per_page ) );
+
+            return $this->store()->user_votes( (int) $user_id, null === $context ? null : (string) $context, ( $page - 1 ) * $per_page, $per_page );
         }
 
         public function erase_user( $user_id )
         {
             $store = $this->store();
             $polls = $store->erase_user( (int) $user_id );
+
+            if ( $this->has_sets() ) {
+                $this->sets()->erase_user( (int) $user_id );
+            }
+
+            $this->picks = array();
 
             foreach ( $polls as $poll_id ) {
                 $changed = false;
@@ -375,7 +722,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                     return $locked;
                 } );
 
-                $this->settled( $result, $changed );
+                $this->settled( $result, $changed, array( 'type' => 'erase', 'user_id' => (int) $user_id ) );
             }
 
             return count( $polls );
@@ -396,7 +743,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             return "\u{1F4CA} " . $question;
         }
 
-        private function settled( $result, $changed )
+        private function settled( $result, $changed, array $change = array() )
         {
             if ( is_wp_error( $result ) || ! is_array( $result ) ) {
                 return is_array( $result ) || is_wp_error( $result ) ? $result : self::missing();
@@ -405,7 +752,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             $this->read[ self::key( $result['context'], $result['object_id'] ) ] = $result;
 
             if ( $changed ) {
-                do_action( 'wordplus_poll_changed', $result['context'], $result['object_id'], $result );
+                do_action( 'wordplus_poll_changed', $result['context'], $result['object_id'], $result, $change );
             }
 
             return $result;
@@ -414,6 +761,11 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
         private static function key( $context, $object_id )
         {
             return (string) $context . '|' . (int) $object_id;
+        }
+
+        private static function picks_key( $poll_id, $user_id )
+        {
+            return (int) $poll_id . '|' . (int) $user_id;
         }
 
         private static function now( $now )
@@ -874,6 +1226,61 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             }
 
             return $state;
+        }
+
+        public static function percentages( array $state )
+        {
+            $out   = array();
+            $total = isset( $state['voters'] ) ? (int) $state['voters'] : 0;
+            $exact = array();
+
+            foreach ( $state['options'] as $i => $option ) {
+                $id        = (int) $option['id'];
+                $out[ $id ] = 0;
+
+                if ( $total > 0 ) {
+                    $value   = ( ( isset( $state['counts'][ $id ] ) ? (int) $state['counts'][ $id ] : 0 ) * 100 ) / $total;
+                    $exact[] = array( 'id' => $id, 'i' => $i, 'value' => $value, 'rest' => $value - floor( $value ) );
+                }
+            }
+
+            if ( 0 === $total ) {
+                return $out;
+            }
+
+            if ( ! empty( $state['multiple'] ) ) {
+                foreach ( $exact as $e ) {
+                    $out[ $e['id'] ] = (int) floor( $e['value'] + 0.5 );
+                }
+
+                return $out;
+            }
+
+            $left = 100;
+
+            foreach ( $exact as $e ) {
+                $out[ $e['id'] ] = (int) floor( $e['value'] );
+                $left           -= $out[ $e['id'] ];
+            }
+
+            $order = array_values( array_filter( $exact, function ( $e ) {
+                return $e['rest'] > 0;
+            } ) );
+
+            usort( $order, function ( $a, $b ) {
+                return ( $b['rest'] <=> $a['rest'] ) ?: ( $a['i'] <=> $b['i'] );
+            } );
+
+            foreach ( $order as $e ) {
+                if ( $left <= 0 ) {
+                    break;
+                }
+
+                $out[ $e['id'] ]++;
+                $left--;
+            }
+
+            return $out;
         }
 
         public static function member_of( array $poll, array $picks )

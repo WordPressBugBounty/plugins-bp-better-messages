@@ -282,6 +282,13 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                 return new \WP_Error( 'no_api_key', __( 'No API key configured', 'bp-better-messages' ), array( 'status' => 400 ) );
             }
 
+            $capped = ! empty( Better_Messages()->ai->caps ) ? Better_Messages()->ai->caps->refusal( $bot_id ) : null;
+
+            if ( $capped ) {
+                delete_transient( $lock_key );
+                return $capped;
+            }
+
             $model = ! empty( $bot_settings['summarizationModel'] ) ? $bot_settings['summarizationModel'] : $bot_settings['model'];
             if ( empty( $model ) ) {
                 delete_transient( $lock_key );
@@ -301,7 +308,7 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
 
             $result = $this->generate_summary( $thread_id );
             if ( is_wp_error( $result ) ) {
-                $this->log_bot_error( $bot_id, $thread_id, 'summary', $result->get_error_message() );
+                $this->log_bot_error( $bot_id, $thread_id, 'summary', $result );
             }
             delete_transient( $lock_key );
 
@@ -392,6 +399,13 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                 return new \WP_Error( 'no_api_key', __( 'No API key configured', 'bp-better-messages' ), array( 'status' => 400 ) );
             }
 
+            $capped = ! empty( Better_Messages()->ai->caps ) ? Better_Messages()->ai->caps->refusal( $bot_id ) : null;
+
+            if ( $capped ) {
+                delete_transient( $lock_key );
+                return $capped;
+            }
+
             $model = ! empty( $bot_settings['digestModel'] ) ? $bot_settings['digestModel'] : $bot_settings['model'];
             if ( empty( $model ) ) {
                 delete_transient( $lock_key );
@@ -402,7 +416,7 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
 
             $result = $this->generate_digest( $thread_id );
             if ( is_wp_error( $result ) ) {
-                $this->log_bot_error( $bot_id, $thread_id, 'digest', $result->get_error_message() );
+                $this->log_bot_error( $bot_id, $thread_id, 'digest', $result );
             }
             delete_transient( $lock_key );
 
@@ -558,6 +572,12 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
             $messages_text = $this->build_messages_text( $thread_messages, $sender_names );
             $system_prompt = $this->build_system_prompt( $bot_settings, $sender_names );
 
+            $capped = ! empty( Better_Messages()->ai->caps ) ? Better_Messages()->ai->caps->refusal( $bot_id ) : null;
+
+            if ( $capped ) {
+                return $capped;
+            }
+
             $provider = Better_Messages_AI_Provider_Factory::create( $provider_id );
 
             if ( ! $provider ) {
@@ -676,6 +696,12 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
 
             if ( empty( $model ) ) {
                 return new \WP_Error( 'no_model', 'No model configured' );
+            }
+
+            $capped = ! empty( Better_Messages()->ai->caps ) ? Better_Messages()->ai->caps->refusal( $bot_id ) : null;
+
+            if ( $capped ) {
+                return $capped;
             }
 
             $provider = Better_Messages_AI_Provider_Factory::create( $provider_id );
@@ -1044,6 +1070,27 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
 
         private function log_bot_error( $bot_id, $thread_id, $type, $error_message )
         {
+            if ( is_wp_error( $error_message ) ) {
+                $error = $error_message;
+                $code  = (string) $error->get_error_code();
+                $kinds = array( 'no_api_key' => 'key', 'empty_summary' => 'empty', 'empty_digest' => 'empty', 'ai_unavailable' => 'request' );
+
+                if ( ( 0 === strpos( $code, 'wordplus_ai_' ) || isset( $kinds[ $code ] ) ) && ! empty( Better_Messages()->ai->failures ) ) {
+                    $settings = Better_Messages()->ai->get_bot_settings( $bot_id );
+
+                    Better_Messages()->ai->failures->record( array(
+                        'bot_id'    => (int) $bot_id,
+                        'area'      => 'digest' === $type ? 'digest' : 'summary',
+                        'error'     => $error,
+                        'kind'      => isset( $kinds[ $code ] ) ? $kinds[ $code ] : '',
+                        'model'     => ! empty( $settings['summarizationModel'] ) ? $settings['summarizationModel'] : ( isset( $settings['model'] ) ? $settings['model'] : '' ),
+                        'thread_id' => (int) $thread_id,
+                    ) );
+                }
+
+                $error_message = $error->get_error_message();
+            }
+
             $meta_key = '_bm_ai_errors';
             $errors = get_post_meta( $bot_id, $meta_key, true );
 
@@ -1096,7 +1143,7 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
             if ( is_wp_error( $result ) ) {
                 $config = $this->get_thread_config( $thread_id );
                 if ( $config && ! empty( $config['botId'] ) ) {
-                    $this->log_bot_error( (int) $config['botId'], $thread_id, 'summary', $result->get_error_message() );
+                    $this->log_bot_error( (int) $config['botId'], $thread_id, 'summary', $result );
                 }
             }
         }
@@ -1137,7 +1184,7 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
 
                     $result = $this->generate_summary( $thread_id );
                     if ( is_wp_error( $result ) ) {
-                        $this->log_bot_error( (int) $config['botId'], $thread_id, 'summary', $result->get_error_message() );
+                        $this->log_bot_error( (int) $config['botId'], $thread_id, 'summary', $result );
                     }
                 }
             }
@@ -1188,7 +1235,7 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
 
                 $result = $this->generate_digest( $thread_id );
                 if ( is_wp_error( $result ) ) {
-                    $this->log_bot_error( (int) $config['botId'], $thread_id, 'digest', $result->get_error_message() );
+                    $this->log_bot_error( (int) $config['botId'], $thread_id, 'digest', $result );
                 }
             }
         }

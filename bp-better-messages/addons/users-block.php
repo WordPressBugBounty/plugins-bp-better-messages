@@ -25,6 +25,14 @@ if ( !class_exists( 'Better_Messages_Block_Users' ) ){
             add_filter( 'better_messages_rest_thread_item', array( $this, 'rest_thread_item'), 10, 4 );
             add_filter( 'better_messages_rest_user_item', array( $this, 'rest_user_item'), 10, 4 );
             add_filter( 'better_messages_user_config', array( $this, 'user_config_filter'), 11, 1 );
+            add_filter( 'bp_better_messages_script_variable', array( $this, 'script_variables' ) );
+            add_filter( 'bp_better_messages_script_variables', array( $this, 'script_variables' ) );
+        }
+
+        public function script_variables( $variables ){
+            $variables['usersBlock'] = '1';
+
+            return $variables;
         }
 
         public function user_config_filter( $settings ){
@@ -219,6 +227,8 @@ if ( !class_exists( 'Better_Messages_Block_Users' ) ){
             $can_block = true;
 
             if( (int) $user_id === (int) $blocked_id ){
+                $can_block = false;
+            } else if( Better_Messages()->functions->is_ai_bot_user( (int) $blocked_id ) ) {
                 $can_block = false;
             } else if( count($blocked_user_roles) === 0 || (count($blocker_user_roles)) === 0 ) {
                 $can_block = false;

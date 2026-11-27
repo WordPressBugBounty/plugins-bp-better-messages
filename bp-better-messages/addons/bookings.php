@@ -349,7 +349,7 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
             $functions = Better_Messages()->functions;
             $current   = array_map( 'intval', array_keys( (array) $functions->get_recipients( $thread_id ) ) );
 
-            foreach ( array_diff( $wanted, $current ) as $user_id ) {
+            foreach ( Better_Messages()->moderation->without_banned( (int) $thread_id, array_diff( $wanted, $current ) ) as $user_id ) {
                 $functions->add_participant_to_thread( $thread_id, (int) $user_id );
             }
 

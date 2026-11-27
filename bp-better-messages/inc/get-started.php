@@ -112,7 +112,7 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
                 return 'WP User Manager';
             }
 
-            return '';
+            return (string) apply_filters( 'better_messages_profile_location', '' );
         }
 
         public function messages_page_missing()
@@ -483,6 +483,7 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
             }
 
             $room_id = Better_Messages()->chats->create_chat_room( $title, array(
+                'access_mode'  => $guests ? 'everyone' : 'members',
                 'can_join'     => $roles,
                 'can_reply'    => $roles,
                 'allow_guests' => $guests ? '1' : '0',

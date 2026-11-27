@@ -392,7 +392,10 @@ class Better_Messages_Chats
         $has_more = count( $accessible ) > $needed;
         $slice    = array_slice( $accessible, ( $page - 1 ) * $per_page, $per_page );
 
-        return $this->chat_rooms_response( $slice, $user_id, $page, $per_page, $has_more );
+        $online_from_server = $request->get_param( 'online' ) === 'server';
+        $full_for = array_filter( array_map( 'intval', explode( ',', (string) $request->get_param( 'full' ) ) ) );
+
+        return $this->chat_rooms_response( $slice, $user_id, $page, $per_page, $has_more, $online_from_server, $full_for );
     }
 
     private function query_chat_room_candidates( $search, array $allowed_ids, $offset, $limit ) {
@@ -545,7 +548,7 @@ class Better_Messages_Chats
         return $map;
     }
 
-    private function chat_rooms_response( array $entries, $user_id, $page, $per_page, $has_more ) {
+    private function chat_rooms_response( array $entries, $user_id, $page, $per_page, $has_more, $online_from_server = false, $full_for = array() ) {
         global $wpdb;
 
         $recipients_table = bm_get_table( 'recipients' );
@@ -649,6 +652,10 @@ class Better_Messages_Chats
         if ( $show_online ) {
             foreach ( $rooms as &$room ) {
                 $room['showOnline'] = empty( $room['loginRequired'] ) && $room['hideParticipantsCount'] !== 1 ? 1 : 0;
+
+                if ( $room['showOnline'] === 1 ) {
+                    $room['onlineToken'] = Better_Messages()->websocket->get_room_online_token( $room['thread_id'] );
+                }
             }
             unset( $room );
         }
@@ -670,12 +677,50 @@ class Better_Messages_Chats
 
         $rooms = apply_filters( 'better_messages_get_chat_rooms', $rooms, $user_id );
 
+        if ( $online_from_server && $show_online ) {
+            foreach ( $rooms as &$room ) {
+                if ( ! is_array( $room ) || empty( $room['onlineToken'] ) || in_array( (int) $room['thread_id'], $full_for, true ) ) continue;
+
+                $room['participants']        = ( $room['hideParticipants'] === 1 || ! empty( $room['image'] ) )
+                    ? array()
+                    : $this->avatar_members( $room['participants'] );
+                $room['participantsTrimmed'] = 1;
+            }
+            unset( $room );
+        }
+
         return array(
             'items'   => array_values( $rooms ),
             'page'    => (int) $page,
             'perPage' => (int) $per_page,
             'hasMore' => (bool) $has_more,
         );
+    }
+
+    private function avatar_members( $entries ) {
+        $members = array();
+        $guests  = array();
+
+        foreach ( is_array( $entries ) ? $entries : array() as $entry ) {
+            $from = is_array( $entry ) ? (int) $entry[0] : (int) $entry;
+            $to   = is_array( $entry ) ? (int) $entry[1] : (int) $entry;
+
+            for ( $id = $from; $id <= $to; $id++ ) {
+                if ( $id > 0 ) {
+                    $members[] = $id;
+                } elseif ( $id === 0 ) {
+                    continue;
+                } elseif ( count( $guests ) < 4 ) {
+                    $guests[] = $id;
+                } else {
+                    $id = min( $to, -1 );
+                }
+
+                if ( count( $members ) >= 4 ) break 2;
+            }
+        }
+
+        return array_slice( array_merge( $members, $guests ), 0, 4 );
     }
 
     private function fetch_packed_recipients( array $thread_ids, $thread_placeholders ) {
@@ -854,7 +899,10 @@ class Better_Messages_Chats
             return new WP_Error( 'missing_title', __( 'Chat room title is required', 'bp-better-messages' ), array( 'status' => 400 ) );
         }
 
-        $post_id = $this->create_chat_room( $title );
+        $access   = (string) $request->get_param( 'access' );
+        $settings = in_array( $access, self::ACCESS_MODES, true ) ? array( 'access_mode' => $access ) : array();
+
+        $post_id = $this->create_chat_room( $title, $settings );
 
         if ( is_wp_error( $post_id ) ) {
             return $post_id;
@@ -874,7 +922,7 @@ class Better_Messages_Chats
             return $post_id;
         }
 
-        $this->save_chat_settings( $post_id, array_merge( $this->get_chat_settings( 0 ), $settings ) );
+        $this->save_chat_settings( $post_id, array_merge( $this->get_chat_settings( 0, true ), $settings ) );
 
         return (int) $post_id;
     }
@@ -1102,7 +1150,7 @@ class Better_Messages_Chats
             return new WP_Error( 'not_found', __( 'Chat room not found', 'bp-better-messages' ), array( 'status' => 404 ) );
         }
 
-        $settings = $this->get_chat_settings( $chat_id );
+        $settings = $this->get_chat_settings( $chat_id, true );
 
         $new_id = wp_insert_post( array(
             'post_type'   => 'bpbm-chat',
@@ -1115,6 +1163,7 @@ class Better_Messages_Chats
         }
 
         update_post_meta( $new_id, 'bpbm-chat-settings', $settings );
+        $this->mark_drop_in_hours( $new_id, wp_parse_args( $settings, array( 'room_type' => 'chat', 'drop_in_hours' => array() ) ) );
 
         $can_join = get_post_meta( $chat_id, 'bpbm-chat-can-join', true );
         if ( ! empty( $can_join ) ) {
@@ -1200,7 +1249,7 @@ class Better_Messages_Chats
         $post = get_post( $chat_id );
         if ( ! $post ) return null;
 
-        $settings = $this->get_chat_settings( $chat_id );
+        $settings = $this->get_chat_settings( $chat_id, true );
         $thread_id = $this->get_chat_thread_id( $chat_id );
 
         $image_id  = 0;
@@ -1293,7 +1342,7 @@ class Better_Messages_Chats
             $settings['auto_join']                       = '0';
             $settings['auto_exclude']                    = '0';
             $settings['auto_remove_inactive']            = '0';
-            $settings['auto_add']                        = array();
+            $settings['auto_add']                        = isset( $settings['roles_mode'] ) && $settings['roles_mode'] === 'restrict' ? $this->listed_roles() : array();
             $settings['enable_notifications']            = '0';
             $settings['notification_level']              = 'none';
             $settings['enable_chat_email_notifications'] = '0';
@@ -1302,11 +1351,11 @@ class Better_Messages_Chats
 
         $this->normalize_notification_settings( $settings );
 
-        $stored_settings = $this->get_chat_settings( $chat_id );
+        $stored_settings = $this->get_chat_settings( $chat_id, true );
         $previous_level  = $stored_settings['notification_level'];
         $was_ephemeral   = $stored_settings['ephemeral_participants'] === '1';
 
-        foreach ( array( 'group_video_calls', 'group_audio_calls' ) as $call_field ) {
+        foreach ( array( 'group_video_calls', 'group_audio_calls', 'transcript_download' ) as $call_field ) {
             if ( isset( $settings[ $call_field ] ) ) {
                 $settings[ $call_field ] = $settings[ $call_field ] === '1' ? '1' : '0';
             }
@@ -1352,6 +1401,10 @@ class Better_Messages_Chats
             ? array_values( array_intersect( $settings['system_messages_disabled_types'], $valid_event_keys ) )
             : array();
 
+        $this->sanitize_drop_in_settings( $settings, $stored_settings );
+        $this->mark_drop_in_hours( $chat_id, $settings );
+        $this->sanitize_access_settings( $settings, $stored_settings );
+
         update_post_meta( $chat_id, 'bpbm-chat-settings', $settings );
 
         if ( Better_Messages()->realtime && $settings['ephemeral_participants'] === '1' && ! $was_ephemeral && $thread_id ) {
@@ -1396,15 +1449,17 @@ class Better_Messages_Chats
 
         $this->sync_notification_meta( $thread_id, $settings, $previous_level );
 
+        $resolved = $this->get_chat_settings( $chat_id );
+
         if ( isset( $settings['can_join'] ) ) {
-            update_post_meta( $chat_id, 'bpbm-chat-can-join', $settings['can_join'] );
+            update_post_meta( $chat_id, 'bpbm-chat-can-join', $resolved['can_join'] );
         } else {
             delete_post_meta( $chat_id, 'bpbm-chat-can-join' );
             Better_Messages()->functions->delete_thread_meta( $thread_id, 'auto_exclude_hash' );
         }
 
         if ( isset( $settings['auto_add'] ) ) {
-            update_post_meta( $chat_id, 'bpbm-chat-auto-add', $settings['auto_add'] );
+            update_post_meta( $chat_id, 'bpbm-chat-auto-add', $resolved['auto_add'] );
         } else {
             delete_post_meta( $chat_id, 'bpbm-chat-auto-add' );
             Better_Messages()->functions->delete_thread_meta( $thread_id, 'auto_add_hash' );
@@ -1414,6 +1469,186 @@ class Better_Messages_Chats
 
         do_action( 'better_messages_thread_updated', $thread_id );
         do_action( 'better_messages_info_changed', $thread_id );
+    }
+
+    private function sanitize_drop_in_settings( array &$settings, array $stored ) {
+        foreach ( array( 'room_type', 'drop_in_readers', 'drop_in_hours', 'drop_in_closing' ) as $field ) {
+            if ( ! array_key_exists( $field, $settings ) ) {
+                $settings[ $field ] = $stored[ $field ];
+            }
+        }
+
+        if ( ! in_array( $settings['room_type'], array( 'chat', 'video', 'audio' ), true ) ) {
+            $settings['room_type'] = 'chat';
+        }
+
+        if ( ! in_array( $settings['drop_in_readers'], array( 'watch', 'chat' ), true ) ) {
+            $settings['drop_in_readers'] = 'watch';
+        }
+
+        if ( ! in_array( $settings['drop_in_closing'], array( 'end', 'finish' ), true ) ) {
+            $settings['drop_in_closing'] = 'end';
+        }
+
+        $settings['drop_in_hours'] = $this->sanitize_drop_in_hours( $settings['drop_in_hours'] );
+    }
+
+    public function sanitize_drop_in_hours( $hours ) {
+        if ( ! is_array( $hours ) ) {
+            return array();
+        }
+
+        $clean = array();
+
+        foreach ( array_slice( array_values( $hours ), 0, 50 ) as $row ) {
+            if ( ! is_array( $row ) || ! isset( $row['day'], $row['from'], $row['to'] ) ) {
+                continue;
+            }
+
+            $day  = (int) $row['day'];
+            $from = trim( (string) $row['from'] );
+            $to   = trim( (string) $row['to'] );
+
+            if ( $day < 0 || $day > 6 ) {
+                continue;
+            }
+
+            if ( ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $from ) || ! preg_match( '/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/', $to ) ) {
+                continue;
+            }
+
+            if ( $to === $from ) {
+                continue;
+            }
+
+            $clean[] = array( 'day' => $day, 'from' => $from, 'to' => $to );
+        }
+
+        usort( $clean, function ( $a, $b ) {
+            return $a['day'] === $b['day'] ? strcmp( $a['from'], $b['from'] ) : $a['day'] - $b['day'];
+        } );
+
+        return $clean;
+    }
+
+    private function mark_drop_in_hours( $chat_id, array $settings ) {
+        if ( $settings['room_type'] !== 'chat' && ! empty( $settings['drop_in_hours'] ) ) {
+            update_post_meta( $chat_id, 'bpbm-chat-drop-in-hours', '1' );
+        } else {
+            delete_post_meta( $chat_id, 'bpbm-chat-drop-in-hours' );
+        }
+    }
+
+    public function drop_in_type( $chat_id, $settings = null ) {
+        if ( ! Better_Messages()->websocket ) {
+            return '';
+        }
+
+        if ( $settings === null ) {
+            $settings = $this->get_chat_settings( $chat_id );
+        }
+
+        return in_array( $settings['room_type'], array( 'video', 'audio' ), true ) ? $settings['room_type'] : '';
+    }
+
+    public function drop_in_type_of_thread( $thread_id ) {
+        if ( Better_Messages()->functions->get_thread_type( $thread_id ) !== 'chat-room' ) {
+            return '';
+        }
+
+        $chat_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' );
+
+        return $chat_id ? $this->drop_in_type( $chat_id ) : '';
+    }
+
+    public function drop_in_windows( array $hours, $now = null, $days = 8 ) {
+        if ( empty( $hours ) ) {
+            return array();
+        }
+
+        $now      = $now === null ? time() : (int) $now;
+        $timezone = wp_timezone();
+        $windows  = array();
+
+        $today = new DateTime( '@' . $now );
+        $today->setTimezone( $timezone );
+        $today->setTime( 12, 0, 0 );
+
+        for ( $offset = -1; $offset <= $days; $offset++ ) {
+            $date = clone $today;
+            $date->modify( ( $offset >= 0 ? '+' : '' ) . $offset . ' day' );
+            $weekday = (int) $date->format( 'w' );
+            $ymd     = $date->format( 'Y-m-d' );
+
+            foreach ( $hours as $row ) {
+                if ( (int) $row['day'] !== $weekday ) {
+                    continue;
+                }
+
+                $start = new DateTime( $ymd . ' ' . $row['from'] . ':00', $timezone );
+
+                if ( $row['to'] === '24:00' ) {
+                    $end = new DateTime( $ymd . ' 00:00:00', $timezone );
+                    $end->modify( '+1 day' );
+                } else {
+                    $end = new DateTime( $ymd . ' ' . $row['to'] . ':00', $timezone );
+
+                    if ( strcmp( $row['to'], $row['from'] ) < 0 ) {
+                        $end->modify( '+1 day' );
+                    }
+                }
+
+                $windows[] = array( $start->getTimestamp(), $end->getTimestamp() );
+            }
+        }
+
+        usort( $windows, function ( $a, $b ) {
+            return $a[0] - $b[0];
+        } );
+
+        $merged = array();
+
+        foreach ( $windows as $window ) {
+            $last = count( $merged ) - 1;
+
+            if ( $last >= 0 && $window[0] <= $merged[ $last ][1] ) {
+                $merged[ $last ][1] = max( $merged[ $last ][1], $window[1] );
+            } else {
+                $merged[] = $window;
+            }
+        }
+
+        return array_values( array_filter( $merged, function ( $window ) use ( $now ) {
+            return $window[1] > $now;
+        } ) );
+    }
+
+    public function is_drop_in_open( array $settings, $now = null ) {
+        if ( empty( $settings['drop_in_hours'] ) ) {
+            return true;
+        }
+
+        $now = $now === null ? time() : (int) $now;
+
+        foreach ( $this->drop_in_windows( $settings['drop_in_hours'], $now, 1 ) as $window ) {
+            if ( $window[0] <= $now && $now < $window[1] ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function drop_in_opens_at( array $settings, $now = null ) {
+        $now = $now === null ? time() : (int) $now;
+
+        foreach ( $this->drop_in_windows( $settings['drop_in_hours'], $now ) as $window ) {
+            if ( $window[0] > $now ) {
+                return $window[0];
+            }
+        }
+
+        return 0;
     }
 
     private function sanitize_auto_remove_inactive_settings( array &$settings ) {
@@ -1684,6 +1919,18 @@ class Better_Messages_Chats
         $thread_item['chatRoom']['openOnlineUsers']        = ( $settings['show_online_users'] === '1' && $settings['open_online_users'] === '1' );
         $thread_item['chatRoom']['closedMessage']            = $settings['closed_message'];
 
+        $drop_in = $this->drop_in_type( $chat_id, $settings );
+        $thread_item['chatRoom']['roomType'] = $drop_in !== '' ? $drop_in : 'chat';
+
+        if ( $drop_in !== '' ) {
+            $thread_item['chatRoom']['dropIn'] = array(
+                'readers'  => $settings['drop_in_readers'],
+                'closing'  => $settings['drop_in_closing'],
+                'always'   => empty( $settings['drop_in_hours'] ),
+                'windows'  => $this->drop_in_windows( $settings['drop_in_hours'] ),
+            );
+        }
+
         $is_ephemeral = $this->is_ephemeral_chat( $chat_id );
         $thread_item['chatRoom']['ephemeral'] = $is_ephemeral;
 
@@ -1816,6 +2063,10 @@ class Better_Messages_Chats
 
         if( count( $chat_ids ) > 0 ){
             foreach ( $chat_ids as $chat_id ) {
+                if ( $this->role_denied( $this->get_chat_settings( $chat_id ), 'auto_add', $user_id ) ) {
+                    continue;
+                }
+
                 $this->add_to_chat( $user_id, $chat_id, 'admin' );
             }
         }
@@ -2023,7 +2274,7 @@ class Better_Messages_Chats
         echo '<div class="bm-chat-participants" data-chat-id="' . intval( $post->ID ) . '">' . __( 'Loading', 'bp-better-messages' ) . '</div>';
     }
 
-    public function get_chat_settings( $chat_id ){
+    public function get_chat_settings( $chat_id, $raw = false ){
         $defaults = array(
             'only_joined_can_read'            => '0',
             'enable_chat_email_notifications' => '0',
@@ -2060,6 +2311,16 @@ class Better_Messages_Chats
             'ephemeral_participants'          => '0',
             'group_video_calls'               => '1',
             'group_audio_calls'               => '1',
+            'transcript_download'             => '1',
+            'access_mode'                     => '',
+            'access_write'                    => 'all',
+            'access_auto_add'                 => '0',
+            'roles_mode'                      => 'allow',
+            'auto_remove_inactive_roles_mode' => 'allow',
+            'room_type'                       => 'chat',
+            'drop_in_readers'                 => 'watch',
+            'drop_in_hours'                   => array(),
+            'drop_in_closing'                 => 'end',
             'enable_files'                    => '0',
             'hide_from_thread_list'           => '1',
             'must_join_message'               => _x('You need to join this chat room to send messages', 'Chat rooms settings page', 'bp-better-messages'),
@@ -2087,7 +2348,131 @@ class Better_Messages_Chats
 
         $this->normalize_notification_settings( $result );
 
+        if ( ! in_array( $result['access_mode'], self::ACCESS_MODES, true ) ) {
+            $result['access_mode'] = '';
+        }
+
+        $result['access'] = $this->access_of( $result );
+        $result['deny']   = array( 'join' => array(), 'reply' => array(), 'auto_add' => array() );
+
+        if ( ! $raw ) {
+            $this->resolve_access( $result );
+        }
+
         return $result;
+    }
+
+    const ACCESS_MODES = array( 'members', 'everyone', 'roles', 'invite' );
+
+    public function access_of( array $settings ) {
+        if ( isset( $settings['access_mode'] ) && in_array( $settings['access_mode'], self::ACCESS_MODES, true ) ) {
+            if ( $settings['access_mode'] === 'invite' && isset( $settings['ephemeral_participants'] ) && $settings['ephemeral_participants'] === '1' ) {
+                return 'roles';
+            }
+
+            return $settings['access_mode'];
+        }
+
+        return empty( $settings['can_join'] ) && empty( $settings['can_reply'] ) ? 'invite' : 'roles';
+    }
+
+    private function resolve_access( array &$settings ) {
+        if ( $settings['access'] === 'roles' && $settings['roles_mode'] === 'restrict' ) {
+            $every = $this->listed_roles( $settings['allow_guests'] === '1' );
+
+            $settings['deny'] = array(
+                'join'     => array_values( array_intersect( $every, (array) $settings['can_join'] ) ),
+                'reply'    => array_values( array_intersect( $every, (array) $settings['can_reply'] ) ),
+                'auto_add' => array_values( array_intersect( $every, array_merge( (array) $settings['auto_add'], (array) $settings['can_join'] ) ) ),
+            );
+
+            $settings['can_join']  = array_values( array_diff( $every, (array) $settings['can_join'] ) );
+            $settings['can_reply'] = array_values( array_diff( $every, (array) $settings['can_reply'] ) );
+            $settings['auto_add']  = $settings['ephemeral_participants'] === '1'
+                ? array()
+                : array_values( array_diff( array_intersect( $every, $settings['can_join'] ), (array) $settings['auto_add'], array( 'bm-guest' ) ) );
+
+            return;
+        }
+
+        if ( $settings['access_mode'] === '' || $settings['access'] === 'roles' ) {
+            return;
+        }
+
+        if ( $settings['access'] === 'invite' ) {
+            $settings['can_join']     = array();
+            $settings['can_reply']    = array();
+            $settings['auto_add']     = array();
+            $settings['allow_guests'] = '0';
+            $settings['auto_exclude'] = '0';
+            return;
+        }
+
+        $roles  = array_keys( wp_roles()->roles );
+        $guests = $settings['access'] === 'everyone' && Better_Messages()->guests->guest_access_enabled();
+
+        if ( $guests ) {
+            $roles[] = 'bm-guest';
+        }
+
+        $settings['can_join']     = $roles;
+        $settings['can_reply']    = $settings['access_write'] === 'moderators' ? array() : $roles;
+        $settings['auto_add']     = $settings['access_auto_add'] === '1' ? array_values( array_diff( $roles, array( 'bm-guest' ) ) ) : array();
+        $settings['allow_guests'] = $guests ? '1' : '0';
+        $settings['auto_exclude'] = '0';
+    }
+
+    private function listed_roles( $with_guests = true ) {
+        $roles = array_values( array_diff( array_keys( wp_roles()->roles ), array( 'administrator' ) ) );
+
+        if ( $with_guests ) {
+            $roles[] = 'bm-guest';
+        }
+
+        return $roles;
+    }
+
+    private function role_denied( array $settings, $what, $user_id ) {
+        if ( empty( $settings['deny'][ $what ] ) ) {
+            return false;
+        }
+
+        return count( array_intersect( (array) Better_Messages()->functions->get_user_roles( $user_id ), $settings['deny'][ $what ] ) ) > 0;
+    }
+
+    public function deny_users_sql( array $roles, $column ) {
+        $roles = array_values( array_diff( $roles, array( 'bm-guest' ) ) );
+
+        if ( empty( $roles ) ) {
+            return '';
+        }
+
+        $list = "'" . implode( "','", array_map( 'esc_sql', array_map( 'sanitize_key', $roles ) ) ) . "'";
+
+        return " AND {$column} NOT IN ( SELECT `denied`.`user_id` FROM `" . bm_get_table( 'roles' ) . "` `denied` WHERE `denied`.`role` IN ({$list}) )";
+    }
+
+    private function sanitize_access_settings( array &$settings, array $stored ) {
+        foreach ( array( 'access_mode', 'access_write', 'access_auto_add', 'roles_mode', 'auto_remove_inactive_roles_mode' ) as $field ) {
+            if ( ! array_key_exists( $field, $settings ) ) {
+                $settings[ $field ] = $stored[ $field ];
+            }
+        }
+
+        if ( ! in_array( $settings['access_mode'], self::ACCESS_MODES, true ) ) {
+            $settings['access_mode'] = '';
+        }
+
+        if ( $settings['access_mode'] === 'invite' && isset( $settings['ephemeral_participants'] ) && $settings['ephemeral_participants'] === '1' ) {
+            $settings['access_mode'] = 'roles';
+        }
+
+        $settings['access_write']    = $settings['access_write'] === 'moderators' ? 'moderators' : 'all';
+        $settings['access_auto_add'] = $settings['access_auto_add'] === '1' ? '1' : '0';
+        $settings['roles_mode']      = $settings['roles_mode'] === 'restrict' ? 'restrict' : 'allow';
+        $settings['auto_remove_inactive_roles_mode'] = $settings['auto_remove_inactive_roles_mode'] === 'restrict' ? 'restrict' : 'allow';
+
+        unset( $settings['access'], $settings['deny'] );
     }
 
     public function normalize_notification_settings( array &$settings ) {
@@ -2154,12 +2539,12 @@ class Better_Messages_Chats
             $settings = (array) $_POST['bpbm'];
 
             if ( ! isset( $settings['ephemeral_participants'] ) ) {
-                $stored = $this->get_chat_settings( $post->ID );
+                $stored = $this->get_chat_settings( $post->ID, true );
                 $settings['ephemeral_participants'] = $stored['ephemeral_participants'];
             }
 
             if ( ! isset( $settings['show_when_closed'] ) ) {
-                $stored = $this->get_chat_settings( $post->ID );
+                $stored = $this->get_chat_settings( $post->ID, true );
                 $settings['show_when_closed'] = $stored['show_when_closed'];
             }
 
@@ -2206,14 +2591,16 @@ class Better_Messages_Chats
                 $settings['enable_notifications'] = '0';
             }
 
-            $stored_settings = $this->get_chat_settings( $post->ID );
+            $stored_settings = $this->get_chat_settings( $post->ID, true );
             $previous_level  = $stored_settings['notification_level'];
 
-            foreach ( array( 'notification_level', 'mention_all', 'call_alerts' ) as $notification_key ) {
+            foreach ( array( 'notification_level', 'mention_all', 'call_alerts', 'transcript_download' ) as $notification_key ) {
                 if ( ! isset( $settings[ $notification_key ] ) ) {
                     $settings[ $notification_key ] = $stored_settings[ $notification_key ];
                 }
             }
+
+            $settings['transcript_download'] = $settings['transcript_download'] === '0' ? '0' : '1';
 
             $this->normalize_notification_settings( $settings );
 
@@ -2274,6 +2661,9 @@ class Better_Messages_Chats
             } else {
                 $settings['not_allowed_reply_text'] = wp_kses( $settings['not_allowed_reply_text'], 'user_description' );
             }
+
+            $this->sanitize_drop_in_settings( $settings, $this->get_chat_settings( $post->ID, true ) );
+            $this->mark_drop_in_hours( $post->ID, $settings );
 
             update_post_meta( $post->ID, 'bpbm-chat-settings', $settings );
 
@@ -2341,7 +2731,7 @@ class Better_Messages_Chats
 
         wp_nonce_field( 'bpbm-save-chat-settings-' . $post->ID, 'bpbm_save_chat_nonce' );
 
-        $settings = $this->get_chat_settings( $post->ID );
+        $settings = $this->get_chat_settings( $post->ID, true );
         $thread_id = $this->get_chat_thread_id( $post->ID );
         $inbox_url = $thread_id ? Better_Messages()->functions->get_user_messages_url( get_current_user_id(), $thread_id ) : '';
         $is_websocket = Better_Messages()->settings['mechanism'] === 'websocket' ? '1' : '0'; ?>
@@ -2433,7 +2823,19 @@ class Better_Messages_Chats
             }
         }
 
+        if ( $this->role_denied( $settings, 'join', $user_id ) ) {
+            $has_access = false;
+        }
+
+        if ( ! $has_access && $this->open_to_member( $settings, $user_id ) ) {
+            $has_access = true;
+        }
+
         return apply_filters( 'better_messages_chat_user_can_join', $has_access, $user_id, $chat_id, $thread_id );
+    }
+
+    private function open_to_member( array $settings, $user_id ){
+        return (int) $user_id > 0 && $settings['access_mode'] !== '' && in_array( $settings['access'], array( 'members', 'everyone' ), true );
     }
 
     public function is_guest_kept_out( $user_id, $chat_id ){
@@ -2495,11 +2897,19 @@ class Better_Messages_Chats
 
         if( $this->is_ephemeral_chat( $chat_id ) && $this->is_user_banned_in_thread( $thread_id, $user_id ) ) return false;
 
+        return (bool) apply_filters( 'better_messages_chat_user_can_read', $this->default_can_read( $user_id, $chat_id, $settings ), $user_id, $chat_id, $thread_id );
+    }
+
+    private function default_can_read( $user_id, $chat_id, array $settings ){
         $user_roles = Better_Messages()->functions->get_user_roles( $user_id );
 
-        foreach ( $user_roles as $role ) {
-            if ( in_array( $role, $settings['can_join'] ) ) return true;
+        if ( ! $this->role_denied( $settings, 'join', $user_id ) ) {
+            foreach ( $user_roles as $role ) {
+                if ( in_array( $role, $settings['can_join'] ) ) return true;
+            }
         }
+
+        if ( $this->open_to_member( $settings, $user_id ) ) return true;
 
         if ( $this->user_can_reply( $user_id, $chat_id ) ) return true;
 
@@ -2544,6 +2954,18 @@ class Better_Messages_Chats
 
         foreach ($user_roles as $role) {
             if (in_array($role, $settings['can_reply'])) {
+                $has_access = true;
+            }
+        }
+
+        if ( $this->role_denied( $settings, 'reply', $user_id ) ) {
+            $has_access = false;
+        }
+
+        if ( ! $has_access && $settings['access_mode'] !== '' ) {
+            if ( $settings['access'] === 'invite' ) {
+                $has_access = (bool) Better_Messages()->functions->is_thread_participant( $user_id, $thread_id );
+            } else if ( $settings['access_write'] !== 'moderators' && $this->open_to_member( $settings, $user_id ) ) {
                 $has_access = true;
             }
         }
@@ -2682,6 +3104,8 @@ class Better_Messages_Chats
 
         $auto_exclude = $settings['auto_exclude'] === '1';
         $auto_add     = count( $settings['auto_add'] ) > 0;
+        $deny_add     = $this->deny_users_sql( $settings['deny']['auto_add'], '`roles`.`user_id`' );
+        $deny_join    = $this->deny_users_sql( $settings['deny']['join'], '`roles`.`user_id`' );
 
         if( ! $auto_add && ! $auto_exclude ) {
             return false;
@@ -2706,7 +3130,7 @@ class Better_Messages_Chats
                 AND `moderation`.`type` = 'ban'
                 AND `moderation`.`expiration` > NOW()
                 WHERE `roles`.`role` IN ({$role_placeholders})
-                AND `moderation`.`user_id` IS NULL
+                AND `moderation`.`user_id` IS NULL{$deny_add}
             ) `role_users`", array_merge([$thread_id], $roles));
 
             $users_hash = $wpdb->get_var($users_hash_sql);
@@ -2729,7 +3153,7 @@ class Better_Messages_Chats
                 AND `moderation`.`expiration` > NOW()
                 WHERE `roles`.`role` IN ({$role_placeholders})
                 AND `recipients`.`user_id` IS NULL
-                AND `moderation`.`user_id` IS NULL", array_merge([$thread_id, $thread_id], $roles));
+                AND `moderation`.`user_id` IS NULL{$deny_add}", array_merge([$thread_id, $thread_id], $roles));
 
                 $not_added_users_count = (int) $wpdb->get_var($not_added_users_count_sql);
 
@@ -2748,7 +3172,7 @@ class Better_Messages_Chats
                     AND `moderation`.`expiration` > NOW()
                     WHERE `roles`.`role` IN ({$role_placeholders})
                     AND `recipients`.`user_id` IS NULL
-                    AND `moderation`.`user_id` IS NULL", array_merge([$thread_id, $thread_id, $thread_id], $roles));
+                    AND `moderation`.`user_id` IS NULL{$deny_add}", array_merge([$thread_id, $thread_id, $thread_id], $roles));
 
                     $wpdb->query($insert_sql);
 
@@ -2768,7 +3192,7 @@ class Better_Messages_Chats
             FROM (
                 SELECT DISTINCT `roles`.`user_id`
                 FROM `" . bm_get_table('roles') . "` `roles`
-                WHERE `roles`.`role` IN ({$exclude_role_placeholders})
+                WHERE `roles`.`role` IN ({$exclude_role_placeholders}){$deny_join}
             ) `role_users`", $not_exclude_roles);
 
             $users_hash = $wpdb->get_var($users_hash_sql);
@@ -2791,7 +3215,7 @@ class Better_Messages_Chats
                         ON `roles`.`user_id` = `recipients`.`user_id`
                         AND `recipients`.`thread_id` = %d
                     WHERE `roles`.`role` IN ({$exclude_role_placeholders})
-                    AND `recipients`.`user_id` IS NOT NULL
+                    AND `recipients`.`user_id` IS NOT NULL{$deny_join}
                 )", array_merge([$thread_id, $thread_id], $not_exclude_roles));
 
                 $to_exclude_users = array_map('intval', $wpdb->get_col($to_exclude_users_sql));

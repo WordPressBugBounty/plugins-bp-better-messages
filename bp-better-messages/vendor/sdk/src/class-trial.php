@@ -42,7 +42,7 @@ if ( ! class_exists( 'WordPlus_SDK_Trial' ) ) {
                 return null;
             }
 
-            return array_merge( array( 'days' => 0, 'card' => true, 'ready' => null, 'preview' => null ), is_array( $trial ) ? $trial : array() );
+            return array_merge( array( 'days' => 0, 'card' => true, 'ready' => null, 'preview' => null, 'screens' => 'all' ), is_array( $trial ) ? $trial : array() );
         }
 
         public function previewing()
@@ -286,7 +286,7 @@ if ( ! class_exists( 'WordPlus_SDK_Trial' ) ) {
             $id     = $screen ? (string) $screen->id : '';
 
             if ( in_array( $id, array( 'dashboard', 'dashboard-network', 'plugins', 'plugins-network' ), true ) ) {
-                return true;
+                return 'own' !== $this->config()['screens'];
             }
 
             foreach ( array( $this->product->page( 'pricing' ), WordPlus_SDK::instance()->tracking()->page( $this->product ) ) as $slug ) {

@@ -66,6 +66,15 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
             return $this->has_group_calls();
         }
 
+        private function tab_indicators_on(){
+            $settings = Better_Messages()->settings;
+
+            return $settings['titleNotifications'] === '1'
+                || $settings['tabFavicon'] === '1'
+                || $settings['tabTitleBlink'] === '1'
+                || trim( (string) $settings['tabTitleSymbol'] ) !== '';
+        }
+
         private function has_group_calls(){
             $settings = Better_Messages()->settings;
 
@@ -295,6 +304,16 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                 ];
             }
 
+            if( $user_id !== 0 && Better_Messages()->settings['allowTabNotificationControl'] === '1' && $this->tab_indicators_on() ) {
+                $notifications_options[] = [
+                    'id' => 'tab_notifications',
+                    'label' => _x('Show unread messages in the browser tab', 'User settings', 'bp-better-messages'),
+                    'value' => 'yes',
+                    'checked' => Better_Messages()->functions->is_tab_notification_enabled( $user_id ),
+                    'desc' => _x('When enabled, the browser tab of the site shows the number of unread messages in its title or on its icon.', 'User settings', 'bp-better-messages')
+                ];
+            }
+
             if( $user_id !== 0 && Better_Messages()->settings['allowSoundDisable'] === '1' && (int) Better_Messages()->settings['notificationSound'] > 0 ) {
                 $notifications_options[] = [
                     'id' => 'sound_notifications',
@@ -404,6 +423,11 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                 case 'onsite_notifications':
                     $new_value = ( $value === 'false' ) ? 'no' : 'yes';
                     Better_Messages()->functions->update_user_meta( $user_id, 'bm_onsite_notification', $new_value );
+                    break;
+                case 'tab_notifications':
+                    if( Better_Messages()->settings['allowTabNotificationControl'] === '1' ){
+                        Better_Messages()->functions->update_user_meta( $user_id, 'bm_tab_notifications', ( $value === 'false' ) ? 'no' : 'yes' );
+                    }
                     break;
                 case 'enter_to_send':
                     if( $value === 'enter' || $value === 'shift_enter' ){

@@ -200,6 +200,15 @@ if ( !class_exists( 'Better_Messages_BuddyPress' ) ) {
 
             $args['link_href'] = $this->pm_link();
 
+            if ( isset( $args['link_class'] ) && is_string( $args['link_class'] ) && strpos( $args['link_class'], 'bb-rl-send-message-disabled' ) !== false ) {
+                $member_id   = Better_Messages()->functions->get_member_id();
+                $only_friends = apply_filters( 'better_messages_only_friends_mode', false );
+
+                if ( ! $only_friends || ( $member_id > 0 && function_exists( 'friends_check_friendship' ) && friends_check_friendship( get_current_user_id(), $member_id ) ) ) {
+                    $args['link_class'] = trim( preg_replace( '/(^|\s)bb-rl-send-message-disabled(?=\s|$)/', '$1send-message', $args['link_class'] ) );
+                }
+            }
+
             if( BP_Better_Messages()->settings['bpForceMiniChat'] === '1' && function_exists('bp_displayed_user_id') ) {
                 $args['link_class'] .= ' bm-pm-button open-mini-chat bm-no-loader';
                 $args['button_attr']['data-user-id'] = Better_Messages()->functions->get_member_id();

@@ -10,6 +10,23 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
 
         const SURVEY = 'wordplus-sdk-survey';
 
+        const OPTIN = 'wordplus-sdk-optin';
+
+        const UPGRADE = 'wordplus-sdk-upgrade';
+
+        const PARTS = array(
+            'data'    => false,
+            'ai'      => false,
+            'builder' => false,
+            'start'   => false,
+            'icons'   => false,
+            'people'  => false,
+            'secret'  => false,
+            'files'   => false,
+            'week'    => false,
+            'status'  => false,
+        );
+
         const SCHEMES = array(
             'fresh'     => array( '#2271b1', '#135e96', '#0a4b78' ),
             'light'     => array( '#007cba', '#006ba1', '#005a87' ),
@@ -48,17 +65,61 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
             wp_register_script( self::UI, $sdk->url( 'ui/ui.min.js' ), $i18n->deps( self::UI, array( 'wp-element', 'wp-i18n' ) ), self::asset_version( 'ui/ui.min.js' ), true );
             wp_register_style( self::UI, $sdk->url( 'ui/ui.min.css' ), array(), self::asset_version( 'ui/ui.min.css' ) );
 
+            wp_add_inline_script( self::UI, 'window.wordplusUiRest = ' . wp_json_encode( array(
+                'users' => esc_url_raw( rest_url( 'wordplus/v1/users' ) ),
+                'nonce' => wp_create_nonce( 'wp_rest' ),
+            ) ) . ';', 'before' );
+
+            wp_add_inline_script( self::UI, 'window.wordplusUiTimeFormat = ' . wp_json_encode( (string) get_option( 'time_format' ) ) . ';', 'before' );
+
+            wp_add_inline_script( self::UI, 'window.wordplusUiCopy = ' . wp_json_encode( self::copy() ) . ';', 'before' );
+
             $scheme = self::scheme_css();
 
             if ( '' !== $scheme ) {
                 wp_add_inline_style( self::UI, $scheme );
             }
 
+            $sdk->assets();
+            $parts = array();
+
+            foreach ( self::PARTS as $part => $style ) {
+                $parts[ $part ] = array( 'js' => $sdk->asset_url( 'ui/ui-' . $part . '.min.js' ) );
+
+                if ( $style ) {
+                    $parts[ $part ]['css'] = $sdk->asset_url( 'ui/ui-' . $part . '.min.css' );
+                }
+            }
+
+            wp_add_inline_script( self::UI, 'window.wordplusUiParts = ' . wp_json_encode( $parts ) . ';', 'before' );
+
             wp_register_script( self::PAGES, $sdk->url( 'pages/pages.min.js' ), $i18n->deps( self::PAGES, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'pages/pages.min.js' ), true );
             wp_register_style( self::PAGES, $sdk->url( 'pages/pages.min.css' ), array( self::UI ), self::asset_version( 'pages/pages.min.css' ) );
 
             wp_register_script( self::SURVEY, $sdk->url( 'tracking/survey.min.js' ), $i18n->deps( self::SURVEY, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'tracking/survey.min.js' ), true );
             wp_register_style( self::SURVEY, $sdk->url( 'tracking/survey.min.css' ), array( self::UI ), self::asset_version( 'tracking/survey.min.css' ) );
+
+            wp_register_script( self::OPTIN, $sdk->url( 'tracking/optin.min.js' ), $i18n->deps( self::OPTIN, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'tracking/optin.min.js' ), true );
+            wp_register_style( self::OPTIN, $sdk->url( 'tracking/optin.min.css' ), array( self::UI ), self::asset_version( 'tracking/optin.min.css' ) );
+
+            if ( $sdk->has_part( 'upgrade' ) ) {
+                wp_register_script( self::UPGRADE, $sdk->url( 'upgrade/upgrade.min.js' ), $i18n->deps( self::UPGRADE, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'upgrade/upgrade.min.js' ), true );
+                wp_register_style( self::UPGRADE, $sdk->url( 'upgrade/upgrade.min.css' ), array( self::UI ), self::asset_version( 'upgrade/upgrade.min.css' ) );
+            }
+        }
+
+        public static function copy()
+        {
+            $sdk    = WordPlus_SDK::instance();
+            $folder = rtrim( $sdk->path(), '/' );
+            $stamps = isset( $GLOBALS['wordplus_sdk_stamps'] ) && is_array( $GLOBALS['wordplus_sdk_stamps'] ) ? $GLOBALS['wordplus_sdk_stamps'] : array();
+            $from   = function_exists( 'wordplus_sdk_lacking' ) ? wordplus_sdk_lacking( $folder ) : array();
+
+            return array(
+                'plugin'  => isset( $from['plugin'] ) ? (string) $from['plugin'] : '',
+                'version' => $sdk->version(),
+                'stamp'   => isset( $stamps[ $folder ] ) && is_numeric( $stamps[ $folder ] ) ? (int) $stamps[ $folder ] : 0,
+            );
         }
 
         public static function scheme_css( $scheme = null )
@@ -84,6 +145,34 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
             }
 
             return ':where(body.admin-color-' . $scheme . '){' . $css . '}';
+        }
+
+        public static function enqueue_optin( array $data )
+        {
+            add_action( 'admin_enqueue_scripts', function () use ( $data ) {
+                self::register();
+                wp_enqueue_script( self::OPTIN );
+                wp_enqueue_style( self::OPTIN );
+                wp_add_inline_script( self::OPTIN, 'window.wordplusSdkOptin = ' . wp_json_encode( $data ) . ';', 'before' );
+            } );
+
+            add_filter( 'admin_body_class', function ( $classes ) {
+                return $classes . ' wplus-screen';
+            } );
+        }
+
+        public static function enqueue_upgrade( array $data )
+        {
+            add_action( 'admin_enqueue_scripts', function () use ( $data ) {
+                self::register();
+                wp_enqueue_script( self::UPGRADE );
+                wp_enqueue_style( self::UPGRADE );
+                wp_add_inline_script( self::UPGRADE, 'window.wordplusSdkUpgrade = ' . wp_json_encode( $data ) . ';', 'before' );
+            } );
+
+            add_filter( 'admin_body_class', function ( $classes ) {
+                return $classes . ' wplus-screen';
+            } );
         }
 
         public static function enqueue_survey( array $data )

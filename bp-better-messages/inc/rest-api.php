@@ -51,6 +51,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
 
             require_once('api/admin.php');
             Better_Messages_Rest_Api_Admin();
+            require_once('api/administration.php');
+            Better_Messages_Rest_Api_Administration();
 
             require_once('api/live-chat-builder.php');
             Better_Messages_Live_Chat_Builder();
@@ -1293,7 +1295,12 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
 
             $original_message = Better_Messages()->functions->get_message( $message_id );
 
-            if( ! $original_message || $original_message->message === '<!-- BM-DELETED-MESSAGE -->' ) {
+            $hidden_original = $original_message
+                && ( ! Better_Messages()->functions->can_read_chat_messages( (int) $original_message->thread_id, $current_user_id )
+                    || ( (int) $original_message->is_pending === 1 && (int) $original_message->sender_id !== (int) $current_user_id
+                        && ! ( $current_user_id > 0 && user_can( $current_user_id, 'bm_can_administrate' ) ) ) );
+
+            if( ! $original_message || $original_message->message === '<!-- BM-DELETED-MESSAGE -->' || $hidden_original ) {
                 return new WP_Error(
                     'rest_not_found',
                     _x('Message not found', 'Rest API Error', 'bp-better-messages'),
@@ -2590,7 +2597,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $thread_id  = (int) $thread->thread_id;
                 $is_hidden  = ( Better_Messages()->functions->get_thread_meta($thread_id, 'exclude_from_threads_list') === '1' );
                 $is_deleted = ( isset( $thread->is_deleted ) ? ($thread->is_deleted === '1') : false );
-                $moderators =  (array) Better_Messages()->functions->get_moderators( $thread_id );
+                $moderators = in_array( $thread_type, array( 'thread', 'chat-room' ), true ) ? (array) Better_Messages()->functions->get_moderators( $thread_id ) : array();
 
                 $thread_item =  [
                     'thread_id'          => $thread_id,
@@ -2671,6 +2678,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                         'requireModeration'    => Better_Messages()->moderation->is_moderation_enabled( $current_user_id, $thread_id, false ),
                         'preventVoiceMessages' => $prevent_voice_messages,
                         'preventVideoMessages' => $prevent_video_messages,
+                        'refuseTranscript'     => Better_Messages_Transcripts()->refuses( $current_user_id, $thread_id ),
                     ];
 
                     if ( $thread_type !== 'thread' || count( $_all_user_ids ) > 2 ) {

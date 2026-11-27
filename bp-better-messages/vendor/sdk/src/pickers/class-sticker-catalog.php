@@ -51,6 +51,10 @@ if ( ! class_exists( 'WordPlus_SDK_Sticker_Catalog' ) ) {
                 fn ( $body ) => $this->is_catalog( $body )
             );
 
+            if ( method_exists( 'WordPlus_SDK', 'service_log' ) && method_exists( WordPlus_SDK::service_log( 'wordplus_pickers_log' ), 'heard' ) ) {
+                WordPlus_SDK::service_log( 'wordplus_pickers_log' )->heard( $response, '', array( 'provider' => 'stickers' ) );
+            }
+
             if ( is_wp_error( $response ) ) {
                 return $response;
             }

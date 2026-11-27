@@ -23,6 +23,46 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             $this->storage = $storage;
         }
 
+        const FROM_COPY_MISSING = 'Added on a staging copy, and its file isn\'t on this server';
+
+        public function adopt_from_copies()
+        {
+            global $wpdb;
+
+            $storage = $this->storage;
+
+            if ( ! $storage->origins() || '' !== WordPlus_SDK_Storage::origin() ) {
+                return;
+            }
+
+            $rows = $wpdb->get_results( $wpdb->prepare(
+                "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND origin <> '' AND location = '' AND state = 'local' AND ( error IS NULL OR error <> %s ) LIMIT 100",
+                get_current_blog_id(),
+                self::FROM_COPY_MISSING
+            ) );
+
+            foreach ( (array) $rows as $row ) {
+                $path = $storage->local_path_for( (string) $row->path );
+
+                if ( $path && file_exists( $path ) ) {
+                    $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->wordplus_storage_objects} SET origin = '' WHERE id = %d", (int) $row->id ) );
+                } else {
+                    $storage->update_row( $row->id, array( 'error' => self::FROM_COPY_MISSING, 'next_attempt_at' => WordPlus_SDK_Storage::NEVER ) );
+                }
+            }
+        }
+
+        public function from_copies_missing()
+        {
+            global $wpdb;
+
+            if ( ! $this->storage->origins() ) {
+                return 0;
+            }
+
+            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND origin <> '' AND error = %s", get_current_blog_id(), self::FROM_COPY_MISSING ) );
+        }
+
         public function run( $budget = 25 )
         {
             global $wpdb;
@@ -41,6 +81,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             $blog_id = get_current_blog_id();
 
             $this->relocated = array();
+
+            $this->adopt_from_copies();
 
             foreach ( array_keys( $storage->get_settings()['locations'] ) as $id ) {
                 $storage->folder_state( $storage->get_location( $id ) );
@@ -429,14 +471,18 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 return false;
             }
 
-            $others = $wpdb->get_col( $wpdb->prepare(
+            $others = $this->storage->read( $wpdb->prepare(
                 "SELECT DISTINCT location FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND object_key = %s AND location <> %s",
                 (int) $row->blog_id, (string) $row->object_key, (string) $row->location
             ) );
 
+            if ( is_wp_error( $others ) ) {
+                return null;
+            }
+
             $in_use = false;
 
-            foreach ( (array) $others as $id ) {
+            foreach ( array_column( $others, 'location' ) as $id ) {
                 $other = $this->storage->get_location( (string) $id );
 
                 if ( ! $other || ! self::same_bucket_name( $location, $other ) ) {
@@ -470,7 +516,11 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
 
         private function forgotten( $row )
         {
-            $current = $this->storage->object( (int) $row->id );
+            $current = $this->storage->read_object( (int) $row->id );
+
+            if ( is_wp_error( $current ) ) {
+                return null;
+            }
 
             return ! $current || null === $current->ref;
         }
@@ -492,6 +542,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             $target = '' !== $to ? $storage->get_location( $to ) : null;
 
             if ( $target && 'yes' !== $storage->folder_access( $target ) ) {
+                return 'skipped';
+            }
+
+            $from_location = '' !== $from ? $storage->get_location( $from ) : null;
+
+            if ( $from_location && ! WordPlus_SDK_Storage::writable( $from_location ) ) {
                 return 'skipped';
             }
 
@@ -541,7 +597,13 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                     }
                 }
 
-                if ( $this->forgotten( $row ) ) {
+                $forgotten = $this->forgotten( $row );
+
+                if ( null === $forgotten ) {
+                    return $this->fail_move( $row, $original, 'Could not read the file\'s row to tell whether its plugin still keeps it' );
+                }
+
+                if ( $forgotten ) {
                     $storage->delete_local( $row->path );
                     $storage->update_row( $row->id, array( 'state' => 'deleting', 'next_attempt_at' => time() ) );
 
@@ -627,7 +689,13 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 }
             }
 
-            if ( $this->forgotten( $row ) ) {
+            $forgotten = $this->forgotten( $row );
+
+            if ( null === $forgotten ) {
+                return $this->fail_move( $row, $original, 'Could not read the file\'s row to tell whether its plugin still keeps it' );
+            }
+
+            if ( $forgotten ) {
                 if ( ! $in_place ) {
                     $this->schedule_source_deletion( $destination['id'], $key, 0 );
                 }
@@ -707,7 +775,9 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 $left = $retired;
 
                 foreach ( array_keys( $retired ) as $location_id ) {
-                    if ( ! $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = 0 AND location = %s LIMIT 1", (string) $location_id ) ) ) {
+                    $rows = $storage->read( $wpdb->prepare( "SELECT 1 FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = 0 AND location = %s LIMIT 1", (string) $location_id ) );
+
+                    if ( array() === $rows ) {
                         unset( $left[ $location_id ] );
                     }
                 }
@@ -1200,7 +1270,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             global $wpdb;
 
             $now     = time();
-            $retired = get_site_option( self::RETIRED_OPTION, array() );
+            $retired = method_exists( 'WordPlus_SDK', 'known_site_option' ) ? WordPlus_SDK::known_site_option( self::RETIRED_OPTION, array() ) : get_site_option( self::RETIRED_OPTION, array() );
+
+            if ( is_wp_error( $retired ) ) {
+                return;
+            }
+
             $retired = is_array( $retired ) ? $retired : array();
             $rows    = $wpdb->get_results( $wpdb->prepare( "SELECT id, location, object_key, state FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d", (int) $blog_id ) );
 

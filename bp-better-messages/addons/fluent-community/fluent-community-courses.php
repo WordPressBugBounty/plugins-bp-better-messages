@@ -527,6 +527,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
             $members = $this->get_course_members( $course_id );
             $members = apply_filters( 'better_messages_fluent_community_course_chat_members', $members, $course_id, $thread_id );
+            $members = Better_Messages()->moderation->without_banned( (int) $thread_id, (array) $members );
 
             global $wpdb;
             $array       = array();

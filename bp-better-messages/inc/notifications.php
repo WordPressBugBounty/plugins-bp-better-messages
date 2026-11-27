@@ -490,7 +490,8 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
 
                                     $time    = apply_filters( 'better_messages_email_notification_time', wp_strip_all_tags( stripslashes(date_i18n($time_format, $timestamp)) ), $message, $user_id );
 
-                                    $author  = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags(stripslashes(sprintf( __('%s wrote:', 'bp-better-messages'), $bm_user['name'] ))) ) );
+                                    $author_name = apply_filters( 'better_messages_email_author_name', $bm_user['name'], $message, $user_id );
+                                    $author  = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags(stripslashes(sprintf( __('%s wrote:', 'bp-better-messages'), $author_name ))) ) );
 
                                     $_message = nl2br( Better_Messages()->functions->markdown_to_plain_text( stripslashes( $message->message ) ) );
                                     $_message = str_replace(['<p>', '</p>'], ['<br>', ''], $_message );
@@ -534,7 +535,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                                     'blocks'        => $email_blocks,
                                     'messages_html' => $messageHtml,
                                     'messages_raw'  => $messageRaw,
-                                ), $this->email_content_level() ), $this->email_counts( $user_id ) );
+                                ), $this->email_content_level() ), $this->email_counts( $user_id, $thread_id ) );
 
                                 $subject      = $withheld['subject'];
                                 $email_blocks = $withheld['blocks'];
@@ -1407,11 +1408,13 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
             return $blocks;
         }
 
-        public function email_counts( $user_id ) {
+        public function email_counts( $user_id, $thread_id = 0 ) {
             global $wpdb;
 
             $recipients = bm_get_table( 'recipients' );
-            $unread     = (int) $wpdb->get_var( $wpdb->prepare( "SELECT SUM(unread_count) FROM `{$recipients}` WHERE user_id = %d AND is_deleted = 0 AND unread_count > 0 AND is_muted NOT IN (4, 5)", $user_id ) );
+            $row        = $wpdb->get_row( $wpdb->prepare( "SELECT SUM(unread_count) AS `unread`, SUM(IF(thread_id = %d, 0, unread_count)) AS `elsewhere` FROM `{$recipients}` WHERE user_id = %d AND is_deleted = 0 AND unread_count > 0 AND is_muted NOT IN (4, 5)", (int) $thread_id, $user_id ) );
+            $unread     = $row ? (int) $row->unread : 0;
+            $elsewhere  = $row ? (int) $row->elsewhere : 0;
             $missed     = 0;
 
             if ( $unread > 0 ) {
@@ -1433,7 +1436,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
 
             $missed = min( $missed, $unread );
 
-            return array( 'unread' => $unread - $missed, 'missed_calls' => $missed );
+            return array( 'unread' => $unread - $missed, 'missed_calls' => $missed, 'elsewhere' => $elsewhere );
         }
 
         private function email_with_counts( array $data, array $counts ) {
@@ -1441,6 +1444,12 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 'unread'       => isset( $counts['unread'] ) ? max( 0, (int) $counts['unread'] ) : 0,
                 'missed_calls' => isset( $counts['missed_calls'] ) ? max( 0, (int) $counts['missed_calls'] ) : 0,
             );
+
+            $data['counts_shown'] = ! isset( $counts['elsewhere'] ) || (int) $counts['elsewhere'] > 0 || ( isset( $data['content_level'] ) && $data['content_level'] === 'notice' );
+
+            if ( ! $data['counts_shown'] ) {
+                return $data;
+            }
 
             $parts = array();
 
@@ -1468,7 +1477,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
         }
 
         private function email_stats_block( $data ) {
-            if ( empty( $data['counts'] ) ) {
+            if ( empty( $data['counts'] ) || ( isset( $data['counts_shown'] ) && ! $data['counts_shown'] ) ) {
                 return null;
             }
 

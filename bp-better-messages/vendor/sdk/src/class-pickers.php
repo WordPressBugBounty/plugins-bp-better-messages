@@ -34,11 +34,13 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
 
         const TEXT = 'wordplus-emoji-text';
 
+        const GIF_MEDIA = 'wordplus-gif-media';
+
         const APP_DEPS = array( 'react', 'react-dom', 'wp-i18n' );
 
         private $sdk;
 
-        private $enqueued = false;
+        private $enqueued = null;
 
         private $settings = null;
 
@@ -69,7 +71,12 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
 
         public function update_settings( array $values )
         {
-            $stored   = get_option( self::OPTION, array() );
+            $stored = method_exists( 'WordPlus_SDK', 'stored_option' ) ? WordPlus_SDK::stored_option( self::OPTION, array() ) : get_option( self::OPTION, array() );
+
+            if ( is_wp_error( $stored ) ) {
+                return WordPlus_SDK::unread_error();
+            }
+
             $stored   = is_array( $stored ) ? $stored : array();
             $values   = array_intersect_key( $values, self::DEFAULTS );
             $before   = $this->settings();
@@ -146,49 +153,66 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
 
         public function enqueue( array $args = array() )
         {
-            if ( $this->enqueued ) {
+            $cdn = ! empty( $args['cdn'] );
+
+            if ( null !== $this->enqueued ) {
+                if ( $cdn || empty( $this->enqueued['cdn'] ) ) {
+                    return;
+                }
+
+                $this->enqueued['cdn'] = false;
+                wp_scripts()->add_data( self::LOADER, 'before', array() );
+                wp_add_inline_script( self::LOADER, 'window.wordplusPickersConfig = ' . wp_json_encode( $this->page_config( $this->enqueued ) ) . ';', 'before' );
+
                 return;
             }
 
-            $this->enqueued = true;
+            $this->enqueued = array_merge( $args, array( 'cdn' => $cdn ) );
 
             wp_register_script( self::APP, $this->sdk->url( 'pickers/pickers.min.js' ), self::APP_DEPS, $this->asset_version( 'pickers/pickers.min.js' ), true );
             wp_register_script( self::LOADER, $this->sdk->url( 'pickers/pickers-loader.min.js' ), array(), $this->asset_version( 'pickers/pickers-loader.min.js' ), true );
             wp_enqueue_script( self::LOADER );
-            wp_add_inline_script( self::LOADER, 'window.wordplusPickersConfig = ' . wp_json_encode( $this->page_config( $args ) ) . ';', 'before' );
+            wp_add_inline_script( self::LOADER, 'window.wordplusPickersConfig = ' . wp_json_encode( $this->page_config( $this->enqueued ) ) . ';', 'before' );
         }
 
         public function page_config( array $args = array() )
         {
-            $args   = array_merge( array( 'cdn' => false, 'gifs' => true, 'dark' => false ), $args );
+            $args   = array_merge( array( 'cdn' => false, 'gifs' => true, 'direct' => true, 'stickers' => false, 'dark' => false ), $args );
             $emoji  = $this->emoji();
             $images = $emoji->text_config();
             $sprite = 'native' === $images['set'] ? $emoji->sprite_url( (bool) $args['cdn'] ) : '';
             $gifs   = $args['gifs'] ? $this->active_gif_provider() : null;
             $i18n   = $this->sdk->i18n();
+            $packs  = $args['stickers'] ? $this->stickers()->user_settings() : array( 'stickerManifestUrl' => '', 'allowedStickerPacks' => array() );
+            $sticks = '' !== $packs['stickerManifestUrl'] && ! empty( $packs['allowedStickerPacks'] );
 
             return array(
-                'app'       => $this->sdk->asset_url( 'pickers/pickers.min.js' ),
-                'style'     => $this->sdk->asset_url( 'pickers/pickers.min.css' ),
-                'scripts'   => $this->sdk->script_chain( $i18n->deps( self::APP, self::APP_DEPS ) ),
-                'rest'      => array(
+                'app'        => $this->sdk->asset_url( 'pickers/pickers.min.js' ),
+                'style'      => $this->sdk->asset_url( 'pickers/pickers.min.css' ),
+                'scripts'    => $this->sdk->script_chain( $i18n->deps( self::APP, self::APP_DEPS ) ),
+                'rest'       => array(
                     'root'  => esc_url_raw( rest_url() ),
                     'nonce' => wp_create_nonce( 'wp_rest' ),
                 ),
-                'emojiData' => (string) $emoji->data_url(),
-                'settings'  => array(
-                    'emojiSet'         => '' !== $sprite || 'native' !== $images['set'] ? $emoji->set() : 'native',
-                    'spritesheet'      => $sprite,
-                    'emojiImages'      => 'native' !== $images['set'] ? $images['images'] . '{key}.png?v=' . $images['version'] : '',
-                    'gifs'             => null !== $gifs,
-                    'gifsProvider'     => $gifs ? $gifs->get_provider_id() : '',
-                    'gifsProviderName' => $gifs ? $gifs->get_provider_name() : '',
-                    'assetsUrl'        => $this->sdk->url( 'pickers/' ),
-                    'userId'           => $this->current_user_id(),
-                    'rtl'              => function_exists( 'is_rtl' ) && is_rtl(),
-                    'dark'             => (bool) $args['dark'],
+                'emojiData'  => (string) $emoji->data_url(),
+                'settings'   => array(
+                    'emojiSet'            => '' !== $sprite || 'native' !== $images['set'] ? $emoji->set() : 'native',
+                    'spritesheet'         => $sprite,
+                    'emojiImages'         => 'native' !== $images['set'] ? $images['images'] . '{key}.png?v=' . $images['version'] : '',
+                    'gifs'                => null !== $gifs,
+                    'gifsProvider'        => $gifs ? $gifs->get_provider_id() : '',
+                    'gifsProviderName'    => $gifs ? $gifs->get_provider_name() : '',
+                    'stickers'            => $sticks,
+                    'stickersProvider'    => $sticks ? 'builtin' : 'disabled',
+                    'stickerManifestUrl'  => $sticks ? $packs['stickerManifestUrl'] : '',
+                    'allowedStickerPacks' => $sticks ? array_values( $packs['allowedStickerPacks'] ) : array(),
+                    'assetsUrl'           => $this->sdk->url( 'pickers/' ),
+                    'userId'              => $this->current_user_id(),
+                    'rtl'                 => function_exists( 'is_rtl' ) && is_rtl(),
+                    'dark'                => (bool) $args['dark'],
                 ),
-                'locale'    => $i18n->inline( self::APP ),
+                'locale'     => $i18n->inline( self::APP ),
+                'gifsDirect' => $gifs && $args['direct'] ? $this->gif_client_config() : null,
             );
         }
 
@@ -276,6 +300,48 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
                     'hasGlobalKey' => '' !== (string) $settings['klipyApiKey'],
                 ),
             ) );
+        }
+
+        public function gif_client_config()
+        {
+            $provider = $this->active_gif_provider();
+
+            if ( ! $provider || ! in_array( $provider->get_provider_id(), array( 'giphy', 'klipy' ), true ) ) {
+                return null;
+            }
+
+            $settings = $this->settings();
+
+            if ( 'giphy' === $provider->get_provider_id() ) {
+                return array(
+                    'provider' => 'giphy',
+                    'key'      => (string) $provider->get_api_key(),
+                    'rating'   => in_array( $settings['giphyContentRating'], array( 'g', 'pg', 'pg-13', 'r' ), true ) ? $settings['giphyContentRating'] : 'g',
+                    'lang'     => sanitize_key( (string) $settings['giphyLanguage'] ),
+                );
+            }
+
+            return array(
+                'provider' => 'klipy',
+                'key'      => (string) $provider->get_api_key(),
+                'locale'   => sanitize_key( (string) $settings['klipyLocale'] ),
+            );
+        }
+
+        public function gif_media_script()
+        {
+            $config = $this->gif_client_config();
+
+            if ( ! $config ) {
+                return '';
+            }
+
+            if ( ! wp_script_is( self::GIF_MEDIA, 'registered' ) ) {
+                wp_register_script( self::GIF_MEDIA, $this->sdk->url( 'pickers/gif-media.min.js' ), array(), $this->asset_version( 'pickers/gif-media.min.js' ), true );
+                wp_add_inline_script( self::GIF_MEDIA, 'window.wordplusGifsConfig = ' . wp_json_encode( array( 'providers' => array( $config['provider'] => $config ) ) ) . ';', 'before' );
+            }
+
+            return self::GIF_MEDIA;
         }
 
         public function gif_key_error( $provider_id )

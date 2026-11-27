@@ -81,7 +81,9 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Rest' ) ) {
 
         public function authorize( $request )
         {
-            return (bool) call_user_func( $this->callbacks['authorize'], $request );
+            $allowed = call_user_func( $this->callbacks['authorize'], $request );
+
+            return is_wp_error( $allowed ) ? $allowed : true === $allowed;
         }
 
         public function vote( $request )
@@ -146,7 +148,9 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Rest' ) ) {
                 return $page;
             }
 
-            $page['users'] = array_map( $this->callbacks['user_item'], $page['users'] );
+            $page['users'] = array_values( array_filter( array_map( $this->callbacks['user_item'], $page['users'] ), function ( $item ) {
+                return null !== $item;
+            } ) );
 
             return rest_ensure_response( $page );
         }
@@ -156,11 +160,21 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Rest' ) ) {
             $poll = $this->polls->get( $this->context, (int) $request->get_param( 'object_id' ) );
             $user = call_user_func( $this->callbacks['user'] );
 
-            if ( null === $poll || ! call_user_func( $this->callbacks['can_view'], $poll, $user ) ) {
+            if ( null === $poll || true !== call_user_func( $this->callbacks['can_view'], $poll, $user ) ) {
                 return new WP_Error( 'wordplus_poll_not_found', __( 'This poll is not there any more', 'wordplus-sdk' ), array( 'status' => 404 ) );
             }
 
-            if ( 'can_view' !== $may && ! call_user_func( $this->callbacks[ $may ], $poll, $user ) ) {
+            if ( 'can_view' === $may ) {
+                return array( $poll, $user );
+            }
+
+            $allowed = call_user_func( $this->callbacks[ $may ], $poll, $user, $request );
+
+            if ( is_wp_error( $allowed ) ) {
+                return $allowed;
+            }
+
+            if ( true !== $allowed ) {
                 return new WP_Error( 'wordplus_poll_forbidden', __( 'Sorry, you cannot do that', 'wordplus-sdk' ), array( 'status' => 403 ) );
             }
 

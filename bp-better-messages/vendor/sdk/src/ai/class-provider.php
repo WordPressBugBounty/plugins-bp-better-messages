@@ -14,10 +14,21 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Provider' ) ) {
 
         protected $key;
 
+        private $credentials = 'live';
+
         public function __construct( WordPlus_SDK_AI $ai, $key )
         {
             $this->ai  = $ai;
             $this->key = (string) $key;
+        }
+
+        public function credentials( $which = null )
+        {
+            if ( null !== $which ) {
+                $this->credentials = 'own' === $which ? 'own' : 'live';
+            }
+
+            return $this->credentials;
         }
 
         abstract public function id();
@@ -90,6 +101,12 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Provider' ) ) {
             foreach ( $this->ai->catalogue()->tiers( $this->id() ) as $tier => $names ) {
                 $model = self::pick( $names, $available );
 
+                $data   = $this->ai->catalogue()->data();
+                $models = isset( $data['providers'][ $this->id() ]['models'] ) ? $data['providers'][ $this->id() ]['models'] : array();
+                if ( empty( $available ) && isset( $models[ $model ]['id'] ) ) {
+                    $model = (string) $models[ $model ]['id'];
+                }
+
                 if ( '' !== $model ) {
                     $options[] = array( 'value' => $model, 'label' => $this->ai->catalogue()->label( $this->id(), $model ), 'tier' => (string) $tier );
                 }
@@ -145,6 +162,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Provider' ) ) {
                 'retry_delays'     => array( 5, 15, 30 ),
                 'retry_after_max'  => self::RETRY_AFTER_MAX,
                 'wait'             => null,
+                'on_retry'         => null,
                 'on_image'         => null,
                 'on_status'        => null,
                 'context_limit'    => 0,
@@ -174,6 +192,10 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Provider' ) ) {
                     $delay = $after > 0
                         ? min( $after, max( 0, (int) $request['retry_after_max'] ) )
                         : ( isset( $delays[ $attempt ] ) ? (int) $delays[ $attempt ] : (int) end( $delays ) );
+
+                    if ( is_callable( $request['on_retry'] ) ) {
+                        call_user_func( $request['on_retry'], $attempt + 1, (string) $first[2], isset( $first[1] ) ? (string) $first[1] : '', $delay, isset( $first[3] ) && is_array( $first[3] ) ? $first[3] : array() );
+                    }
 
                     if ( $delay > 0 ) {
                         call_user_func( is_callable( $request['wait'] ) ? $request['wait'] : 'sleep', $delay );
@@ -335,6 +357,11 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Provider' ) ) {
             return new WP_Error( 'not_supported', 'Transcription not supported by this provider' );
         }
 
+        public function transcription( $file, array $options = array() )
+        {
+            return new WP_Error( 'not_supported', 'Transcription not supported by this provider' );
+        }
+
         public function transcription_models()
         {
             return array();
@@ -347,11 +374,15 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Provider' ) ) {
 
         protected function client( $base, array $headers, $json = true )
         {
-            return WordPlus_SDK_AI_Http::client( $base, $headers, $this->id(), $json );
+            return WordPlus_SDK_AI_Http::client( $base, $headers, $this->id(), $json, $this->credentials );
         }
 
         protected function failure( $e )
         {
+            if ( $e instanceof WordPlus_SDK_AI_Refused ) {
+                return $e->error;
+            }
+
             $status = WordPlus_SDK_AI_Http::status( $e );
             $raw    = WordPlus_SDK_AI_Http::body( $e );
             $json   = json_decode( $raw, true );

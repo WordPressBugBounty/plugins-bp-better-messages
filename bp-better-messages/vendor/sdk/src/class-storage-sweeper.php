@@ -123,7 +123,13 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Sweeper' ) ) {
                 $state['error']   = '';
                 $state['listed'] += count( $page['objects'] );
 
-                $this->check_page( $location, $prefix, $page['objects'], $state );
+                $checked = $this->check_page( $location, $prefix, $page['objects'], $state );
+
+                if ( is_wp_error( $checked ) ) {
+                    $state['error'] = mb_substr( $checked->get_error_message(), 0, 500 );
+
+                    return;
+                }
 
                 if ( '' === $page['next'] ) {
                     $this->finish( $location, $state );
@@ -187,18 +193,29 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Sweeper' ) ) {
             }
 
             $keys = array_map( 'strval', array_keys( $candidates ) );
+            $rows = $storage->read( $wpdb->prepare( "SELECT DISTINCT object_key FROM {$wpdb->wordplus_storage_objects} WHERE object_key IN (" . implode( ',', array_fill( 0, count( $keys ), '%s' ) ) . ") AND state <> 'orphan'", $keys ) );
+
+            if ( is_wp_error( $rows ) ) {
+                return $rows;
+            }
 
             $known = array_flip( array_merge(
-                $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT object_key FROM {$wpdb->wordplus_storage_objects} WHERE object_key IN (" . implode( ',', array_fill( 0, count( $keys ), '%s' ) ) . ") AND state <> 'orphan'", $keys ) ),
+                array_map( 'strval', array_column( $rows, 'object_key' ) ),
                 array_map( 'strval', (array) apply_filters( 'wordplus_storage_known_keys', array(), $keys ) )
             ) );
 
-            $orphans = array();
-
-            foreach ( $wpdb->get_results( $wpdb->prepare(
+            $found = $storage->read( $wpdb->prepare(
                 "SELECT id, object_key, created_at FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND location = %s AND state = 'orphan' AND object_key IN (" . implode( ',', array_fill( 0, count( $keys ), '%s' ) ) . ')',
                 array_merge( array( get_current_blog_id(), $location['id'] ), $keys )
-            ) ) as $row ) {
+            ) );
+
+            if ( is_wp_error( $found ) ) {
+                return $found;
+            }
+
+            $orphans = array();
+
+            foreach ( $found as $row ) {
                 $orphans[ $row->object_key ] = $row;
             }
 

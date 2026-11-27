@@ -338,6 +338,8 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha_Friendly' ) ) {
 
         const SCRIPT = 'https://cdn.jsdelivr.net/npm/@friendlycaptcha/sdk@1.1.3/site.compat.min.js';
 
+        const FILE = 'captcha/friendly/site.compat.min.js';
+
         public function id()
         {
             return 'friendly';
@@ -375,7 +377,7 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha_Friendly' ) ) {
 
         public function script_url( $site_key )
         {
-            return self::SCRIPT;
+            return WordPlus_SDK::instance()->asset_url( self::FILE );
         }
 
         public function verify( $token, $secret, $site_key, $ip, $place, array $settings )

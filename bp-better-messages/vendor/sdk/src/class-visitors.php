@@ -206,6 +206,60 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors' ) ) {
             return $kept;
         }
 
+        public function account( $visitor_id )
+        {
+            $number = abs( (int) $visitor_id );
+            $row    = $number > 0 ? $this->store()->find( $number ) : null;
+
+            if ( $number < 1 || ( is_array( $row ) && 'visitor' !== $row['kind'] ) ) {
+                return null;
+            }
+
+            $profiles = method_exists( $this->sdk, 'profiles' ) ? $this->sdk->profiles() : null;
+            $email    = $this->sdk->visitor_emails()->get( -1 * $number );
+
+            return array(
+                'id'         => -1 * $number,
+                'name'       => $profiles ? (string) $profiles->name( -1 * $number ) : '',
+                'photo'      => $profiles ? $profiles->photo( -1 * $number ) : null,
+                'email'      => $email ? $email['email'] : '',
+                'emailState' => $email ? $email['state'] : '',
+                'confirmed'  => $email ? $email['confirmed'] : false,
+                'bounced'    => $email ? $email['bounced'] : false,
+            );
+        }
+
+        public function erase( $visitor_id, $email = '' )
+        {
+            $visitor = -1 * abs( (int) $visitor_id );
+
+            if ( 0 === $visitor ) {
+                return false;
+            }
+
+            $removed  = (bool) apply_filters( 'wordplus_visitor_erase', false, $visitor, (string) $email );
+            $profiles = method_exists( $this->sdk, 'profiles' ) ? $this->sdk->profiles() : null;
+
+            if ( $profiles ) {
+                $removed = '' !== $profiles->name( $visitor ) || null !== $profiles->photo( $visitor ) || $removed;
+                $profiles->forget( $visitor );
+            }
+
+            if ( method_exists( $this->sdk, 'addresses' ) && $this->sdk->addresses() ) {
+                $this->sdk->addresses()->forget( $visitor );
+            }
+
+            $removed = $this->sdk->visitor_emails()->forget( $visitor ) || $removed;
+
+            if ( method_exists( $this->sdk, 'browsing' ) && $this->sdk->browsing() ) {
+                $removed = $this->sdk->browsing()->erase( array( (int) $visitor ) ) || $removed;
+            }
+
+            do_action( 'wordplus_visitor_erased', $visitor );
+
+            return $removed;
+        }
+
         public static function parse( $token )
         {
             if ( ! is_string( $token ) || ! preg_match( '/^([1-9][0-9]{0,18})\.([A-Za-z0-9_-]{16,128})$/', $token, $match ) ) {

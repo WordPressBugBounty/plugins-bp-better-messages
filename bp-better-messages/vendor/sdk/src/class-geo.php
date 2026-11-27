@@ -561,7 +561,7 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
 
             $all['imported'] = true;
 
-            $theirs = class_exists( 'WordPlus_Support_Settings' ) ? WordPlus_Support_Settings::get( 'geoDatabase' ) : null;
+            $theirs = class_exists( 'Evo_Support_Settings' ) ? Evo_Support_Settings::get( 'geoDatabase' ) : null;
 
             if ( 'none' === $all['database'] && ! empty( $theirs ) ) {
                 $all['database'] = 'country';

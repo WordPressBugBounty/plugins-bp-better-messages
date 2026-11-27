@@ -390,6 +390,7 @@ if ( ! class_exists( 'Better_Messages_LearnDash' ) ) {
             } else {
                 return false;
             }
+            $members = Better_Messages()->moderation->without_banned( (int) $thread_id, (array) $members );
 
             global $wpdb;
             $array       = array();

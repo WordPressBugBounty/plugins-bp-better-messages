@@ -467,7 +467,9 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
         {
             if ( null === $this->visitors_store ) {
                 require_once __DIR__ . '/bookings/class-booking-visitors-table.php';
-                $this->visitors_store = new WordPlus_SDK_Booking_Visitors_Table();
+                $this->visitors_store = method_exists( $this->sdk, 'visitor_emails' )
+                    ? new WordPlus_SDK_Booking_Visitors_Index( $this->sdk->visitor_emails(), new WordPlus_SDK_Booking_Visitors_Table() )
+                    : new WordPlus_SDK_Booking_Visitors_Table();
             }
 
             return $this->visitors_store;
@@ -494,6 +496,10 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
                 $token = (int) $row['number'] . '.' . (string) $row['secret'];
 
                 if ( null !== $visitors->check( $token ) ) {
+                    if ( method_exists( $store, 'remember_email' ) ) {
+                        $store->remember_email( trim( (string) $email ), (int) $row['number'] );
+                    }
+
                     return array( 'id' => -1 * (int) $row['number'], 'token' => $token );
                 }
 
@@ -512,7 +518,11 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
                 return new WP_Error( 'booking_visitor_kept', 'The visitor could not be kept.', array( 'status' => 500 ) );
             }
 
-            $store->insert( $hash, $parts['number'], $parts['secret'] );
+            if ( method_exists( $store, 'insert_email' ) ) {
+                $store->insert_email( trim( (string) $email ), $parts['number'], $parts['secret'] );
+            } else {
+                $store->insert( $hash, $parts['number'], $parts['secret'] );
+            }
 
             $row = $store->find( $hash );
 

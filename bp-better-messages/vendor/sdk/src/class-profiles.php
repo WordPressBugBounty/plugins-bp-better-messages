@@ -72,6 +72,11 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
             return true;
         }
 
+        public function install()
+        {
+            return $this->ensure();
+        }
+
         public function get( $visitor )
         {
             global $wpdb;
@@ -199,6 +204,13 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
             }
 
             return $this->store;
+        }
+
+        public function install()
+        {
+            $store = $this->store();
+
+            return method_exists( $store, 'install' ) ? (bool) $store->install() : true;
         }
 
         public static function avatar_plugin()
@@ -720,7 +732,18 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
 
         public function rest_get()
         {
-            return $this->present( $this->current() );
+            $id      = $this->current();
+            $present = $this->present( $id );
+
+            if ( $id < 0 && method_exists( $this->sdk, 'visitor_emails' ) ) {
+                $email   = $this->sdk->visitor_emails()->get( $id );
+                $present += array(
+                    'email'      => $email ? $email['email'] : '',
+                    'emailState' => $email ? $email['state'] : '',
+                );
+            }
+
+            return $present;
         }
 
         public function rest_name( $request )

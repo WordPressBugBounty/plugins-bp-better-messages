@@ -35,10 +35,47 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_S3' ) ) {
             $this->path_style = ! empty( $location['path_style'] ) && '0' !== $location['path_style'];
             $this->access_key = isset( $location['access_key'] ) ? (string) $location['access_key'] : '';
             $this->secret_key = isset( $location['secret_key'] ) ? (string) $location['secret_key'] : '';
+            $this->location   = $location;
+
+            $this->reads_only = class_exists( 'WordPlus_SDK_Storage' ) && method_exists( 'WordPlus_SDK_Storage', 'writable' ) && ! WordPlus_SDK_Storage::writable( $location );
 
             if ( filter_var( $this->host, FILTER_VALIDATE_IP ) ) {
                 $this->path_style = true;
             }
+        }
+
+        private $location = array();
+
+        private $reads_only = false;
+
+        public function reads_only()
+        {
+            return $this->reads_only;
+        }
+
+        private function ask( $method )
+        {
+            $read = in_array( strtoupper( (string) $method ), array( 'GET', 'HEAD' ), true );
+
+            return array(
+                'part'        => 'storage',
+                'service'     => 's3',
+                'credentials' => class_exists( 'WordPlus_SDK_Storage' ) ? WordPlus_SDK_Storage::credentials_of( $this->location ) : 'live',
+                'does'        => $read ? 'read' : 'change',
+            );
+        }
+
+        private function allowed( $method )
+        {
+            if ( $this->reads_only && ! in_array( strtoupper( (string) $method ), array( 'GET', 'HEAD' ), true ) ) {
+                return method_exists( 'WordPlus_SDK', 'refused_on_copy' ) ? WordPlus_SDK::refused_on_copy( 'storage' ) : new WP_Error( 'wordplus_staging_copy', 'Read only' );
+            }
+
+            if ( ! method_exists( 'WordPlus_SDK', 'gate' ) ) {
+                return true;
+            }
+
+            return WordPlus_SDK::gate( $this->ask( $method ) );
         }
 
         public function get_bucket()
@@ -126,6 +163,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_S3' ) ) {
 
         public function presign( $method, $key, $expires, array $query = array(), array $headers = array(), $time = null )
         {
+            if ( true !== $this->allowed( $method ) ) {
+                return '';
+            }
+
             $time    = null === $time ? time() : (int) $time;
             $expires = max( 1, min( 604800, (int) $expires ) );
 
@@ -177,6 +218,14 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_S3' ) ) {
         public function request( $method, $key, array $args = array() )
         {
             $method  = strtoupper( $method );
+            $allowed = $this->allowed( $method );
+
+            if ( true !== $allowed ) {
+                $this->last_error = $allowed->get_error_message();
+
+                return array( 'ok' => false, 'code' => 0, 'headers' => array(), 'body' => '', 'error' => $this->last_error, 'error_code' => 'wordplus_staging_copy' );
+            }
+
             $query   = isset( $args['query'] ) ? (array) $args['query'] : array();
             $headers = isset( $args['headers'] ) ? (array) $args['headers'] : array();
             $body    = isset( $args['body'] ) ? (string) $args['body'] : '';
@@ -313,7 +362,11 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_S3' ) ) {
                 $args['filename'] = $sink;
             }
 
-            $response = wp_remote_request( $url, $args );
+            $response = WordPlus_SDK::remote( 'REQUEST', $url, $args, $this->ask( $method ) );
+
+            if ( method_exists( 'WordPlus_SDK', 'service_log' ) && method_exists( WordPlus_SDK::service_log( 'wordplus_storage_log' ), 'heard' ) ) {
+                WordPlus_SDK::service_log( 'wordplus_storage_log' )->heard( $response, '', 'HEAD' === strtoupper( (string) $method ) && ! is_wp_error( $response ) && 403 === (int) wp_remote_retrieve_response_code( $response ) ? array( 'verdict' => '' ) : array() );
+            }
 
             if ( is_wp_error( $response ) ) {
                 return array( 'code' => 0, 'headers' => array(), 'body' => '', 'error' => $response->get_error_message() );

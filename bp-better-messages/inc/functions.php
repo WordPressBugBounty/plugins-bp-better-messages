@@ -558,6 +558,10 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
 
                     if( count( $moderators ) > 0 ){
                         return in_array( intval($user_id), $moderators );
+                    } else if ( metadata_exists( 'bm_thread', $thread_id, 'moderators' ) ) {
+                        return false;
+                    } else if ( ( $stored = $this->get_thread( $thread_id ) ) && $stored->type !== 'thread' ) {
+                        return false;
                     } else {
                         global $wpdb;
 
@@ -1329,6 +1333,29 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
             'audio', 'video', 'source', 'track', 'canvas', 'portal', 'dialog',
         );
 
+        private static $display_name_control_classes = array(
+            'bm-pm-button', 'bpbm-pm-button', 'bm-lc-button', 'bm-self-button',
+        );
+
+        private function strip_display_name_controls( $html ){
+            if( stripos( $html, 'class' ) === false ) return $html;
+
+            return preg_replace_callback( '/(\sclass\s*=\s*)(["\'])(.*?)\2/is', function( $match ){
+                $tokens = preg_split( '/\s+/', trim( $match[3] ) );
+                $kept   = array();
+
+                foreach( $tokens as $token ){
+                    if( $token === '' ) continue;
+                    if( in_array( strtolower( $token ), self::$display_name_control_classes, true ) ) continue;
+                    $kept[] = $token;
+                }
+
+                if( empty( $kept ) ) return '';
+
+                return $match[1] . $match[2] . implode( ' ', $kept ) . $match[2];
+            }, $html );
+        }
+
         public function sanitize_display_name( $name ){
             $name = (string) $name;
 
@@ -1340,7 +1367,7 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                 return self::$display_name_cache[ $key ];
             }
 
-            $result = $this->build_sanitized_display_name( $name );
+            $result = $this->strip_display_name_controls( $this->build_sanitized_display_name( $name ) );
 
             if( count( self::$display_name_cache ) > 500 ){
                 self::$display_name_cache = array();
@@ -1606,7 +1633,7 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
 
             if( $added ) {
                 do_action('better_messages_thread_updated', $thread_id);
-                do_action('better_messages_info_changed', $thread_id, [ $user_id ] );
+                do_action('better_messages_info_changed', $thread_id, [ $user_id ], [ 'added' => [ $user_id ] ] );
                 do_action('better_messages_participant_added', $thread_id, $user_id, $context );
                 return true;
             }
@@ -1646,7 +1673,7 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
 
             if( $result ) {
                 do_action('better_messages_thread_updated', $thread_id);
-                do_action('better_messages_info_changed', $thread_id);
+                do_action('better_messages_info_changed', $thread_id, [], [ 'removed' => [ $user_id ] ] );
                 do_action('better_messages_participant_removed', $thread_id, $user_id );
                 return true;
             }
@@ -3939,6 +3966,10 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                 return $this->check_chat_room_access( $thread_id, $user_id, $acccess_type );
             }
 
+            if( $user_id !== 0 && isset( Better_Messages()->moderation ) && Better_Messages()->moderation->is_banned( (int) $thread_id, (int) $user_id ) ){
+                return false;
+            }
+
             if( $type === 'group' || $type === 'course' ){
                 return apply_filters( 'better_messages_has_access_to_group_chat', false, $thread_id, $user_id );
             }
@@ -4114,6 +4145,8 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                 'restrictVideoMessages'   => 'restrict',
                 'locationRestrictRoles'   => 'restrict',
                 'pollsRestrictRoles'      => 'restrict',
+                'scheduledRestrictRoles'  => 'restrict',
+                'transcriptRestrictRoles' => 'allow',
             );
 
             foreach ( array( 'Mini', 'Side', 'Mobile' ) as $context ) {
@@ -4969,6 +5002,16 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
             }
 
             return (bool) apply_filters( 'better_messages_onsite_notification_enabled', $enabled, $user_id );
+        }
+
+        public function is_tab_notification_enabled( $user_id ){
+            $enabled = true;
+
+            if( Better_Messages()->settings['allowTabNotificationControl'] === '1' && (int) $user_id !== 0 ){
+                $enabled = $this->get_user_meta( $user_id, 'bm_tab_notifications', true ) !== 'no';
+            }
+
+            return (bool) apply_filters( 'better_messages_tab_notification_enabled', $enabled, $user_id );
         }
 
         public function is_enter_to_send_enabled( $user_id ){

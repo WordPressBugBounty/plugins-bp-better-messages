@@ -147,9 +147,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
         public function remote( $url, array $args = array() )
         {
             $method = isset( $args['method'] ) ? strtoupper( (string) $args['method'] ) : 'GET';
+            $ask    = array( 'part' => 'storage', 'service' => 'storage', 'credentials' => 'none', 'does' => in_array( $method, array( 'GET', 'HEAD', 'OPTIONS' ), true ) ? 'read' : 'change' );
 
             if ( $this->may_use_private_hosts() ) {
-                return 'GET' === $method ? wp_remote_get( $url, $args ) : wp_remote_request( $url, $args );
+                return WordPlus_SDK::remote( 'GET' === $method ? 'GET' : 'REQUEST', $url, $args, $ask );
             }
 
             $origin              = self::authority( $url );
@@ -158,7 +159,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
             for ( $hops = 0; ; $hops++ ) {
                 $args['method'] = $method;
 
-                $response = 'GET' === $method ? wp_remote_get( $url, $args ) : wp_remote_request( $url, $args );
+                $response = WordPlus_SDK::remote( 'GET' === $method ? 'GET' : 'REQUEST', $url, $args, $ask );
                 $code     = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
                 $next     = in_array( $code, array( 301, 302, 303, 307, 308 ), true ) ? wp_remote_retrieve_header( $response, 'location' ) : '';
                 $next     = trim( (string) ( is_array( $next ) ? end( $next ) : $next ) );
@@ -207,9 +208,13 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
             wp_enqueue_script( self::SCRIPT );
             wp_enqueue_style( self::SCRIPT );
+
+            $stored = $this->storage->stored_settings();
+
             wp_add_inline_script( self::SCRIPT, 'window.wordplusStorageData = ' . wp_json_encode( array(
                 'rest'  => rest_url( self::REST_NAMESPACE . '/storage' ),
-                'state' => $this->get_state( false ),
+                'state' => is_wp_error( $stored ) ? null : $this->get_state( false ),
+                'error' => is_wp_error( $stored ) ? WordPlus_SDK::unread_error( true )->get_error_message() : '',
             ) ) . ';', 'before' );
 
             if ( $this->storage->has_locations() && ! wp_next_scheduled( WordPlus_SDK_Storage::JOB ) ) {
@@ -253,14 +258,17 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
         public function rest_state()
         {
-            return $this->get_state( true );
+            $stored = $this->storage->stored_settings();
+
+            return is_wp_error( $stored ) ? WordPlus_SDK::unread_error( true ) : $this->get_state( true );
         }
 
         public function get_state( $probe = false )
         {
             return array(
-                'form' => $this->form_state(),
-                'info' => $this->info_state( $probe ),
+                'form'    => $this->form_state(),
+                'info'    => $this->info_state( $probe ),
+                'service' => WordPlus_SDK::service_log( 'wordplus_storage_log' )->present( $this->storage->has_locations() ),
             );
         }
 
@@ -372,6 +380,11 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                 'sweeps'    => (object) array_intersect_key( $storage->sweeper()->states(), $settings['locations'] ),
                 'uses'      => $uses,
                 'plugins'   => (object) $plugins,
+                'copy'      => method_exists( 'WordPlus_SDK', 'is_copy' ) && WordPlus_SDK::is_copy() ? array(
+                    'live'  => (string) WordPlus_SDK::site_state()['of'],
+                    'words' => _x( 'This is a staging copy. The live site’s storages open their files here and are read only: nothing here writes, moves or deletes anything in them. New files stay on this server, or go to a storage you connect for this copy.', 'Storage', 'wordplus-sdk' ),
+                ) : null,
+                'from_copies' => $storage->queue()->from_copies_missing(),
             );
         }
 
@@ -504,10 +517,17 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                 $location['delivery'] = 'public' === $input['delivery'] ? 'public' : 'private';
             }
 
+            $typed = false;
+
             foreach ( WordPlus_SDK_Storage::secret_fields() as $field ) {
                 if ( isset( $input[ $field ] ) && WordPlus_SDK_Storage::SECRET_SET !== $input[ $field ] ) {
                     $location[ $field ] = trim( (string) $input[ $field ] );
+                    $typed              = $typed || '' !== $location[ $field ];
                 }
+            }
+
+            if ( $typed || empty( $existing['id'] ) ) {
+                $location['connected_at'] = WordPlus_SDK_Storage::connected_here();
             }
 
             if ( isset( $input['public_acl'] ) ) {
@@ -600,6 +620,18 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
             return new WP_Error( 'wordplus_storage_invalid', $message, array( 'status' => 400 ) );
         }
 
+        private static function overlaps( array $a, array $b )
+        {
+            if ( $a['preset'] !== $b['preset'] || untrailingslashit( strtolower( $a['endpoint'] ) ) !== untrailingslashit( strtolower( $b['endpoint'] ) ) || $a['bucket'] !== $b['bucket'] ) {
+                return false;
+            }
+
+            $one = trim( (string) $a['prefix'], '/' );
+            $two = trim( (string) $b['prefix'], '/' );
+
+            return '' === $one || '' === $two || $one === $two || 0 === strpos( $one . '/', $two . '/' ) || 0 === strpos( $two . '/', $one . '/' );
+        }
+
         private static function identity( array $location )
         {
             return implode( '|', array(
@@ -630,14 +662,47 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
             return $this->type_location( $type, $input );
         }
 
+        private function copy_guard( array $location, $settings = null )
+        {
+            if ( ! method_exists( 'WordPlus_SDK', 'is_copy' ) || ! WordPlus_SDK::is_copy() ) {
+                return null;
+            }
+
+            $settings = is_array( $settings ) ? $settings : $this->storage->get_settings();
+
+            foreach ( $settings['locations'] as $other ) {
+                if ( ! WordPlus_SDK_Storage::writable( $other ) && self::overlaps( $other, $location ) ) {
+                    return new WP_Error( 'wordplus_staging_copy', _x( 'That is the live site’s storage and folder, which a staging copy only reads. Choose another bucket or folder for this copy’s files.', 'Storage', 'wordplus-sdk' ), array( 'status' => 409, 'copy' => true ) );
+                }
+            }
+
+            return null;
+        }
+
         private function store_location( array &$settings, $type, array $location )
         {
+            $guard = $this->copy_guard( $location, $settings );
+
+            if ( null !== $guard ) {
+                return $guard;
+            }
+
             $current_id = $settings['current'][ $type ];
             $new_id     = $current_id;
 
             if ( '' === $current_id ) {
                 $new_id = '';
-            } elseif ( self::identity( $settings['locations'][ $current_id ] ) !== self::identity( $location ) && $this->storage->location_file_count( $current_id ) > 0 ) {
+            } elseif ( self::identity( $settings['locations'][ $current_id ] ) !== self::identity( $location ) ) {
+                $files = $this->storage->location_files( $current_id );
+
+                if ( is_wp_error( $files ) ) {
+                    return WordPlus_SDK::unread_error();
+                }
+
+                $new_id = $files > 0 ? '' : $current_id;
+            }
+
+            if ( '' !== $new_id && method_exists( 'WordPlus_SDK', 'is_copy' ) && WordPlus_SDK::is_copy() && ! WordPlus_SDK_Storage::writable( $settings['locations'][ $new_id ] ) ) {
                 $new_id = '';
             }
 
@@ -652,6 +717,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
             $settings['locations'][ $new_id ] = $location;
             $settings['current'][ $type ]     = $new_id;
+
+            return null;
         }
 
         private function finish_save( array $settings )
@@ -663,7 +730,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                     continue;
                 }
 
-                if ( 0 === $storage->location_file_count( $id ) ) {
+                if ( 0 === $storage->location_files( $id ) ) {
                     unset( $settings['locations'][ $id ] );
                 }
             }
@@ -679,6 +746,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
                 if ( $location ) {
                     $storage->folder_state( $location, true );
+                    $storage->probe( $location );
                 }
             }
         }
@@ -689,6 +757,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
             if ( ! in_array( $type, WordPlus_SDK_Storage::types(), true ) ) {
                 return self::invalid( 'Unknown storage type' );
+            }
+
+            if ( is_wp_error( $this->storage->stored_settings() ) ) {
+                return WordPlus_SDK::unread_error();
             }
 
             $location = $this->type_location( $type, $request->get_param( 'location' ) );
@@ -710,9 +782,18 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                 $steps = $test['steps'];
             }
 
-            $settings = $this->storage->get_settings();
+            $settings = $this->storage->stored_settings();
 
-            $this->store_location( $settings, $type, $location );
+            if ( is_wp_error( $settings ) ) {
+                return WordPlus_SDK::unread_error();
+            }
+
+            $stored = $this->store_location( $settings, $type, $location );
+
+            if ( is_wp_error( $stored ) ) {
+                return $stored;
+            }
+
             $this->finish_save( $settings );
 
             return array_merge( array( 'saved' => true, 'steps' => $steps ), $this->get_state() );
@@ -727,7 +808,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
         public function save_form( $form )
         {
-            $settings = $this->storage->get_settings();
+            $settings = $this->storage->stored_settings();
+
+            if ( is_wp_error( $settings ) ) {
+                return WordPlus_SDK::unread_error();
+            }
+
             $form     = is_array( $form ) ? $form : array();
             $presets  = WordPlus_SDK_Storage::presets();
             $enabled  = isset( $form['enabled'] ) && is_array( $form['enabled'] ) ? $form['enabled'] : array();
@@ -753,7 +839,11 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                     return self::invalid( $presets[ $type ]['label'] . ': ' . $valid->get_error_message() );
                 }
 
-                $this->store_location( $settings, $type, $location );
+                $stored = $this->store_location( $settings, $type, $location );
+
+                if ( is_wp_error( $stored ) ) {
+                    return $stored;
+                }
             }
 
             $this->finish_save( $settings );
@@ -764,10 +854,14 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
         public function rest_disconnect( WP_REST_Request $request )
         {
             $type     = (string) $request->get_param( 'type' );
-            $settings = $this->storage->get_settings();
+            $settings = $this->storage->stored_settings();
 
             if ( ! in_array( $type, WordPlus_SDK_Storage::types(), true ) ) {
                 return self::invalid( 'Unknown storage type' );
+            }
+
+            if ( is_wp_error( $settings ) ) {
+                return WordPlus_SDK::unread_error();
             }
 
             if ( $this->storage->in_use( $type ) ) {
@@ -783,7 +877,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
         public function rest_resolve_folder( WP_REST_Request $request )
         {
-            $storage  = $this->storage;
+            $storage = $this->storage;
+
+            if ( is_wp_error( $storage->stored_settings() ) ) {
+                return WordPlus_SDK::unread_error();
+            }
+
             $location = $storage->get_location( (string) $request->get_param( 'location' ) );
             $action   = (string) $request->get_param( 'action' );
 
@@ -811,6 +910,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
         public function rest_migration_start( WP_REST_Request $request )
         {
+            $from = $this->storage->get_location( (string) $request->get_param( 'from' ) );
+
+            if ( $from && ! WordPlus_SDK_Storage::writable( $from ) && method_exists( 'WordPlus_SDK', 'refused_on_copy' ) ) {
+                return WordPlus_SDK::refused_on_copy( 'storage' );
+            }
+
             $started = $this->storage->queue()->start_migration( (string) $request->get_param( 'from' ), (string) $request->get_param( 'to' ) );
 
             return is_wp_error( $started ) ? $started : $this->rest_migration();
@@ -886,9 +991,30 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
         public function rest_test( WP_REST_Request $request )
         {
             $location = WordPlus_SDK_Storage::with_constants( $this->form_location( $request ) );
-            $valid    = $this->validate_location( $location );
+            $valid    = $this->copy_guard( $location );
+            $valid    = null !== $valid ? $valid : $this->validate_location( $location );
 
-            return is_wp_error( $valid ) ? $valid : $this->run_test( $location );
+            if ( is_wp_error( $valid ) ) {
+                return $valid;
+            }
+
+            $test = $this->run_test( $location );
+
+            $failed = array_values( array_filter( (array) ( $test['steps'] ?? array() ), function ( $step ) {
+                return 'error' === ( $step['status'] ?? '' );
+            } ) );
+            $log = WordPlus_SDK::service_log( 'wordplus_storage_log' );
+            if ( $failed ) {
+                $log->failed( 'storage_' . (string) $failed[0]['id'], (string) $failed[0]['message'], array( 'storage' => (string) ( $location['type'] ?? '' ) ) );
+            } else {
+                $log->ok();
+            }
+
+            if ( ! empty( $location['id'] ) && $this->storage->get_location( (string) $location['id'] ) ) {
+                $this->storage->probe( $location );
+            }
+
+            return $test;
         }
 
         private static function step( $id, $status, $message )
@@ -1230,7 +1356,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                 return self::invalid( _x( 'Save a storage first.', 'Storage', 'wordplus-sdk' ) );
             }
 
-            $valid = $this->validate_location( $location );
+            $valid = $this->copy_guard( $location );
+            $valid = null !== $valid ? $valid : $this->validate_location( $location );
 
             if ( is_wp_error( $valid ) ) {
                 return $valid;
@@ -1321,7 +1448,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
         public function rest_test_worker( WP_REST_Request $request )
         {
             $location = WordPlus_SDK_Storage::with_constants( $this->form_location( $request ) );
-            $valid    = $this->validate_location( $location );
+            $valid    = $this->copy_guard( $location );
+            $valid    = null !== $valid ? $valid : $this->validate_location( $location );
 
             if ( is_wp_error( $valid ) ) {
                 return $valid;

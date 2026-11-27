@@ -100,6 +100,14 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Move' ) ) {
                 $this->sdk->addresses()->forget( $visitor );
             }
 
+            if ( method_exists( $this->sdk, 'visitor_emails' ) ) {
+                $this->sdk->visitor_emails()->forget( $visitor );
+            }
+
+            if ( method_exists( $this->sdk, 'browsing' ) && $this->sdk->browsing() ) {
+                $this->sdk->browsing()->move( (int) $visitor, (int) $user );
+            }
+
             return true;
         }
 
@@ -117,6 +125,14 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Move' ) ) {
 
             if ( $this->sdk->addresses() ) {
                 $this->sdk->addresses()->forget( $visitor );
+            }
+
+            if ( method_exists( $this->sdk, 'visitor_emails' ) ) {
+                $this->sdk->visitor_emails()->forget( $visitor );
+            }
+
+            if ( method_exists( $this->sdk, 'browsing' ) && $this->sdk->browsing() ) {
+                $this->sdk->browsing()->erase( array( (int) $visitor ) );
             }
 
             return true;

@@ -5,7 +5,203 @@ if ( ! isset( $GLOBALS['wordplus_sdk_copies'] ) || ! is_array( $GLOBALS['wordplu
     $GLOBALS['wordplus_sdk_copies'] = array();
 }
 
-$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.1.0';
+$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.0';
+
+if ( ! isset( $GLOBALS['wordplus_sdk_stamps'] ) || ! is_array( $GLOBALS['wordplus_sdk_stamps'] ) ) {
+    $GLOBALS['wordplus_sdk_stamps'] = array();
+}
+
+$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1795727786;
+
+if ( ! isset( $GLOBALS['wordplus_sdk_knows'] ) || ! is_array( $GLOBALS['wordplus_sdk_knows'] ) ) {
+    $GLOBALS['wordplus_sdk_knows'] = array();
+}
+
+$GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
+    'licensing'     => 'src/class-licence.php',
+    'install'       => 'src/class-install.php',
+    'upgrade'       => 'src/class-upgrade.php',
+    'updater'       => 'src/class-updater.php',
+    'theme-updater' => 'src/class-theme-updater.php',
+    'credits'       => 'src/class-credits.php',
+    'push'          => 'src/class-push.php',
+    'pwa'           => 'src/class-pwa.php',
+    'app'           => 'src/class-app.php',
+    'storage'       => 'src/class-storage.php',
+    'pickers'       => 'src/class-pickers.php',
+    'toasts'        => 'src/class-toasts.php',
+    'tooltips'      => 'src/class-tooltips.php',
+    'menus'         => 'src/class-menus.php',
+    'lightbox'      => 'src/class-lightbox.php',
+    'emoji-guard'   => 'src/class-emoji-guard.php',
+    'video-effects' => 'src/class-video-effects.php',
+    'recording'     => 'src/class-recording.php',
+    'websites'      => 'src/class-websites.php',
+    'bookings'      => 'src/class-bookings.php',
+    'ai'            => 'src/class-ai.php',
+    'antispam'      => 'src/class-antispam.php',
+    'verification'  => 'src/class-verification.php',
+    'cropper'       => 'src/class-cropper.php',
+    'image-editor'  => 'src/class-image-editor.php',
+    'sms'           => 'src/class-sms.php',
+    'formatting'    => 'src/class-formatting.php',
+    'calendar'      => 'src/class-calendar.php',
+    'media'         => 'src/class-media.php',
+    'payments'      => 'src/class-payments.php',
+    'polls'         => 'src/class-polls.php',
+    'places'        => 'src/class-places.php',
+    'link-previews' => 'src/class-link-previews.php',
+    'capture'       => 'src/class-capture.php',
+    'delivery'      => 'src/class-delivery.php',
+    'scheduling'    => 'src/class-scheduling.php',
+    'captcha'       => 'src/class-captcha.php',
+    'geo'           => 'src/class-geo.php',
+    'profiles'      => 'src/class-profiles.php',
+    'encryption'    => 'src/class-encryption-config.php',
+    'encryption-read' => 'src/class-encryption.php',
+    'spam'          => 'src/class-spam.php',
+    'data'          => 'src/class-data.php',
+    'passes'        => 'src/class-passes.php',
+    'sso'           => 'src/class-sso.php',
+    'sign-in'       => 'src/class-sign-in.php',
+    'mailer'        => 'src/class-mailer.php',
+    'mcp-server'    => 'src/class-mcp-server.php',
+    'mail'          => 'src/class-mail.php',
+    'assistants'    => 'src/class-assistants.php',
+    'browsing'      => 'src/class-browsing.php',
+    'forms'         => 'src/class-forms.php',
+    'knowledge'     => 'src/class-knowledge.php',
+);
+
+if ( ! function_exists( 'wordplus_sdk_order_copies' ) ) {
+    function wordplus_sdk_order_copies() {
+        static $done = null;
+
+        $copies = isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? $GLOBALS['wordplus_sdk_copies'] : array();
+
+        if ( count( $copies ) < 2 ) {
+            return;
+        }
+
+        $knows  = isset( $GLOBALS['wordplus_sdk_knows'] ) && is_array( $GLOBALS['wordplus_sdk_knows'] ) ? $GLOBALS['wordplus_sdk_knows'] : array();
+        $count  = function ( $path ) use ( $knows ) {
+            return isset( $knows[ $path ] ) && is_array( $knows[ $path ] ) ? count( $knows[ $path ] ) : 0;
+        };
+        $state  = function ( array $copies ) use ( $count ) {
+            return serialize( array_map( null, array_keys( $copies ), $copies, array_map( $count, array_keys( $copies ) ) ) );
+        };
+
+        if ( $state( $copies ) === $done ) {
+            return;
+        }
+
+        $paths = array_keys( $copies );
+        $best  = array();
+
+        foreach ( $paths as $i => $path ) {
+            $place = $i;
+
+            foreach ( array_keys( $best ) as $held ) {
+                if ( 0 === version_compare( (string) $copies[ $paths[ $held ] ], (string) $copies[ $path ] ) ) {
+                    $place = $held;
+                    break;
+                }
+            }
+
+            if ( $place === $i ) {
+                $best[ $i ] = $i;
+            } elseif ( $count( $path ) > $count( $paths[ $best[ $place ] ] ) ) {
+                $best[ $place ] = $i;
+            }
+        }
+
+        $ordered = array();
+
+        foreach ( $paths as $i => $path ) {
+            if ( isset( $best[ $i ] ) ) {
+                $ordered[ $paths[ $best[ $i ] ] ] = $copies[ $paths[ $best[ $i ] ] ];
+            }
+
+            if ( ! isset( $ordered[ $path ] ) ) {
+                $ordered[ $path ] = $copies[ $path ];
+            }
+        }
+
+        $GLOBALS['wordplus_sdk_copies'] = $ordered;
+        $done                           = $state( $ordered );
+    }
+
+    add_action( 'mu_plugin_loaded', 'wordplus_sdk_order_copies', 10, 0 );
+    add_action( 'network_plugin_loaded', 'wordplus_sdk_order_copies', 10, 0 );
+    add_action( 'plugin_loaded', 'wordplus_sdk_order_copies', 10, 0 );
+}
+
+if ( ! function_exists( 'wordplus_sdk_order_builds' ) ) {
+    function wordplus_sdk_order_builds() {
+        static $done = null;
+
+        $copies = isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? $GLOBALS['wordplus_sdk_copies'] : array();
+
+        if ( count( $copies ) < 2 ) {
+            return;
+        }
+
+        $knows  = isset( $GLOBALS['wordplus_sdk_knows'] ) && is_array( $GLOBALS['wordplus_sdk_knows'] ) ? $GLOBALS['wordplus_sdk_knows'] : array();
+        $stamps = isset( $GLOBALS['wordplus_sdk_stamps'] ) && is_array( $GLOBALS['wordplus_sdk_stamps'] ) ? $GLOBALS['wordplus_sdk_stamps'] : array();
+        $rank   = function ( $path ) use ( $knows, $stamps ) {
+            return array(
+                isset( $knows[ $path ] ) && is_array( $knows[ $path ] ) ? count( $knows[ $path ] ) : 0,
+                isset( $stamps[ $path ] ) && is_numeric( $stamps[ $path ] ) ? (int) $stamps[ $path ] : 0,
+            );
+        };
+        $state  = function ( array $copies ) use ( $rank ) {
+            return serialize( array_map( null, array_keys( $copies ), $copies, array_map( $rank, array_keys( $copies ) ) ) );
+        };
+
+        if ( $state( $copies ) === $done ) {
+            return;
+        }
+
+        $paths = array_keys( $copies );
+        $best  = array();
+
+        foreach ( $paths as $i => $path ) {
+            $place = $i;
+
+            foreach ( array_keys( $best ) as $held ) {
+                if ( 0 === version_compare( (string) $copies[ $paths[ $held ] ], (string) $copies[ $path ] ) ) {
+                    $place = $held;
+                    break;
+                }
+            }
+
+            if ( $place === $i ) {
+                $best[ $i ] = $i;
+            } elseif ( $rank( $path ) > $rank( $paths[ $best[ $place ] ] ) ) {
+                $best[ $place ] = $i;
+            }
+        }
+
+        $ordered = array();
+
+        foreach ( $paths as $i => $path ) {
+            if ( isset( $best[ $i ] ) ) {
+                $ordered[ $paths[ $best[ $i ] ] ] = $copies[ $paths[ $best[ $i ] ] ];
+            }
+
+            if ( ! isset( $ordered[ $path ] ) ) {
+                $ordered[ $path ] = $copies[ $path ];
+            }
+        }
+
+        $GLOBALS['wordplus_sdk_copies'] = $ordered;
+        $done                           = $state( $ordered );
+    }
+
+    add_action( 'mu_plugin_loaded', 'wordplus_sdk_order_builds', 11, 0 );
+    add_action( 'network_plugin_loaded', 'wordplus_sdk_order_builds', 11, 0 );
+    add_action( 'plugin_loaded', 'wordplus_sdk_order_builds', 11, 0 );
+}
 
 if ( is_readable( __DIR__ . '/realtime/realtime.php' ) ) {
     require_once __DIR__ . '/realtime/realtime.php';
@@ -63,6 +259,14 @@ if ( ! function_exists( 'wordplus_sdk_register' ) ) {
             return;
         }
 
+        if ( function_exists( 'wordplus_sdk_order_copies' ) ) {
+            wordplus_sdk_order_copies();
+        }
+
+        if ( function_exists( 'wordplus_sdk_order_builds' ) ) {
+            wordplus_sdk_order_builds();
+        }
+
         $newest = wordplus_sdk_newest_copy( (array) $GLOBALS['wordplus_sdk_copies'] );
 
         if ( null === $newest ) {
@@ -75,6 +279,97 @@ if ( ! function_exists( 'wordplus_sdk_register' ) ) {
     }
 
     add_action( 'plugins_loaded', 'wordplus_sdk_boot', PHP_INT_MIN );
+}
+
+if ( ! function_exists( 'wordplus_sdk_lacking' ) ) {
+    function wordplus_sdk_lacking( $folder ) {
+        $lacking = array( 'parts' => array(), 'copy' => '', 'plugin' => '' );
+
+        if ( ! class_exists( 'WordPlus_SDK' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return $lacking;
+        }
+
+        $loaded            = rtrim( WordPlus_SDK::instance()->path(), '/' );
+        $folder            = rtrim( (string) $folder, '/' );
+        $lacking['copy']   = $loaded;
+        $products          = isset( $GLOBALS['wordplus_sdk_products'] ) && is_array( $GLOBALS['wordplus_sdk_products'] ) ? $GLOBALS['wordplus_sdk_products'] : array();
+        $longest           = 0;
+
+        foreach ( $products as $product ) {
+            $plugin = empty( $product['file'] ) ? '' : rtrim( dirname( (string) $product['file'] ), '/' ) . '/';
+
+            if ( '' !== $plugin && strlen( $plugin ) > $longest && 0 === strpos( $loaded . '/', $plugin ) ) {
+                $longest           = strlen( $plugin );
+                $lacking['plugin'] = (string) ( isset( $product['name'] ) ? $product['name'] : $product['slug'] );
+            }
+        }
+
+        $knows = isset( $GLOBALS['wordplus_sdk_knows'][ $folder ] ) && is_array( $GLOBALS['wordplus_sdk_knows'][ $folder ] ) ? $GLOBALS['wordplus_sdk_knows'][ $folder ] : array();
+        $known = defined( 'WordPlus_SDK::PARTS' ) ? array_keys( (array) WordPlus_SDK::PARTS ) : array();
+
+        if ( $folder === $loaded ) {
+            return $lacking;
+        }
+
+        foreach ( $knows as $part => $marker ) {
+            if ( ! in_array( (string) $part, $known, true ) && is_readable( $folder . '/' . $marker ) ) {
+                $lacking['parts'][] = (string) $part;
+            }
+        }
+
+        return $lacking;
+    }
+}
+
+if ( ! function_exists( 'wordplus_sdk_register_theme' ) ) {
+    function wordplus_sdk_register_theme( array $theme ) {
+        if ( empty( $theme['slug'] ) ) {
+            return;
+        }
+
+        if ( ! isset( $GLOBALS['wordplus_sdk_themes'] ) || ! is_array( $GLOBALS['wordplus_sdk_themes'] ) ) {
+            $GLOBALS['wordplus_sdk_themes'] = array();
+        }
+
+        $GLOBALS['wordplus_sdk_themes'][ (string) $theme['slug'] ] = $theme;
+
+        if ( class_exists( 'WordPlus_SDK' ) && method_exists( 'WordPlus_SDK', 'register_theme' ) && '' !== WordPlus_SDK::instance()->path() ) {
+            WordPlus_SDK::instance()->register_theme( $theme );
+
+            return;
+        }
+
+        wordplus_sdk_theme_updater( $theme );
+    }
+
+    function wordplus_sdk_theme( $slug ) {
+        return class_exists( 'WordPlus_SDK' ) && method_exists( 'WordPlus_SDK', 'theme' ) ? WordPlus_SDK::instance()->theme( (string) $slug ) : null;
+    }
+
+    function wordplus_sdk_theme_updater( array $theme ) {
+        if ( ! is_admin() && ! wp_doing_cron() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+            return null;
+        }
+
+        $file    = null;
+        $version = '0';
+        $copies  = isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? $GLOBALS['wordplus_sdk_copies'] : array();
+
+        foreach ( $copies as $path => $copy_version ) {
+            if ( version_compare( (string) $copy_version, $version, '>=' ) && is_readable( $path . '/src/class-theme-updater.php' ) ) {
+                $file    = $path . '/src/class-theme-updater.php';
+                $version = (string) $copy_version;
+            }
+        }
+
+        if ( null === $file ) {
+            return null;
+        }
+
+        require_once $file;
+
+        return WordPlus_SDK_Theme_Updater::start( $theme );
+    }
 }
 
 if ( ! function_exists( 'wordplus_app' ) ) {
@@ -94,6 +389,26 @@ if ( ! function_exists( 'wordplus_push' ) ) {
         }
 
         return WordPlus_SDK::instance()->push();
+    }
+}
+
+if ( ! function_exists( 'wordplus_push_host' ) ) {
+    function wordplus_push_host( $script ) {
+        if ( ! isset( $GLOBALS['wordplus_push_hosts'] ) || ! is_array( $GLOBALS['wordplus_push_hosts'] ) ) {
+            $GLOBALS['wordplus_push_hosts'] = array();
+        }
+
+        $GLOBALS['wordplus_push_hosts'][] = (string) $script;
+    }
+}
+
+if ( ! function_exists( 'wordplus_pwa' ) ) {
+    function wordplus_pwa() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'pwa' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->pwa();
     }
 }
 
@@ -117,6 +432,76 @@ if ( ! function_exists( 'wordplus_storage' ) ) {
     }
 }
 
+if ( ! function_exists( 'wordplus_antispam' ) ) {
+    function wordplus_antispam() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'antispam' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->antispam();
+    }
+}
+
+if ( ! function_exists( 'wordplus_verification' ) ) {
+    function wordplus_verification() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'verification' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->verification();
+    }
+}
+
+if ( ! function_exists( 'wordplus_cropper' ) ) {
+    function wordplus_cropper() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'cropper' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->cropper();
+    }
+}
+
+if ( ! function_exists( 'wordplus_image_editor' ) ) {
+    function wordplus_image_editor() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'image_editor' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->image_editor();
+    }
+}
+
+if ( ! function_exists( 'wordplus_formatting' ) ) {
+    function wordplus_formatting() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'formatting' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->formatting();
+    }
+}
+
+if ( ! function_exists( 'wordplus_calendar' ) ) {
+    function wordplus_calendar() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'calendar' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->calendar();
+    }
+}
+
+if ( ! function_exists( 'wordplus_sms' ) ) {
+    function wordplus_sms() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'sms' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->sms();
+    }
+}
+
 if ( ! function_exists( 'wordplus_visitors' ) ) {
     function wordplus_visitors() {
         if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'visitors' ) || '' === WordPlus_SDK::instance()->path() ) {
@@ -127,6 +512,16 @@ if ( ! function_exists( 'wordplus_visitors' ) ) {
     }
 }
 
+if ( ! function_exists( 'wordplus_visitor_emails' ) ) {
+    function wordplus_visitor_emails() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'visitor_emails' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->visitor_emails();
+    }
+}
+
 if ( ! function_exists( 'wordplus_email' ) ) {
     function wordplus_email() {
         if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'email' ) || '' === WordPlus_SDK::instance()->path() ) {
@@ -134,6 +529,46 @@ if ( ! function_exists( 'wordplus_email' ) ) {
         }
 
         return WordPlus_SDK::instance()->email();
+    }
+}
+
+if ( ! function_exists( 'wordplus_web_reader' ) ) {
+    function wordplus_web_reader() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'web_reader' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->web_reader();
+    }
+}
+
+if ( ! function_exists( 'wordplus_site_icons' ) ) {
+    function wordplus_site_icons() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'site_icons' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->site_icons();
+    }
+}
+
+if ( ! function_exists( 'wordplus_web_search' ) ) {
+    function wordplus_web_search() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'web_search' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->web_search();
+    }
+}
+
+if ( ! function_exists( 'wordplus_secrets' ) ) {
+    function wordplus_secrets() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'secrets' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->secrets();
     }
 }
 
@@ -184,6 +619,36 @@ if ( ! function_exists( 'wordplus_menus' ) ) {
         }
 
         return WordPlus_SDK::instance()->menus();
+    }
+}
+
+if ( ! function_exists( 'wordplus_assistants' ) ) {
+    function wordplus_assistants() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'assistants' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->assistants();
+    }
+}
+
+if ( ! function_exists( 'wordplus_knowledge' ) ) {
+    function wordplus_knowledge() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'knowledge' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->knowledge();
+    }
+}
+
+if ( ! function_exists( 'wordplus_mcp_server' ) ) {
+    function wordplus_mcp_server() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'mcp_server' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->mcp_server();
     }
 }
 
@@ -277,6 +742,86 @@ if ( ! function_exists( 'wordplus_recording' ) ) {
     }
 }
 
+if ( ! function_exists( 'wordplus_media' ) ) {
+    function wordplus_media() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'media' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->media();
+    }
+}
+
+if ( ! function_exists( 'wordplus_payments' ) ) {
+    function wordplus_payments() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'payments' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->payments();
+    }
+}
+
+if ( ! function_exists( 'wordplus_polls' ) ) {
+    function wordplus_polls() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'polls' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->polls();
+    }
+}
+
+if ( ! function_exists( 'wordplus_places' ) ) {
+    function wordplus_places() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'places' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->places();
+    }
+}
+
+if ( ! function_exists( 'wordplus_link_previews' ) ) {
+    function wordplus_link_previews() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'link_previews' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->link_previews();
+    }
+}
+
+if ( ! function_exists( 'wordplus_capture' ) ) {
+    function wordplus_capture() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'capture' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->capture();
+    }
+}
+
+if ( ! function_exists( 'wordplus_delivery' ) ) {
+    function wordplus_delivery() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'delivery' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->delivery();
+    }
+}
+
+if ( ! function_exists( 'wordplus_scheduling' ) ) {
+    function wordplus_scheduling() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'scheduling' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->scheduling();
+    }
+}
+
 if ( ! function_exists( 'wordplus_cors' ) ) {
     function wordplus_cors() {
         if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'cors' ) || '' === WordPlus_SDK::instance()->path() ) {
@@ -333,13 +878,23 @@ if ( ! function_exists( 'wordplus_encryption' ) ) {
     }
 }
 
-if ( ! function_exists( 'wordplus_polls' ) ) {
-    function wordplus_polls() {
-        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'polls' ) || '' === WordPlus_SDK::instance()->path() ) {
+if ( ! function_exists( 'wordplus_mail' ) ) {
+    function wordplus_mail() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'mail' ) || '' === WordPlus_SDK::instance()->path() ) {
             return null;
         }
 
-        return WordPlus_SDK::instance()->polls();
+        return WordPlus_SDK::instance()->mail();
+    }
+}
+
+if ( ! function_exists( 'wordplus_forms' ) ) {
+    function wordplus_forms() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'forms' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->forms();
     }
 }
 
@@ -350,5 +905,101 @@ if ( ! function_exists( 'wordplus_spam' ) ) {
         }
 
         return WordPlus_SDK::instance()->spam();
+    }
+}
+
+if ( ! function_exists( 'wordplus_data' ) ) {
+    function wordplus_data( $plugin = '', $args = array() ) {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'data' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        $data = WordPlus_SDK::instance()->data();
+
+        if ( ! $data || '' === (string) $plugin ) {
+            return $data;
+        }
+
+        return $data->of( $plugin, (array) $args );
+    }
+}
+
+if ( ! function_exists( 'wordplus_passes' ) ) {
+    function wordplus_passes() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'passes' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->passes();
+    }
+}
+
+if ( ! function_exists( 'wordplus_sso' ) ) {
+    function wordplus_sso() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'sso' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->sso();
+    }
+}
+
+if ( ! function_exists( 'wordplus_sign_in' ) ) {
+    function wordplus_sign_in() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'sign_in' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->sign_in();
+    }
+}
+
+if ( ! function_exists( 'wordplus_mailer' ) ) {
+    function wordplus_mailer() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'mailer' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->mailer();
+    }
+}
+
+if ( ! function_exists( 'wordplus_script_words' ) ) {
+    function wordplus_script_words( $domain, $args = null ) {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'script_words' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->script_words( $domain, $args );
+    }
+}
+
+if ( ! function_exists( 'wordplus_hours' ) ) {
+    function wordplus_hours() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'hours' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->hours();
+    }
+}
+
+if ( ! function_exists( 'wordplus_browsing' ) ) {
+    function wordplus_browsing() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'browsing' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->browsing();
+    }
+}
+
+if ( ! function_exists( 'wordplus_get_started' ) ) {
+    function wordplus_get_started( array $args ) {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'get_started' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->get_started( $args );
     }
 }

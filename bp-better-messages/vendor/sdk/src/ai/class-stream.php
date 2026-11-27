@@ -17,7 +17,14 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Stream' ) ) {
 
             $result = array( 'status' => '', 'text' => '', 'meta' => array(), 'error' => '', 'kind' => '', 'data' => array() );
 
-            if ( '' === (string) $options['url'] ) {
+            $streams = '' !== (string) $options['url'] && ( ! method_exists( 'WordPlus_SDK', 'gate' ) || true === WordPlus_SDK::gate( array(
+                'part'        => 'ai',
+                'service'     => 'realtime',
+                'credentials' => method_exists( 'WordPlus_SDK', 'is_copy' ) && WordPlus_SDK::is_copy() ? 'own' : 'live',
+                'does'        => 'change',
+            ) ) );
+
+            if ( ! $streams ) {
                 foreach ( $answer as $part ) {
                     if ( self::take( $part, $result, $options ) ) {
                         return $result;

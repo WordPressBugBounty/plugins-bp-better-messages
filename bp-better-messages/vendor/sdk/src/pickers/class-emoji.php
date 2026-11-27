@@ -33,6 +33,8 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
         private $adopted = false;
 
+        private $drawn = false;
+
         public function __construct( WordPlus_SDK_Pickers $pickers, $root, $root_url, $version = '' )
         {
             $this->pickers  = $pickers;
@@ -452,6 +454,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             }
 
             delete_transient( self::CUT_TRANSIENT . $set );
+            $this->drawn = false;
 
             return count( $keys );
         }
@@ -463,6 +466,126 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             $data = '' !== $file && file_exists( $file ) ? json_decode( (string) file_get_contents( $file ), true ) : null;
 
             return is_array( $data ) && isset( $data['keys'] ) ? $data : null;
+        }
+
+        public function html( $html )
+        {
+            $html = (string) $html;
+
+            if ( '' === $html || ! preg_match( '/[\x{00A9}\x{00AE}\x{203C}-\x{3299}\x{1F000}-\x{1FAFF}]|\x{20E3}/u', $html ) || ! $this->drawn() ) {
+                return $html;
+            }
+
+            $parts = preg_split( '/(<[^>]*>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+
+            if ( ! is_array( $parts ) ) {
+                return $html;
+            }
+
+            $out  = '';
+            $kept = 0;
+
+            foreach ( $parts as $index => $part ) {
+                if ( 1 === $index % 2 ) {
+                    if ( preg_match( '~^<(/?)(code|pre|script|style|textarea|title)\b~i', $part, $tag ) ) {
+                        $kept = max( 0, $kept + ( '/' === $tag[1] ? -1 : 1 ) );
+                    }
+                    $out .= $part;
+                    continue;
+                }
+
+                $out .= $kept ? $part : $this->text_html( $part );
+            }
+
+            return $out;
+        }
+
+        public function image_url( $emoji )
+        {
+            $drawn = $this->drawn();
+            $key   = $drawn ? self::text_key( (string) $emoji ) : '';
+
+            return '' !== $key && isset( $drawn['keys'][ $key ] ) ? $drawn['url'] . $key . '.png?v=' . rawurlencode( $drawn['version'] ) : '';
+        }
+
+        public static function text_key( $emoji )
+        {
+            $points = array();
+            $bytes  = (string) $emoji;
+            $length = strlen( $bytes );
+
+            for ( $at = 0; $at < $length; ) {
+                $first = ord( $bytes[ $at ] );
+                $size  = $first < 0x80 ? 1 : ( $first < 0xE0 ? 2 : ( $first < 0xF0 ? 3 : 4 ) );
+                $point = 1 === $size ? $first : $first & ( 0xFF >> ( $size + 1 ) );
+
+                for ( $next = 1; $next < $size && $at + $next < $length; $next++ ) {
+                    $point = ( $point << 6 ) | ( ord( $bytes[ $at + $next ] ) & 0x3F );
+                }
+
+                $points[] = $point;
+                $at      += $size;
+            }
+
+            if ( ! $points || ( 1 === count( $points ) && ! self::presented( $points[0] ) ) ) {
+                return '';
+            }
+
+            return implode( '-', array_map( 'dechex', array_values( array_diff( $points, array( 0xfe0f ) ) ) ) );
+        }
+
+        private static function presented( $point )
+        {
+            if ( $point >= 0x1F000 ) {
+                return ! in_array( $point, array( 0x1F170, 0x1F171, 0x1F17E, 0x1F17F, 0x1F202, 0x1F237, 0x1F321, 0x1F324, 0x1F325, 0x1F326, 0x1F327, 0x1F328, 0x1F329, 0x1F32A, 0x1F32B, 0x1F32C, 0x1F336, 0x1F37D, 0x1F396, 0x1F397, 0x1F399, 0x1F39A, 0x1F39B, 0x1F39E, 0x1F39F, 0x1F3CB, 0x1F3CC, 0x1F3CD, 0x1F3CE, 0x1F3D4, 0x1F3D5, 0x1F3D6, 0x1F3D7, 0x1F3D8, 0x1F3D9, 0x1F3DA, 0x1F3DB, 0x1F3DC, 0x1F3DD, 0x1F3DE, 0x1F3DF, 0x1F3F3, 0x1F3F5, 0x1F3F7, 0x1F43F, 0x1F441, 0x1F4FD, 0x1F549, 0x1F54A, 0x1F56F, 0x1F570, 0x1F573, 0x1F574, 0x1F575, 0x1F576, 0x1F577, 0x1F578, 0x1F579, 0x1F587, 0x1F58A, 0x1F58B, 0x1F58C, 0x1F58D, 0x1F590, 0x1F5A5, 0x1F5A8, 0x1F5B1, 0x1F5B2, 0x1F5BC, 0x1F5C2, 0x1F5C3, 0x1F5C4, 0x1F5D1, 0x1F5D2, 0x1F5D3, 0x1F5DC, 0x1F5DD, 0x1F5DE, 0x1F5E1, 0x1F5E3, 0x1F5E8, 0x1F5EF, 0x1F5F3, 0x1F5FA, 0x1F6CB, 0x1F6CD, 0x1F6CE, 0x1F6CF, 0x1F6E0, 0x1F6E1, 0x1F6E2, 0x1F6E3, 0x1F6E4, 0x1F6E5, 0x1F6E9, 0x1F6F0, 0x1F6F3 ), true );
+            }
+
+            foreach ( array( array( 0x231A, 0x231B ), array( 0x23E9, 0x23EC ), array( 0x23F0, 0x23F0 ), array( 0x23F3, 0x23F3 ), array( 0x25FD, 0x25FE ), array( 0x2614, 0x2615 ), array( 0x2648, 0x2653 ), array( 0x267F, 0x267F ), array( 0x2693, 0x2693 ), array( 0x26A1, 0x26A1 ), array( 0x26AA, 0x26AB ), array( 0x26BD, 0x26BE ), array( 0x26C4, 0x26C5 ), array( 0x26CE, 0x26CE ), array( 0x26D4, 0x26D4 ), array( 0x26EA, 0x26EA ), array( 0x26F2, 0x26F3 ), array( 0x26F5, 0x26F5 ), array( 0x26FA, 0x26FA ), array( 0x26FD, 0x26FD ), array( 0x2705, 0x2705 ), array( 0x270A, 0x270B ), array( 0x2728, 0x2728 ), array( 0x274C, 0x274C ), array( 0x274E, 0x274E ), array( 0x2753, 0x2755 ), array( 0x2757, 0x2757 ), array( 0x2795, 0x2797 ), array( 0x27B0, 0x27B0 ), array( 0x27BF, 0x27BF ), array( 0x2B1B, 0x2B1C ), array( 0x2B50, 0x2B50 ), array( 0x2B55, 0x2B55 ) ) as $range ) {
+                if ( $point >= $range[0] && $point <= $range[1] ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private function text_html( $text )
+        {
+            $base    = '[\x{00A9}\x{00AE}\x{203C}\x{2049}\x{2122}\x{2139}\x{2190}-\x{21FF}\x{2300}-\x{23FF}\x{24C2}\x{25A0}-\x{27BF}\x{2900}-\x{297F}\x{2B00}-\x{2BFF}\x{3030}\x{303D}\x{3297}\x{3299}\x{1F000}-\x{1FAFF}]';
+            $element = '(?:[\x{1F1E6}-\x{1F1FF}]{2}|[0-9#*]\x{FE0F}?\x{20E3}|' . $base . '(?:[\x{1F3FB}-\x{1F3FF}]|\x{FE0F}|[\x{E0020}-\x{E007E}]+\x{E007F})*)';
+            $self    = $this;
+            $drawn   = preg_replace_callback(
+                '/' . $element . '(?:\x{200D}' . $element . ')*/u',
+                function ( $found ) use ( $self ) {
+                    $url = $self->image_url( $found[0] );
+
+                    return '' === $url ? $found[0] : '<img class="emoji wplus-emoji" src="' . esc_url( $url ) . '" alt="' . esc_attr( $found[0] ) . '" draggable="false">';
+                },
+                $text
+            );
+
+            return null === $drawn ? $text : $drawn;
+        }
+
+        private function drawn()
+        {
+            $set = $this->set();
+
+            if ( false === $this->drawn || $this->drawn[0] !== $set ) {
+                $config      = $this->text_config();
+                $index       = 'native' !== $config['set'] ? $this->images_index() : null;
+                $this->drawn = array( $set, null );
+
+                if ( $index ) {
+                    $this->drawn[1] = array(
+                        'url'     => (string) $config['images'],
+                        'version' => (string) ( isset( $config['version'] ) ? $config['version'] : '' ),
+                        'keys'    => array_flip( array_map( 'strval', (array) $index['keys'] ) ),
+                    );
+                }
+            }
+
+            return $this->drawn[1];
         }
 
         public static function key( $unified )
@@ -480,7 +603,8 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
         private function delete_images( $set )
         {
-            $dir = $this->images_dir( $set );
+            $this->drawn = false;
+            $dir         = $this->images_dir( $set );
 
             foreach ( glob( $dir . '*.png' ) ?: array() as $file ) {
                 wp_delete_file( $file );

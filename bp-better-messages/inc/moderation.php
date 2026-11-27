@@ -978,7 +978,7 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
         }
 
         public function can_ban_in_chat( int $thread_id ){
-            return in_array( Better_Messages()->functions->get_thread_type( $thread_id ), array( 'thread', 'chat-room' ), true );
+            return in_array( Better_Messages()->functions->get_thread_type( $thread_id ), array( 'thread', 'chat-room', 'group', 'course', 'booking' ), true );
         }
 
         public function ban_user( int $thread_id, int $user_id, int $duration ){
@@ -1017,7 +1017,7 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
         public function thread_item_restrictions( $thread_item, $thread_id, $thread_type, $include_personal, $user_id ){
             if( ! $include_personal || $thread_type === 'chat-room' || isset( $thread_item['restricted'] ) ) return $thread_item;
 
-            if( $thread_type === 'thread' && (int) ( $thread_item['participantsCount'] ?? 0 ) <= 2 ) return $thread_item;
+            if( $thread_type === 'thread' && (int) ( $thread_item['participantsCount'] ?? 0 ) <= 2 && ! $this->can_restrict_in( (int) $thread_id ) ) return $thread_item;
 
             if( empty( $thread_item['permissions']['isModerator'] ) ) return $thread_item;
 
@@ -1235,9 +1235,65 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
                     $bp_better_messages_restrict_send_message['bm_user_muted'] = sprintf(_x('You were muted in this conversation until %s', 'Message when user was muted in conversation', 'bp-better-messages'), $time);
 
                 }
+            } else if( $allowed && $this->can_restrict_in( (int) $thread_id ) ){
+                $restrictions = $this->is_user_restricted( (int) $thread_id, (int) $user_id );
+
+                global $bp_better_messages_restrict_send_message;
+
+                if( isset( $restrictions['ban'] ) ){
+                    $allowed = false;
+                    $bp_better_messages_restrict_send_message['bm_user_banned'] = sprintf( _x( 'You were banned in this conversation until %s', 'Message when user was banned in conversation', 'bp-better-messages' ), $this->format_time( $restrictions['ban'] ) );
+                } else if( isset( $restrictions['mute'] ) ){
+                    $allowed = false;
+                    $bp_better_messages_restrict_send_message['bm_user_muted'] = sprintf( _x( 'You were muted in this conversation until %s', 'Message when user was muted in conversation', 'bp-better-messages' ), $this->format_time( $restrictions['mute'] ) );
+                }
             }
 
             return $allowed;
+        }
+
+        public function can_restrict_in( int $thread_id ): bool {
+            $type = Better_Messages()->functions->get_thread_type( $thread_id );
+
+            if( $type === 'chat-room' ){
+                return true;
+            }
+
+            if( $type === 'thread' ){
+                global $wpdb;
+
+                $people = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM `' . bm_get_table( 'recipients' ) . '` WHERE `thread_id` = %d', $thread_id ) );
+
+                if( $people > 2 ){
+                    return true;
+                }
+
+                return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM `' . bm_get_table( 'moderation' ) . "` WHERE `thread_id` = %d AND `type` = 'ban' AND `expiration` > NOW()", $thread_id ) ) > 0;
+            }
+
+            return in_array( $type, array( 'group', 'course', 'booking' ), true );
+        }
+
+        public function is_banned( int $thread_id, int $user_id ): bool {
+            $restrictions = $this->is_user_restricted( $thread_id, $user_id );
+
+            return isset( $restrictions['ban'] );
+        }
+
+        public function banned_user_ids( int $thread_id ): array {
+            global $wpdb;
+
+            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT `user_id` FROM `' . bm_get_table( 'moderation' ) . "` WHERE `thread_id` = %d AND `type` = 'ban' AND `expiration` > NOW()", $thread_id ) ) );
+        }
+
+        public function without_banned( int $thread_id, array $user_ids ): array {
+            $banned = $this->banned_user_ids( $thread_id );
+
+            if( empty( $banned ) ) return $user_ids;
+
+            return array_values( array_filter( $user_ids, function( $user_id ) use ( $banned ){
+                return ! in_array( (int) $user_id, $banned, true );
+            } ) );
         }
 
         public function format_time( $expiration ){

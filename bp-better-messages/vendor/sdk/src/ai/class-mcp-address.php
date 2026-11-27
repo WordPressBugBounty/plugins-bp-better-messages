@@ -92,6 +92,13 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Address' ) ) {
                 return self::refused( 'moved', _x( 'This address now points somewhere else than when it was added, so it is not called. Check it, and add it again if it is right.', 'MCP', 'wordplus-sdk' ) );
             }
 
+            $pins    = $literal ? array() : array( self::pin( $bare, $port, $addresses[0] ) );
+            $written = strtolower( trim( (string) $parts['host'], '[]' ) );
+
+            if ( $written !== $bare ) {
+                $pins[] = self::pin( $written, $port, $addresses[0] );
+            }
+
             return array(
                 'url'       => $url,
                 'scheme'    => $scheme,
@@ -99,7 +106,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Address' ) ) {
                 'port'      => $port,
                 'network'   => $place,
                 'addresses' => $addresses,
-                'pin'       => $literal ? array() : array( self::pin( $bare, $port, $addresses[0] ) ),
+                'pin'       => $pins,
             );
         }
 

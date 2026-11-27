@@ -10,6 +10,8 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Prices' ) ) {
 
         const EVERY = 7 * DAY_IN_SECONDS;
 
+        const SHORTEST = DAY_IN_SECONDS;
+
         private $ai;
 
         private $fetched = null;
@@ -43,12 +45,19 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Prices' ) ) {
             return $this->fetched ? $this->fetched : null;
         }
 
+        public function every()
+        {
+            $every = (int) apply_filters( 'wordplus_ai_prices_every', self::EVERY );
+
+            return self::EVERY === $every ? self::EVERY : max( self::SHORTEST, $every ) - HOUR_IN_SECONDS;
+        }
+
         public function daily()
         {
             $sdk    = WordPlus_SDK::instance();
             $stored = $this->stored();
 
-            if ( empty( $stored['error'] ) && isset( $stored['checked'] ) && (int) $stored['checked'] > time() - self::EVERY ) {
+            if ( empty( $stored['error'] ) && isset( $stored['checked'] ) && (int) $stored['checked'] > time() - $this->every() ) {
                 return null;
             }
 
@@ -63,7 +72,8 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Prices' ) ) {
 
         public function check()
         {
-            $before  = $this->ai->catalogue()->updated();
+            $in_use  = $this->ai->catalogue();
+            $before  = $in_use->updated();
             $stored  = $this->stored();
             $url     = $this->url();
             $args    = array( 'timeout' => 8, 'headers' => array( 'Accept' => 'application/json', 'X-WordPlus-Plugin' => 'wordplus-sdk/' . WordPlus_SDK::instance()->version() ) );
@@ -71,7 +81,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Prices' ) ) {
                 return strlen( (string) $body ) <= WordPlus_SDK_AI_Catalogue::MAX_BYTES && is_array( WordPlus_SDK_AI_Catalogue::validate( json_decode( (string) $body, true ) ) );
             };
             $files   = $this->cloud_files();
-            $answer  = $files ? WordPlus_SDK_Cloud_Files::get( $url, $args, $valid ) : wp_safe_remote_get( $url, $args );
+            $answer  = $files ? WordPlus_SDK_Cloud_Files::get( $url, $args, $valid ) : WordPlus_SDK::remote( 'GET', $url, $args, array( 'part' => 'ai', 'service' => 'wordplus-cloud', 'credentials' => 'none', 'does' => 'read', 'safe' => true ) );
             $code    = is_wp_error( $answer ) ? 0 : (int) wp_remote_retrieve_response_code( $answer );
             $body    = 200 !== $code ? '' : (string) wp_remote_retrieve_body( $answer );
             $data    = '' === $body || strlen( $body ) > WordPlus_SDK_AI_Catalogue::MAX_BYTES ? null : WordPlus_SDK_AI_Catalogue::validate( json_decode( $body, true ) );
@@ -96,7 +106,12 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Prices' ) ) {
             $this->fetched = null;
             $this->ai->forget_catalogue();
 
-            return array_merge( $this->state(), array( 'newer' => $this->ai->catalogue()->updated() > $before ) );
+            $newer = $this->ai->catalogue()->updated() > $before;
+            if ( $newer ) {
+                do_action( 'wordplus_ai_prices_updated', $this->ai->catalogue(), $in_use );
+            }
+
+            return array_merge( $this->state(), array( 'newer' => $newer ) );
         }
 
         public function state()

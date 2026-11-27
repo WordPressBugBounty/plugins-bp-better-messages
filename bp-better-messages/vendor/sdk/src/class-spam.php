@@ -37,7 +37,7 @@ if ( ! interface_exists( 'WordPlus_SDK_Spam_Store' ) ) {
 if ( ! class_exists( 'WordPlus_SDK_Spam' ) ) {
     final class WordPlus_SDK_Spam
     {
-        const API = 1;
+        const API = 2;
 
         const DAYS = 30;
 
@@ -56,6 +56,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam' ) ) {
         private $sdk;
 
         private $store = null;
+
+        private $limits = null;
 
         private $word_patterns = array();
 
@@ -82,6 +84,16 @@ if ( ! class_exists( 'WordPlus_SDK_Spam' ) ) {
             }
 
             return $this->store;
+        }
+
+        public function limits()
+        {
+            if ( null === $this->limits ) {
+                require_once __DIR__ . '/class-spam-limits.php';
+                $this->limits = new WordPlus_SDK_Spam_Limits( $this );
+            }
+
+            return $this->limits;
         }
 
         public function text( $html )
@@ -677,6 +689,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam' ) ) {
         public function prune( $now = null )
         {
             $now = null === $now ? time() : (int) $now;
+
+            $this->limits()->prune( $now );
 
             return $this->store()->prune( $now - self::DAYS * DAY_IN_SECONDS );
         }

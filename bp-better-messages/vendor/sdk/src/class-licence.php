@@ -40,6 +40,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         private $activation_tried = false;
 
+        private $read_none = false;
+
         public function __construct( $store, WordPlus_SDK $sdk )
         {
             $this->store = (string) $store;
@@ -247,6 +249,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
         {
             $data = $this->is_network() ? get_site_option( $this->option(), null ) : get_option( $this->option(), null );
 
+            $this->read_none = ! is_array( $data );
+
             return is_array( $data ) ? $data : null;
         }
 
@@ -275,7 +279,9 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 return array();
             }
 
-            $this->save( $old );
+            if ( false === $this->save( $old ) ) {
+                return $old;
+            }
 
             if ( $this->is_network() ) {
                 delete_site_option( $name );
@@ -288,11 +294,23 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         private function save( $data )
         {
+            if ( $this->read_none && method_exists( 'WordPlus_SDK', 'stored_option' ) ) {
+                $stored = $this->is_network() ? WordPlus_SDK::stored_site_option( $this->option(), null ) : WordPlus_SDK::stored_option( $this->option(), null );
+
+                if ( is_wp_error( $stored ) || is_array( $stored ) ) {
+                    return false;
+                }
+            }
+
+            $this->read_none = false;
+
             if ( $this->is_network() ) {
                 update_site_option( $this->option(), $data );
             } else {
                 update_option( $this->option(), $data, true );
             }
+
+            return true;
         }
 
         public function is_network()
@@ -453,11 +471,25 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         private function configured_copy_answer()
         {
-            return defined( 'WORDPLUS_SITE_COPY' ) && in_array( WORDPLUS_SITE_COPY, self::COPY_ANSWERS, true ) ? (string) WORDPLUS_SITE_COPY : null;
+            $answer = defined( 'WORDPLUS_SITE_COPY' ) && in_array( WORDPLUS_SITE_COPY, self::COPY_ANSWERS, true ) ? (string) WORDPLUS_SITE_COPY : null;
+
+            if ( null !== $answer && self::COPY_STAGING !== $answer && method_exists( 'WordPlus_SDK', 'is_copy' ) && WordPlus_SDK::is_copy() ) {
+                return null;
+            }
+
+            return $answer;
         }
 
         public function realtime_credentials()
         {
+            if ( method_exists( 'WordPlus_SDK', 'site_state' ) && WordPlus_SDK::is_copy() && null === $this->forced_key() ) {
+                $state = WordPlus_SDK::site_state();
+
+                if ( '' !== $state['origin'] && $state['here'] === $state['of'] ) {
+                    return array( 'site_id' => null, 'secret' => '' );
+                }
+            }
+
             $legacy = array( 'site_id' => null, 'secret' => $this->get_key() );
             $site   = null !== $this->forced_key() ? null : $this->site_credentials();
 
@@ -699,6 +731,21 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             }
 
             return null;
+        }
+
+        public function waiting_gone( array $answer, $slug, $url )
+        {
+            $key = isset( $answer['license_key'] ) ? (string) $answer['license_key'] : '';
+
+            if ( '' === $key ) {
+                return null;
+            }
+
+            $status = $this->request( 'api/v1/licenses/status', array( 'license_key' => $key, 'plugin' => (string) $slug, 'url' => (string) $url ) );
+
+            return is_wp_error( $status )
+                ? in_array( $status->get_error_code(), array( 'invalid_license', 'wrong_plugin' ), true )
+                : ( ! isset( $status['status'] ) || 'valid' !== $status['status'] || empty( $status['activation'] ) );
         }
 
         public function store_purchase( $answer, $plugin = null )
@@ -1259,11 +1306,11 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 $headers['X-WordPlus-Signature'] = hash_hmac( 'sha256', implode( "\n", array( $timestamp, 'POST', $uri, hash( 'sha256', (string) $json ) ) ), $site['secret'] );
             }
 
-            $response = wp_remote_post( $this->server() . $path, array(
+            $response = WordPlus_SDK::remote( 'POST', $this->server() . $path, array(
                 'timeout' => 15,
                 'headers' => $headers,
                 'body'    => $json,
-            ) );
+            ), array( 'part' => 'licence', 'service' => 'wordplus-cloud' ) );
 
             if ( is_wp_error( $response ) ) {
                 return new WP_Error( 'unreachable', $response->get_error_message() );

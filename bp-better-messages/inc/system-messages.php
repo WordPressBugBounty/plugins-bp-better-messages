@@ -752,6 +752,33 @@ if ( ! class_exists( 'Better_Messages_System_Messages' ) ):
             ), $user_id );
         }
 
+        public function on_room_presence( $thread_id, $user_id, $event_type )
+        {
+            $thread_id = (int) $thread_id;
+            $user_id   = (int) $user_id;
+
+            if ( $user_id === 0 || ! in_array( $event_type, array( 'user_joined', 'user_left' ), true ) ) {
+                return;
+            }
+
+            if ( ! $this->should_emit( $thread_id, $event_type ) ) {
+                return;
+            }
+
+            if ( ! Better_Messages()->functions->is_valid_user_id( $user_id ) || Better_Messages()->functions->is_ai_bot_user( $user_id ) ) {
+                return;
+            }
+
+            if ( Better_Messages_Chats()->is_user_banned_in_thread( $thread_id, $user_id ) ) {
+                return;
+            }
+
+            $this->emit_event( $thread_id, $event_type, array(
+                'user_id'   => $user_id,
+                'user_name' => Better_Messages()->functions->get_name( $user_id ),
+            ), $user_id );
+        }
+
         public function on_subject_changed( $thread_id, $new_subject, $old_subject )
         {
             $thread_id = (int) $thread_id;
@@ -877,6 +904,10 @@ if ( ! class_exists( 'Better_Messages_System_Messages' ) ):
             }
 
             if ( ! $this->should_emit( $thread_id, 'call_started' ) ) {
+                return;
+            }
+
+            if ( isset( Better_Messages()->chats ) && Better_Messages()->chats->drop_in_type_of_thread( $thread_id ) !== '' ) {
                 return;
             }
 

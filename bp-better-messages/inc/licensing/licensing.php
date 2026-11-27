@@ -17,7 +17,7 @@ if ( ! function_exists( 'better_messages_is_websocket_build' ) ) {
 require_once dirname( __DIR__, 2 ) . '/vendor/sdk/start.php';
 require_once __DIR__ . '/usage.php';
 
-wordplus_sdk_register( array(
+$better_messages_registration = array(
     'slug'         => 'better-messages',
     'file'         => dirname( __DIR__, 2 ) . '/bp-better-messages.php',
     'version'      => (string) get_class_vars( 'Better_Messages' )['version'],
@@ -27,14 +27,14 @@ wordplus_sdk_register( array(
     'old_option'   => 'better_messages_license',
     'beta_option'  => 'better_messages_beta_updates',
     'paid_build'   => better_messages_is_websocket_build(),
-    'paid_folder'  => 'bp-better-messages-websocket',
+    'installs'     => false,
     'addons'       => array( 'voice-messages' => 'bp-better-messages-voice-messages/bp-better-messages-voice-messages.php' ),
     'equivalent_plans' => array( 'websocket' => 'cloud' ),
     'menu'         => array(
         'parent' => 'better-messages',
         'pages'  => array( 'account' => 'better-messages-account', 'pricing' => 'better-messages-pricing', 'contact' => 'better-messages-contact' ),
     ),
-    'rest'         => array( 'namespace' => 'better-messages/v1', 'base' => 'admin/license', 'install' => 'better-messages/v1/wordplus/install' ),
+    'rest'         => array( 'namespace' => 'better-messages/v1', 'base' => 'admin/license' ),
     'force_key'    => 'BP_BETTER_MESSAGES_FORCE_LICENSE_KEY',
     'force_domain' => 'BP_BETTER_MESSAGES_FORCE_DOMAIN',
     'freemius'     => array( 'product' => '1557', 'slug' => 'bp-better-messages', 'plans' => array( '12309' => 'self_hosted', '*' => 'websocket' ) ),
@@ -62,7 +62,14 @@ wordplus_sdk_register( array(
         'ready'   => 'better_messages_trial_ready',
         'preview' => 'better_messages_trial_preview',
     ),
-) );
+);
+
+if ( better_messages_is_websocket_build() && is_readable( __DIR__ . '/websocket-build.php' ) ) {
+    $better_messages_registration = array_replace_recursive( $better_messages_registration, (array) require __DIR__ . '/websocket-build.php' );
+}
+
+wordplus_sdk_register( $better_messages_registration );
+unset( $better_messages_registration );
 
 function better_messages_trial_preview()
 {
@@ -80,11 +87,12 @@ function better_messages_trial_ready()
 
 function better_messages_licensing_words()
 {
-    return array(
+    $build = function_exists( 'better_messages_websocket_build_words' ) ? better_messages_websocket_build_words() : array();
+
+    return $build + array(
         'paid_title'         => _x( 'Better Messages WebSocket', 'Licensing (WP Admin)', 'bp-better-messages' ),
         'paid_pitch'         => _x( 'The WebSocket version adds realtime messaging, calls, push notifications, your own mobile app and more.', 'Licensing (WP Admin)', 'bp-better-messages' ),
         'paid_ready'         => _x( 'Your licence is ready. Download the WebSocket version from your account, then upload it under Plugins → Add New. It replaces this free version and keeps all your settings and messages.', 'Licensing (WP Admin)', 'bp-better-messages' ),
-        'paid_installed'     => _x( 'WordPlus Cloud installed the WebSocket version and switched it on. Your licence is active on this site.', 'Licensing (WP Admin)', 'bp-better-messages' ),
         'paid_saved'         => _x( 'Your licence key is saved on this site. Download the WebSocket version and upload it under Plugins → Add New → Upload Plugin. It replaces this free version and keeps your settings and messages.', 'Licensing (WP Admin)', 'bp-better-messages' ),
         'paid_download'      => _x( 'Download the WebSocket version', 'Licensing (WP Admin)', 'bp-better-messages' ),
         'paid_download_note' => _x( 'The download link works for an hour. After that, the WebSocket version is in your WordPlus account.', 'Licensing (WP Admin)', 'bp-better-messages' ),

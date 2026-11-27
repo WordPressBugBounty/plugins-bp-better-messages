@@ -388,6 +388,11 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 Better_Messages_Fluent_Community::instance();
             }
 
+            if( function_exists('Poly_Community') ){
+                require_once Better_Messages()->path . 'addons/poly-community/poly-community.php';
+                Better_Messages_Poly_Community::instance();
+            }
+
             if( defined('SUREDASHBOARD_VER') ){
                 require_once Better_Messages()->path . 'addons/suredash.php';
                 Better_Messages_SureDash::instance();
@@ -423,6 +428,8 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
 
             add_action( 'deleted_user', array( $this, 'wp_on_deleted_user' ), 10, 3 );
             add_action( 'better_messages_on_deleted_user', array( $this, 'bm_on_deleted_user'), 10, 1 );
+            add_action( 'admin_init', array( $this, 'schedule_deleted_senders_unread' ) );
+            add_action( 'better_messages_deleted_senders_unread', array( $this, 'clear_unread_of_deleted_senders' ) );
 
             add_filter('bp_better_messages_after_format_message', array($this, 'system_message_formatting'), 101, 4);
             add_filter('better_messages_rest_message_meta', array($this, 'system_message_meta'), 10, 4);
@@ -528,8 +535,86 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
         }
 
         public function wp_on_deleted_user( $user_id, $reassign = null, $user = null ){
-            if( Better_Messages()->settings['deleteMessagesOnUserDelete'] === '1' && ! wp_get_scheduled_event( 'better_messages_on_deleted_user', [ $user_id ] ) ){
+            if( ! wp_get_scheduled_event( 'better_messages_on_deleted_user', [ $user_id ] ) ){
                 wp_schedule_single_event( time(), 'better_messages_on_deleted_user', [ $user_id ] );
+            }
+        }
+
+        public function clear_unread_of_sender( $sender_id ){
+            global $wpdb;
+
+            $sender_id = (int) $sender_id;
+            if( $sender_id === 0 ) return 0;
+
+            $rows = $wpdb->get_results( $wpdb->prepare( "
+                SELECT `recipients`.`thread_id`, `recipients`.`user_id`, `recipients`.`unread_count`, COUNT(`messages`.`id`) as `unread_from_sender`
+                FROM `" . bm_get_table('recipients') . "` `recipients`
+                INNER JOIN `" . bm_get_table('messages') . "` `messages`
+                    ON `messages`.`thread_id` = `recipients`.`thread_id`
+                    AND `messages`.`sender_id` = %d
+                    AND `messages`.`date_sent` > `recipients`.`last_read`
+                    AND `messages`.`is_pending` = 0
+                WHERE `recipients`.`unread_count` > 0
+                AND `recipients`.`user_id` != %d
+                GROUP BY `recipients`.`thread_id`, `recipients`.`user_id`, `recipients`.`unread_count`", $sender_id, $sender_id ) );
+
+            $by_thread = [];
+
+            foreach( $rows as $row ){
+                $by_thread[ (int) $row->thread_id ][ (int) $row->user_id ] = max( 0, (int) $row->unread_count - (int) $row->unread_from_sender );
+            }
+
+            foreach( $by_thread as $thread_id => $counts ){
+                if( count( $counts ) <= 100 ){
+                    foreach( $counts as $user_id => $unread ){
+                        Better_Messages()->functions->set_user_unread_count_for_thread( $user_id, $thread_id, $unread );
+                    }
+                    continue;
+                }
+
+                foreach( array_chunk( $counts, 500, true ) as $chunk ){
+                    $cases = '';
+                    foreach( $chunk as $user_id => $unread ){
+                        $cases .= $wpdb->prepare( ' WHEN %d THEN %d', $user_id, $unread );
+                    }
+
+                    $wpdb->query( $wpdb->prepare( "UPDATE `" . bm_get_table('recipients') . "`
+                        SET `unread_count` = CASE `user_id`{$cases} ELSE `unread_count` END
+                        WHERE `thread_id` = %d
+                        AND `user_id` IN (" . implode( ',', array_map( 'intval', array_keys( $chunk ) ) ) . ")", $thread_id ) );
+                }
+
+                do_action( 'better_messages_thread_updated', $thread_id );
+            }
+
+            return count( $rows );
+        }
+
+        public function schedule_deleted_senders_unread(){
+            if( get_option( 'better_messages_deleted_senders_unread' ) ) return;
+            if( wp_get_scheduled_event( 'better_messages_deleted_senders_unread' ) ) return;
+            wp_schedule_single_event( time(), 'better_messages_deleted_senders_unread' );
+        }
+
+        public function clear_unread_of_deleted_senders(){
+            global $wpdb;
+            ignore_user_abort(true);
+            set_time_limit(0);
+
+            if( get_option( 'better_messages_deleted_senders_unread' ) ) return;
+
+            $sender_ids = $wpdb->get_col( "
+                SELECT `senders`.`sender_id`
+                FROM ( SELECT DISTINCT `sender_id` FROM `" . bm_get_table('messages') . "` WHERE `sender_id` > 0 ) `senders`
+                LEFT JOIN `{$wpdb->users}` `users` ON `users`.`ID` = `senders`.`sender_id`
+                WHERE `users`.`ID` IS NULL" );
+
+            if( ! empty( $wpdb->last_error ) ) return;
+
+            update_option( 'better_messages_deleted_senders_unread', time(), false );
+
+            foreach( $sender_ids as $sender_id ){
+                $this->clear_unread_of_sender( (int) $sender_id );
             }
         }
 
@@ -537,6 +622,12 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
             global $wpdb;
             ignore_user_abort(true);
             set_time_limit(0);
+
+            if( get_userdata( $user_id ) ) return;
+
+            $this->clear_unread_of_sender( $user_id );
+
+            if( Better_Messages()->settings['deleteMessagesOnUserDelete'] !== '1' ) return;
 
             $messages = $wpdb->get_results( $wpdb->prepare("SELECT id, thread_id FROM `" . bm_get_table('messages') . "` WHERE `sender_id` = %d", $user_id) );
 

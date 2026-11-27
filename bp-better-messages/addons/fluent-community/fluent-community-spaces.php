@@ -432,6 +432,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
 
             $members = $this->get_group_members( $group_id );
             $members = apply_filters( 'better_messages_fluent_community_group_chat_members', $members, (int) $group_id, (int) $thread_id );
+            $members = Better_Messages()->moderation->without_banned( (int) $thread_id, (array) $members );
 
             if( count($members) === 0 ) {
                 return false;

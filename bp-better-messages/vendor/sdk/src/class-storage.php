@@ -10,7 +10,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
         const TABLE = 'wordplus_storage_objects';
 
-        const SCHEMA = 1;
+        const SCHEMA = 2;
 
         const SCHEMA_OPTION = 'wordplus_storage_db';
 
@@ -36,9 +36,15 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
         const CLOUD_STATES = array( 'stored', 'moving', 'deleting', 'removing', 'delete_failed', 'uploading' );
 
+        const PROBES_OPTION = 'wordplus_storage_probes';
+
+        const CLOSED_FOR = 604800;
+
         private $sdk;
 
         private $settings_cache = null;
+        private $settings_error = null;
+        private $probes_cache   = null;
         private $folder_states  = array();
         private $row_cache      = array();
         private $table_ready    = null;
@@ -124,8 +130,14 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
         public function reset_caches()
         {
             $this->settings_cache = null;
+            $this->probes_cache   = null;
             $this->row_cache      = array();
             $this->folder_states  = array();
+        }
+
+        public function forget_rows()
+        {
+            $this->row_cache = array();
         }
 
         public static function types()
@@ -200,7 +212,73 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 'direct'         => '1',
                 'readonly'       => '0',
                 'created_at'     => 0,
+                'connected_at'   => '',
             );
+        }
+
+        public static function writable( array $location )
+        {
+            if ( ! method_exists( 'WordPlus_SDK', 'own_mark' ) ) {
+                return true;
+            }
+
+            return WordPlus_SDK::own_mark( isset( $location['connected_at'] ) ? (string) $location['connected_at'] : '' );
+        }
+
+        public static function credentials_of( array $location )
+        {
+            return self::writable( $location ) && method_exists( 'WordPlus_SDK', 'is_copy' ) && WordPlus_SDK::is_copy() ? 'own' : 'live';
+        }
+
+        public function move_proof()
+        {
+            $live = array();
+
+            foreach ( $this->get_settings()['locations'] as $id => $location ) {
+                $location = $this->get_location( $id );
+
+                if ( $location && ! self::writable( $location ) && 'bunny' !== $location['preset'] && '' !== $location['bucket'] ) {
+                    $live[ $id ] = $location;
+                }
+            }
+
+            if ( array() === $live ) {
+                return null;
+            }
+
+            return array(
+                'id'    => 'storage',
+                'label' => _x( 'A storage’s secret access key', 'Storage', 'wordplus-sdk' ),
+                'check' => function ( $secret ) use ( $live ) {
+                    foreach ( $live as $id => $location ) {
+                        $location['secret_key'] = (string) $secret;
+
+                        $listed = WordPlus_SDK::typed( function () use ( $location ) {
+                            return $this->client( $location )->list_objects( trim( (string) $location['prefix'], '/' ), '', 1 );
+                        } );
+
+                        if ( ! empty( $listed['ok'] ) ) {
+                            add_action( 'wordplus_site_moved', function () use ( $id ) {
+                                $settings = $this->stored_settings();
+
+                                if ( ! is_wp_error( $settings ) && isset( $settings['locations'][ $id ] ) ) {
+                                    $settings['locations'][ $id ]['connected_at'] = self::connected_here();
+                                    $this->update_settings( $settings );
+                                }
+                            } );
+
+                            return true;
+                        }
+                    }
+
+                    return new WP_Error( 'wordplus_storage_proof', _x( 'No storage of the live site opened with that key, so this site stays a copy.', 'Storage', 'wordplus-sdk' ), array( 'status' => 403 ) );
+                },
+            );
+        }
+
+        public static function connected_here()
+        {
+            return method_exists( 'WordPlus_SDK', 'site_state' ) ? (string) WordPlus_SDK::site_state()['seal'] : '';
         }
 
         public static function location_type( array $location )
@@ -294,12 +372,107 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             $stored = get_option( self::OPTION, false );
 
             if ( false === $stored ) {
-                $stored = $this->adopt();
+                $stored = self::stored_option( self::OPTION, null );
+                $stored = null === $stored ? $this->adopt() : $stored;
             }
 
-            $this->settings_cache = self::normalize_settings( is_array( $stored ) ? $stored : array() );
+            $this->settings_error = is_wp_error( $stored ) ? $stored : null;
+            $copy                 = self::copy_option();
+            $this->settings_cache = self::normalize_settings( self::with_copys_own( is_array( $stored ) ? $stored : array(), '' !== $copy ? get_option( $copy, null ) : null ) );
 
             return $this->settings_cache;
+        }
+
+        public static function copy_option()
+        {
+            if ( ! method_exists( 'WordPlus_SDK', 'is_copy' ) || ! WordPlus_SDK::is_copy() || '' === (string) WordPlus_SDK::site_state()['origin'] ) {
+                return '';
+            }
+
+            return self::OPTION . '_copy_' . substr( md5( (string) WordPlus_SDK::site_state()['origin'] ), 0, 12 );
+        }
+
+        private static function with_copys_own( array $live, $own )
+        {
+            if ( '' === self::copy_option() || ! is_array( $own ) ) {
+                return $live;
+            }
+
+            $live['locations'] = array_merge( isset( $live['locations'] ) && is_array( $live['locations'] ) ? $live['locations'] : array(), isset( $own['locations'] ) && is_array( $own['locations'] ) ? $own['locations'] : array() );
+
+            if ( isset( $own['current'] ) && is_array( $own['current'] ) ) {
+                $live['current'] = $own['current'];
+            }
+
+            return $live;
+        }
+
+        public function take_copys_own( $address )
+        {
+            $name = self::OPTION . '_copy_' . substr( md5( (string) $address ), 0, 12 );
+            $own  = self::stored_option( $name, null );
+            $live = self::stored_option( self::OPTION, null );
+
+            if ( ! is_array( $own ) || is_wp_error( $live ) ) {
+                return false;
+            }
+
+            $live = is_array( $live ) ? $live : array( 'current' => array(), 'locations' => array() );
+
+            $live['locations'] = array_merge( isset( $live['locations'] ) && is_array( $live['locations'] ) ? $live['locations'] : array(), isset( $own['locations'] ) && is_array( $own['locations'] ) ? $own['locations'] : array() );
+
+            if ( isset( $own['current'] ) && is_array( $own['current'] ) ) {
+                $live['current'] = $own['current'];
+            }
+
+            update_option( self::OPTION, $live, false );
+            delete_option( $name );
+
+            $this->settings_cache = null;
+
+            return true;
+        }
+
+        public function stored_settings()
+        {
+            $stored = self::stored_option( self::OPTION, null );
+            $own    = '' !== self::copy_option() ? self::stored_option( self::copy_option(), null ) : null;
+
+            if ( is_wp_error( $stored ) ) {
+                return $stored;
+            }
+
+            if ( is_wp_error( $own ) ) {
+                return $own;
+            }
+
+            $this->settings_error = null;
+            $this->settings_cache = self::normalize_settings( self::with_copys_own( is_array( $stored ) ? $stored : ( null === $stored ? $this->adopt() : array() ), $own ) );
+
+            return $this->settings_cache;
+        }
+
+        public function settings_error()
+        {
+            if ( null === $this->settings_cache ) {
+                $this->get_settings();
+            }
+
+            return $this->settings_error;
+        }
+
+        private static function stored_option( $name, $default )
+        {
+            return method_exists( 'WordPlus_SDK', 'stored_option' ) ? WordPlus_SDK::stored_option( $name, $default ) : get_option( $name, $default );
+        }
+
+        private static function add_option_once( $name, $value )
+        {
+            if ( method_exists( 'WordPlus_SDK', 'add_option_once' ) ) {
+                return WordPlus_SDK::add_option_once( $name, $value );
+            }
+
+            return false === get_option( $name, false ) && update_option( $name, $value, false );
         }
 
         private function adopt()
@@ -313,11 +486,15 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 $settings = array( 'current' => $settings['current'], 'locations' => $settings['locations'] );
             }
 
-            if ( is_array( $legacy ) && ! empty( $legacy['site_id'] ) && '' === (string) get_option( self::SITE_OPTION, '' ) ) {
-                update_option( self::SITE_OPTION, (string) $legacy['site_id'], false );
+            if ( is_array( $legacy ) && ! empty( $legacy['site_id'] ) ) {
+                self::add_option_once( self::SITE_OPTION, (string) $legacy['site_id'] );
             }
 
-            update_option( self::OPTION, $settings, false );
+            if ( false === self::add_option_once( self::OPTION, $settings ) ) {
+                $stored = self::stored_option( self::OPTION, null );
+
+                return is_array( $stored ) ? $stored : $settings;
+            }
 
             return $settings;
         }
@@ -356,9 +533,17 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             $this->settings_cache = null;
             $this->row_cache      = array();
 
-            update_option( self::OPTION, array(
+            $locations = isset( $settings['locations'] ) ? $settings['locations'] : array();
+
+            if ( '' !== self::copy_option() ) {
+                $locations = array_filter( (array) $locations, function ( $location ) {
+                    return is_array( $location ) && self::writable( $location );
+                } );
+            }
+
+            update_option( '' !== self::copy_option() ? self::copy_option() : self::OPTION, array(
                 'current'   => isset( $settings['current'] ) ? $settings['current'] : array(),
-                'locations' => isset( $settings['locations'] ) ? $settings['locations'] : array(),
+                'locations' => $locations,
             ), false );
 
             if ( ! empty( $settings['locations'] ) ) {
@@ -400,7 +585,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
             $location = $this->current_location( (string) $type );
 
-            return $location && '1' !== $location['readonly'] ? $location : null;
+            return $location && '1' !== $location['readonly'] && self::writable( $location ) ? $location : null;
         }
 
         public function has_locations()
@@ -461,12 +646,34 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
         {
             $id = (string) get_option( self::SITE_OPTION, '' );
 
-            if ( '' === $id ) {
-                $id = wp_generate_uuid4();
-                update_option( self::SITE_OPTION, $id, false );
+            if ( '' !== $id ) {
+                return $id;
             }
 
-            return $id;
+            $stored = self::stored_option( self::SITE_OPTION, '' );
+
+            if ( is_wp_error( $stored ) ) {
+                return '';
+            }
+
+            if ( '' !== (string) $stored ) {
+                return (string) $stored;
+            }
+
+            $id    = wp_generate_uuid4();
+            $added = self::add_option_once( self::SITE_OPTION, $id );
+
+            if ( is_wp_error( $added ) ) {
+                return '';
+            }
+
+            if ( $added ) {
+                return $id;
+            }
+
+            $stored = self::stored_option( self::SITE_OPTION, '' );
+
+            return is_wp_error( $stored ) ? '' : (string) $stored;
         }
 
         public function marker_key( array $location, $name = self::MARKER_NAME )
@@ -478,9 +685,15 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
         public function write_marker( array $location )
         {
+            $id = $this->site_id();
+
+            if ( '' === $id ) {
+                return false;
+            }
+
             $body = wp_json_encode( array(
                 'site'    => self::site_address(),
-                'id'      => $this->site_id(),
+                'id'      => $id,
                 'written' => gmdate( 'c' ),
             ) );
 
@@ -491,8 +704,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
         public function folder_state( array $location, $fresh = false )
         {
-            if ( '1' === $location['readonly'] ) {
+            if ( '1' === $location['readonly'] || ! self::writable( $location ) ) {
                 return array( 'state' => 'readonly', 'site' => '' );
+            }
+
+            if ( '' === $this->site_id() ) {
+                return array( 'state' => 'unknown', 'site' => '' );
             }
 
             $address  = self::site_address();
@@ -605,9 +822,9 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
         public function set_location_readonly( $location_id, $readonly = true )
         {
-            $settings = $this->get_settings();
+            $settings = $this->stored_settings();
 
-            if ( ! isset( $settings['locations'][ $location_id ] ) ) {
+            if ( is_wp_error( $settings ) || ! isset( $settings['locations'][ $location_id ] ) ) {
                 return false;
             }
 
@@ -659,20 +876,51 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             return $wpdb->wordplus_storage_objects;
         }
 
+        public function table_known()
+        {
+            if ( $this->table_exists() ) {
+                return true;
+            }
+
+            if ( ! method_exists( 'WordPlus_SDK', 'stored_site_option' ) ) {
+                return false;
+            }
+
+            $schema = WordPlus_SDK::stored_site_option( self::SCHEMA_OPTION, 0 );
+
+            if ( is_wp_error( $schema ) ) {
+                return $schema;
+            }
+
+            $this->table_ready = (int) $schema >= 1;
+
+            return $this->table_ready;
+        }
+
         public function table_exists()
         {
             if ( null === $this->table_ready ) {
-                $this->table_ready = (int) get_site_option( self::SCHEMA_OPTION, 0 ) >= self::SCHEMA;
+                $this->table_ready = (int) get_site_option( self::SCHEMA_OPTION, 0 ) >= 1;
             }
 
             return $this->table_ready;
+        }
+
+        public function origins()
+        {
+            return (int) get_site_option( self::SCHEMA_OPTION, 0 ) >= 2;
+        }
+
+        public static function origin()
+        {
+            return method_exists( 'WordPlus_SDK', 'site_state' ) ? (string) WordPlus_SDK::site_state()['origin'] : '';
         }
 
         public function install()
         {
             global $wpdb;
 
-            if ( $this->table_exists() ) {
+            if ( (int) get_site_option( self::SCHEMA_OPTION, 0 ) >= self::SCHEMA ) {
                 return true;
             }
 
@@ -702,20 +950,24 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
   error text NULL,
   created_at bigint(20) NOT NULL DEFAULT 0,
   updated_at bigint(20) NOT NULL DEFAULT 0,
+  origin varchar(191) NOT NULL DEFAULT '',
   PRIMARY KEY  (id),
   UNIQUE KEY item (blog_id,plugin,ref,variant),
   KEY queue (blog_id,state,next_attempt_at),
   KEY place (blog_id,location),
   KEY target (blog_id,target),
   KEY uploads (blog_id,plugin,user_id,state),
-  KEY object_key (object_key(191))
+  KEY object_key (object_key(191)),
+  KEY origin (origin(32))
 ) " . $wpdb->get_charset_collate() . ';' );
 
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 return false;
             }
 
-            update_site_option( self::SCHEMA_OPTION, self::SCHEMA );
+            $version = 'origin' === $wpdb->get_var( "SHOW COLUMNS FROM {$table} LIKE 'origin'" ) ? self::SCHEMA : 1; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+            update_site_option( self::SCHEMA_OPTION, $version );
             $this->table_ready = true;
 
             return true;
@@ -749,7 +1001,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             $location = isset( $args['location'] ) ? (string) $args['location'] : '';
             $now      = time();
 
-            $wpdb->query( $wpdb->prepare(
+            $added = $wpdb->query( $wpdb->prepare(
                 "INSERT IGNORE INTO {$wpdb->wordplus_storage_objects}
                 (blog_id, plugin, ref, variant, path, item_key, name, mime, size, user_id, location, object_key, state, attempts, next_attempt_at, created_at, updated_at)
                 VALUES (%d, %s, %d, %s, %s, %s, %s, %s, %d, %d, %s, %s, %s, 0, 0, %d, %d)",
@@ -770,6 +1022,11 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 $now
             ) );
 
+            if ( 1 === (int) $added && '' !== self::origin() && $this->origins() ) {
+                $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->wordplus_storage_objects} SET origin = %s WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s", self::origin(), get_current_blog_id(), (string) $plugin, (int) $ref, $variant ) );
+                $this->row_cache = array();
+            }
+
             return $this->get( $plugin, $ref, $variant, true );
         }
 
@@ -787,15 +1044,16 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             foreach ( $files as $args ) {
                 $path     = isset( $args['path'] ) ? ltrim( (string) $args['path'], '/' ) : '';
                 $location = isset( $args['location'] ) ? (string) $args['location'] : '';
+                $variant  = isset( $args['variant'] ) ? substr( (string) $args['variant'], 0, 32 ) : '';
 
-                $wpdb->query( $wpdb->prepare(
+                $inserted = $wpdb->query( $wpdb->prepare(
                     "INSERT IGNORE INTO {$wpdb->wordplus_storage_objects}
                     (blog_id, plugin, ref, variant, path, item_key, name, mime, size, user_id, location, object_key, state, attempts, next_attempt_at, created_at, updated_at)
                     VALUES (%d, %s, %d, %s, %s, %s, %s, %s, %d, %d, %s, %s, %s, 0, 0, %d, %d)",
                     get_current_blog_id(),
                     (string) $plugin,
                     (int) $args['ref'],
-                    isset( $args['variant'] ) ? substr( (string) $args['variant'], 0, 32 ) : '',
+                    $variant,
                     $path,
                     isset( $args['key'] ) && '' !== (string) $args['key'] ? ltrim( (string) $args['key'], '/' ) : $path,
                     mb_substr( isset( $args['name'] ) ? (string) $args['name'] : wp_basename( $path ), 0, 255 ),
@@ -808,6 +1066,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                     ! empty( $args['created'] ) ? (int) $args['created'] : $now,
                     $now
                 ) );
+
+                if ( 1 === (int) $inserted && '' !== self::origin() && $this->origins() ) {
+                    $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->wordplus_storage_objects} SET origin = %s WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s", self::origin(), get_current_blog_id(), (string) $plugin, (int) $args['ref'], $variant ) );
+                }
 
                 ++$added;
             }
@@ -880,6 +1142,40 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE id = %d AND blog_id IN (%d, 0)", (int) $id, get_current_blog_id() ) );
 
             return $row ? $row : null;
+        }
+
+        public function read_object( $id )
+        {
+            global $wpdb;
+
+            $table = $this->table_known();
+
+            if ( true !== $table ) {
+                return is_wp_error( $table ) ? $table : null;
+            }
+
+            $rows = $this->read( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE id = %d AND blog_id IN (%d, 0)", (int) $id, get_current_blog_id() ) );
+
+            return is_wp_error( $rows ) ? $rows : ( $rows ? $rows[0] : null );
+        }
+
+        public function read( $sql )
+        {
+            global $wpdb;
+
+            if ( method_exists( 'WordPlus_SDK', 'read' ) ) {
+                return WordPlus_SDK::read( $sql );
+            }
+
+            $quiet  = $wpdb->suppress_errors( true );
+            $result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+            $wpdb->suppress_errors( $quiet );
+
+            if ( false === $result ) {
+                return new WP_Error( 'wordplus_storage_read', '' !== (string) $wpdb->last_error ? (string) $wpdb->last_error : 'The database did not answer.' );
+            }
+
+            return (array) $wpdb->last_result;
         }
 
         public function update_row( $id, array $fields )
@@ -1427,6 +1723,177 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             return $signed && ! empty( $signed['url'] ) ? array( 'url' => $signed['url'], 'expires' => (int) $signed['expires'] ) : null;
         }
 
+        public function keeps_closed( $location )
+        {
+            $location = is_array( $location ) ? $location : $this->get_location( (string) $location );
+
+            if ( ! $location || 'private' !== $location['delivery'] || ! self::can_seal( $location ) ) {
+                return false;
+            }
+
+            $probe = $this->probe_of( (string) $location['id'] );
+
+            return $probe && true === $probe['closed'] && self::probe_sig( $location ) === $probe['sig'] && time() - (int) $probe['at'] <= self::CLOSED_FOR;
+        }
+
+        public function closed_state( $location )
+        {
+            $location = is_array( $location ) ? $location : $this->get_location( (string) $location );
+
+            if ( ! $location ) {
+                return array( 'state' => 'unknown', 'at' => 0, 'failed' => 0 );
+            }
+
+            $probe  = $this->probe_of( (string) $location['id'] );
+            $same   = $probe && self::probe_sig( $location ) === $probe['sig'];
+            $at     = $probe ? (int) $probe['at'] : 0;
+            $failed = $same ? (int) $probe['failed_at'] : 0;
+
+            if ( 'private' !== $location['delivery'] ) {
+                return array( 'state' => 'public', 'at' => $at, 'failed' => 0 );
+            }
+
+            if ( ! self::can_seal( $location ) ) {
+                return array( 'state' => 'unsealed', 'at' => $at, 'failed' => 0 );
+            }
+
+            if ( $same && false === $probe['closed'] ) {
+                return array( 'state' => 'open', 'at' => $at, 'failed' => 0 );
+            }
+
+            if ( $this->keeps_closed( $location ) ) {
+                return array( 'state' => 'closed', 'at' => $at, 'failed' => $failed );
+            }
+
+            if ( $same && null === $probe['closed'] && '' !== (string) $probe['error'] ) {
+                return array( 'state' => 'unknown', 'at' => 0, 'failed' => max( $failed, $at ) );
+            }
+
+            return array( 'state' => 'unknown', 'at' => $at, 'failed' => $failed );
+        }
+
+        public static function can_seal( array $location )
+        {
+            if ( 'bunny' === $location['preset'] ) {
+                return '' !== $location['pull_zone_host'] && '' !== $location['token_key'];
+            }
+
+            return '' !== $location['bucket'] && '' !== $location['access_key'];
+        }
+
+        public static function probe_sig( array $location )
+        {
+            return md5( implode( '|', array(
+                (string) $location['preset'],
+                (string) $location['endpoint'],
+                (string) $location['bucket'],
+                (string) $location['prefix'],
+                (string) $location['delivery'],
+                (string) $location['public_base'],
+                (string) $location['pull_zone_host'],
+                '' !== (string) $location['token_key'] ? 'token' : '',
+            ) ) );
+        }
+
+        public function probes()
+        {
+            if ( null === $this->probes_cache ) {
+                $stored             = get_option( self::PROBES_OPTION, array() );
+                $this->probes_cache = is_array( $stored ) ? $stored : array();
+            }
+
+            return $this->probes_cache;
+        }
+
+        private function probe_of( $id )
+        {
+            $probes = $this->probes();
+
+            return '' !== $id && isset( $probes[ $id ] ) && is_array( $probes[ $id ] ) ? wp_parse_args( $probes[ $id ], array( 'closed' => null, 'at' => 0, 'sig' => '', 'error' => '', 'failed_at' => 0, 'failed_error' => '' ) ) : null;
+        }
+
+        public function probe( array $location )
+        {
+            $location = self::with_constants( $location );
+            $admin    = $this->admin();
+            $client   = $this->client( $location );
+            $answer   = array( 'closed' => null, 'at' => time(), 'sig' => self::probe_sig( $location ), 'error' => '' );
+            $key      = $admin->test_key( $location, 'probe-' . wp_generate_uuid4() . '.txt' );
+            $body     = 'WordPlus probe ' . gmdate( 'c' );
+            $put      = $client->put_string( $key, $body, array( 'content-type' => 'text/plain' ) );
+
+            if ( empty( $put['ok'] ) ) {
+                $answer['error'] = 'the probe could not put its object: ' . ( isset( $put['error'] ) ? (string) $put['error'] : 'HTTP ' . (int) ( isset( $put['code'] ) ? $put['code'] : 0 ) );
+            } else {
+                $urls = array();
+
+                if ( 'bunny' === $location['preset'] ) {
+                    if ( '' !== $location['pull_zone_host'] ) {
+                        $urls[] = $this->public_url( array( 'public_base' => 'https://' . $location['pull_zone_host'] ), $key );
+                    }
+                } else {
+                    $urls[] = strtok( $client->presign( 'GET', $key, 60 ), '?' );
+                }
+
+                if ( '' !== $location['public_base'] ) {
+                    $urls[] = $this->public_url( $location, $key );
+                }
+
+                $refused = 0;
+
+                foreach ( array_unique( $urls ) as $url ) {
+                    $read = $admin->remote( $url, array( 'timeout' => 15 ) );
+                    $code = is_wp_error( $read ) ? 0 : (int) wp_remote_retrieve_response_code( $read );
+
+                    if ( 200 === $code && wp_remote_retrieve_body( $read ) === $body ) {
+                        $answer['closed'] = false;
+                        $answer['error']  = '';
+                        break;
+                    }
+
+                    if ( $code >= 400 && $code < 500 ) {
+                        $refused++;
+                        continue;
+                    }
+
+                    $answer['error'] = 'an unsigned read could not be told: ' . ( is_wp_error( $read ) ? $read->get_error_message() : 'HTTP ' . $code );
+                }
+
+                if ( null === $answer['closed'] && '' === $answer['error'] && $urls && count( array_unique( $urls ) ) === $refused ) {
+                    $answer['closed'] = true;
+                }
+
+                $client->delete( $key );
+            }
+
+            $id = isset( $location['id'] ) ? (string) $location['id'] : '';
+
+            if ( '' !== $id ) {
+                $before = $this->probe_of( $id );
+                $kept   = $this->keeps_closed( $location );
+                $probes = $this->probes();
+                $stored = $answer;
+
+                if ( null === $answer['closed'] && $before && true === $before['closed'] && $before['sig'] === $answer['sig'] && $answer['at'] - (int) $before['at'] <= self::CLOSED_FOR ) {
+                    $stored = array_merge( $before, array( 'failed_at' => $answer['at'], 'failed_error' => $answer['error'] ) );
+                } else {
+                    unset( $stored['failed_at'], $stored['failed_error'] );
+                }
+
+                $probes[ $id ] = $stored;
+                update_option( self::PROBES_OPTION, $probes, false );
+                $this->probes_cache = $probes;
+
+                if ( $kept !== $this->keeps_closed( $location ) ) {
+                    do_action( 'wordplus_storage_probed', $id, $stored );
+                }
+
+                return $stored;
+            }
+
+            return $answer;
+        }
+
         public function uses_worker( array $location )
         {
             return 'r2' === $location['preset'] && 'public' !== $location['delivery'] && '' !== $location['worker_url'] && '' !== $location['worker_secret'];
@@ -1463,13 +1930,17 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 return true;
             }
 
+            if ( ! self::writable( $location ) ) {
+                return method_exists( 'WordPlus_SDK', 'refused_on_copy' ) ? WordPlus_SDK::refused_on_copy( 'storage' )->get_error_message() : 'Read only';
+            }
+
             $folder = dirname( ltrim( (string) $key, '/' ) );
             $target = 'https://' . $location['pull_zone_host'] . '/' . ( '.' !== $folder ? WordPlus_SDK_Storage_S3::encode_key( $folder ) . '/' : '' ) . '*';
 
-            $result = wp_remote_post( 'https://api.bunny.net/purge?' . http_build_query( array( 'url' => $target, 'async' => 'false' ), '', '&', PHP_QUERY_RFC3986 ), array(
+            $result = WordPlus_SDK::remote( 'POST', 'https://api.bunny.net/purge?' . http_build_query( array( 'url' => $target, 'async' => 'false' ), '', '&', PHP_QUERY_RFC3986 ), array(
                 'timeout' => 30,
                 'headers' => array( 'AccessKey' => $location['api_key'] ),
-            ) );
+            ), array( 'part' => 'storage', 'service' => 'bunny', 'credentials' => self::credentials_of( $location ), 'does' => 'change' ) );
 
             if ( is_wp_error( $result ) ) {
                 return $result->get_error_message();
@@ -1482,7 +1953,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             }
 
             $check = 'public' === $location['delivery'] ? $this->public_url( $location, $key ) : self::pull_zone_url( $location, $key, time() + 300 );
-            $after = wp_remote_head( $check, array( 'timeout' => 20 ) );
+            $after = WordPlus_SDK::remote( 'HEAD', $check, array( 'timeout' => 20 ), array( 'part' => 'storage', 'service' => 'bunny', 'credentials' => 'none', 'does' => 'read' ) );
             $after = is_wp_error( $after ) ? 0 : (int) wp_remote_retrieve_response_code( $after );
 
             return 404 === $after ? true : 'The file still opens from the Pull Zone after its cache was cleared (HTTP ' . $after . ')';
@@ -1514,16 +1985,31 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
         public function location_file_count( $location_id )
         {
+            $files = $this->location_files( $location_id );
+
+            return is_wp_error( $files ) ? 0 : $files;
+        }
+
+        public function location_files( $location_id )
+        {
             global $wpdb;
 
-            if ( ! $this->table_exists() ) {
-                return 0;
+            $table = $this->table_known();
+
+            if ( true !== $table ) {
+                return is_wp_error( $table ) ? $table : 0;
             }
 
-            return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND location = %s AND state IN ('stored','moving','pending_move','deleting','removing','delete_failed','uploading')",
+            $rows = $this->read( $wpdb->prepare(
+                "SELECT COUNT(*) AS files FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND location = %s AND state IN ('stored','moving','pending_move','deleting','removing','delete_failed','uploading')",
                 get_current_blog_id(), (string) $location_id
             ) );
+
+            if ( is_wp_error( $rows ) ) {
+                return $rows;
+            }
+
+            return isset( $rows[0]->files ) ? (int) $rows[0]->files : 0;
         }
 
         public function schedule( $delay = 60 )

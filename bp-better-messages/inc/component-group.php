@@ -374,7 +374,7 @@ class Better_Messages_Group extends BP_Group_Extension
         }
 
         global $wpdb;
-        $members   = BP_Groups_Member::get_group_member_ids( $group_id );
+        $members   = Better_Messages()->moderation->without_banned( (int) $thread_id, (array) BP_Groups_Member::get_group_member_ids( $group_id ) );
         $array     = [];
         $user_ids  = [];
         $removed_ids = [];

@@ -139,14 +139,20 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP' ) ) {
 
         public static function for_model( array $schema )
         {
+            self::$parts = self::SCHEMA_PARTS;
+
             $out = self::plain_schema( $schema, $schema, 0 );
 
             return isset( $out['type'] ) && 'object' === $out['type'] ? $out : array( 'type' => 'object' );
         }
 
+        const SCHEMA_PARTS = 1000;
+
+        private static $parts = 0;
+
         private static function plain_schema( array $node, array $root, $depth )
         {
-            if ( $depth > 12 ) {
+            if ( $depth > 12 || --self::$parts < 0 ) {
                 return array( 'type' => 'object' );
             }
 

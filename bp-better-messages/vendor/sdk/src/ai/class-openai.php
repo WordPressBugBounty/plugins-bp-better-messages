@@ -598,14 +598,22 @@ if ( ! class_exists( 'WordPlus_SDK_AI_OpenAI' ) ) {
 
         public function transcribe( $file, array $options = array() )
         {
+            $done = $this->transcription( $file, $options );
+
+            return is_wp_error( $done ) ? $done : $done['text'];
+        }
+
+        public function transcription( $file, array $options = array() )
+        {
             if ( ! is_readable( $file ) ) {
                 return new WP_Error( 'openai_error', 'The recording could not be read' );
             }
 
+            $model = ! empty( $options['model'] ) ? (string) $options['model'] : 'gpt-4o-mini-transcribe';
             $parts = array(
                 array( 'name' => 'file', 'contents' => \WordPlusSDK\GuzzleHttp\Psr7\Utils::tryFopen( $file, 'r' ), 'filename' => basename( $file ) ),
-                array( 'name' => 'model', 'contents' => ! empty( $options['model'] ) ? (string) $options['model'] : 'gpt-4o-mini-transcribe' ),
-                array( 'name' => 'response_format', 'contents' => 'text' ),
+                array( 'name' => 'model', 'contents' => $model ),
+                array( 'name' => 'response_format', 'contents' => 'json' ),
             );
 
             if ( isset( $options['prompt'] ) && '' !== trim( (string) $options['prompt'] ) ) {
@@ -613,10 +621,28 @@ if ( ! class_exists( 'WordPlus_SDK_AI_OpenAI' ) ) {
             }
 
             try {
-                return trim( (string) $this->api( false )->post( 'audio/transcriptions', array( 'multipart' => $parts, 'timeout' => 120, 'connect_timeout' => 10 ) )->getBody() );
+                $data = json_decode( (string) $this->api( false )->post( 'audio/transcriptions', array( 'multipart' => $parts, 'timeout' => 120, 'connect_timeout' => 10 ) )->getBody(), true );
             } catch ( \Throwable $e ) {
                 return new WP_Error( 'openai_error', WordPlus_SDK_AI_Http::message( $e ) );
             }
+
+            if ( ! is_array( $data ) || ! isset( $data['text'] ) ) {
+                return WordPlus_SDK_AI_Http::error( 'empty', 'No transcription in response' );
+            }
+
+            $given = isset( $data['usage'] ) && is_array( $data['usage'] ) ? $data['usage'] : array();
+            $usage = array(
+                'input'   => isset( $given['input_tokens'] ) ? (int) $given['input_tokens'] : 0,
+                'output'  => isset( $given['output_tokens'] ) ? (int) $given['output_tokens'] : 0,
+                'seconds' => isset( $given['seconds'] ) ? (float) $given['seconds'] : 0.0,
+            );
+
+            return array(
+                'text'  => trim( (string) $data['text'] ),
+                'model' => $model,
+                'usage' => $usage,
+                'cost'  => $this->ai->transcription_cost( $model, $usage, isset( $options['seconds'] ) ? (float) $options['seconds'] : 0 ),
+            );
         }
 
         public function audio_reply( $model, array $messages, $voice = 'alloy', $user = '' )

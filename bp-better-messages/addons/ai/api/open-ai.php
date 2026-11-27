@@ -100,14 +100,45 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
                 return $copy;
             }
 
+            $options = array(
+                'model'  => Better_Messages()->settings['voiceTranscriptionModel'] ?: 'gpt-4o-mini-transcribe',
+                'prompt' => trim( Better_Messages()->settings['voiceTranscriptionPrompt'] ?? '' ),
+            );
+
+            $this->last_transcription = null;
+
             try {
-                return $sdk->transcribe( $copy['path'], array(
-                    'model'  => Better_Messages()->settings['voiceTranscriptionModel'] ?: 'gpt-4o-mini-transcribe',
-                    'prompt' => trim( Better_Messages()->settings['voiceTranscriptionPrompt'] ?? '' ),
-                ) );
+                if ( ! method_exists( $sdk, 'transcription' ) ) {
+                    return $sdk->transcribe( $copy['path'], $options );
+                }
+
+                $done = $sdk->transcription( $copy['path'], array_merge( $options, array( 'seconds' => self::audio_seconds( $attachment_id ) ) ) );
+
+                if ( is_wp_error( $done ) ) {
+                    return $done;
+                }
+
+                $this->last_transcription = $done;
+
+                return $done['text'];
             } finally {
                 call_user_func( $copy['cleanup'] );
             }
+        }
+
+        public $last_transcription = null;
+
+        public static function audio_seconds( $attachment_id )
+        {
+            $kept = get_post_meta( (int) $attachment_id, 'bm-voice-duration', true );
+
+            if ( is_numeric( $kept ) && (float) $kept > 0 ) {
+                return (float) $kept;
+            }
+
+            $meta = wp_get_attachment_metadata( (int) $attachment_id );
+
+            return is_array( $meta ) && isset( $meta['length'] ) && is_numeric( $meta['length'] ) ? (float) $meta['length'] : 0.0;
         }
 
         public function get_transcription_models()
@@ -249,6 +280,7 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
                 Better_Messages()->functions->delete_message_meta( $message->id, 'ai_waiting_for_response' );
                 Better_Messages()->functions->delete_thread_meta( $message->thread_id, 'ai_waiting_for_response' );
                 Better_Messages()->functions->add_message_meta( $ai_response_id, 'ai_response_error', 'No response received from API' );
+                $this->record_failure( $bot_id, 'reply', 'No response received from API', 'empty', $message->thread_id, $ai_response_id, $message->sender_id );
                 do_action( 'better_messages_thread_self_update', $message->thread_id, $message->sender_id );
                 do_action( 'better_messages_thread_updated', $message->thread_id, $message->sender_id );
 
@@ -275,6 +307,7 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
                 do_action( 'better_messages_thread_updated', $message->thread_id, $message->sender_id );
                 Better_Messages()->functions->add_message_meta( $ai_response_id, 'ai_response_error', $error );
                 Better_Messages()->functions->add_message_meta( $message->id, 'ai_response_error', $error );
+                $this->record_failure( $bot_id, 'reply', $answer, '', $message->thread_id, $ai_response_id, $message->sender_id );
 
                 return false;
             }
@@ -611,6 +644,12 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
                     Better_Messages()->functions->update_message_meta( $message_id, 'openai_response_status', 'failed' );
                     Better_Messages()->functions->update_message_meta( $message_id, 'ai_response_status', 'failed' );
                     Better_Messages()->functions->add_message_meta( $message_id, 'ai_response_error', 'Response interrupted (process terminated)' );
+
+                    $interrupted_bot = (int) Better_Messages()->guests->get_bot_id( $message->sender_id );
+
+                    if ( $interrupted_bot > 0 ) {
+                        $this->record_failure( $interrupted_bot, 'reply', 'Response interrupted (process terminated)', 'down', $message->thread_id, $message_id, 0 );
+                    }
                     Better_Messages()->functions->delete_message_meta( $message_id, 'ai_last_ping' );
                     Better_Messages()->functions->delete_thread_meta( $message->thread_id, 'ai_waiting_for_response' );
 

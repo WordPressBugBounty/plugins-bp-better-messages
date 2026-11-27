@@ -63,6 +63,10 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Keys' ) ) {
         {
             $name = isset( self::CONSTANTS[ $provider ] ) ? self::CONSTANTS[ $provider ] : '';
 
+            if ( method_exists( 'WordPlus_SDK', 'own_constants' ) && ! WordPlus_SDK::own_constants() ) {
+                return '';
+            }
+
             return '' !== $name && defined( $name ) && is_string( constant( $name ) ) ? trim( (string) constant( $name ) ) : '';
         }
 
@@ -83,6 +87,13 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Keys' ) ) {
             }
 
             $entry = $this->entry( $provider );
+
+            return null === $entry ? '' : self::open( (string) $entry['key'] );
+        }
+
+        public function own( $provider, $owner )
+        {
+            $entry = '' === (string) $owner ? null : $this->entry( $provider, (string) $owner );
 
             return null === $entry ? '' : self::open( (string) $entry['key'] );
         }
@@ -122,8 +133,14 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Keys' ) ) {
                 return true;
             }
 
+            $sealed = self::seal( $key );
+
+            if ( '' === $sealed ) {
+                return false;
+            }
+
             $entry = array(
-                'key'     => self::seal( $key ),
+                'key'     => $sealed,
                 'end'     => self::end( $key ),
                 'working' => ! array_key_exists( 'working', $check ) || ! empty( $check['working'] ),
                 'kind'    => isset( $check['kind'] ) ? (string) $check['kind'] : '',
@@ -297,6 +314,10 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Keys' ) ) {
 
         public static function seal( $plain, $label = self::LABEL )
         {
+            if ( method_exists( 'WordPlus_SDK', 'sealing' ) && WordPlus_SDK::sealing() ) {
+                return WordPlus_SDK_Seal::seal( $plain, (string) $label );
+            }
+
             if ( function_exists( 'sodium_crypto_secretbox' ) ) {
                 $nonce = random_bytes( 24 );
 
@@ -312,6 +333,10 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Keys' ) ) {
 
         public static function open( $sealed, $label = self::LABEL )
         {
+            if ( method_exists( 'WordPlus_SDK', 'sealing' ) && WordPlus_SDK::sealing() ) {
+                return WordPlus_SDK_Seal::open( $sealed, (string) $label, self::secret( $label ) );
+            }
+
             $sealed = (string) $sealed;
             $raw    = base64_decode( (string) substr( $sealed, 3 ), true );
 

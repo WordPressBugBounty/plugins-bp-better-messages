@@ -269,6 +269,19 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
                 $cutoff_datetime = gmdate( 'Y-m-d H:i:s', $cutoff_unix );
 
                 $roles_filter   = is_array( $settings['auto_remove_inactive_roles'] ) ? $settings['auto_remove_inactive_roles'] : array();
+
+                $except_sql = '';
+
+                if ( isset( $settings['auto_remove_inactive_roles_mode'] ) && $settings['auto_remove_inactive_roles_mode'] === 'restrict' && ! empty( $roles_filter ) ) {
+                    $except_sql = Better_Messages()->chats->deny_users_sql( array_merge( $roles_filter, array( 'administrator' ) ), 'r.user_id' );
+
+                    if ( in_array( 'bm-guest', $roles_filter, true ) ) {
+                        $except_sql .= ' AND r.user_id >= 0';
+                    }
+
+                    $roles_filter = array();
+                }
+
                 $include_guests = in_array( 'bm-guest', $roles_filter, true );
                 $wp_roles       = array_values( array_diff( $roles_filter, array( 'bm-guest' ) ) );
 
@@ -277,7 +290,7 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
                 $participant_args  = array();
 
                 if ( empty( $roles_filter ) ) {
-                    $participant_where = " AND ( ( r.user_id >= 0 AND u.ID IS NOT NULL ) OR ( r.user_id < 0 ) )";
+                    $participant_where = " AND ( ( r.user_id >= 0 AND u.ID IS NOT NULL ) OR ( r.user_id < 0 ) )" . $except_sql;
                 } elseif ( $include_guests && empty( $wp_roles ) ) {
                     $participant_where = " AND r.user_id < 0";
                 } else {
