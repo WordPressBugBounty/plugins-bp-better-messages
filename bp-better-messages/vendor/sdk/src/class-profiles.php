@@ -85,7 +85,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
                 return null;
             }
 
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT name, photo FROM {$this->table()} WHERE person = %d", (int) $visitor ), ARRAY_A );
+            $row = $wpdb->get_row( $wpdb->prepare( "SELECT name, photo FROM {$wpdb->prefix}wordplus_profiles WHERE person = %d", (int) $visitor ), ARRAY_A );
 
             return is_array( $row ) ? array( 'name' => (string) $row['name'], 'photo' => (string) $row['photo'] ) : null;
         }
@@ -104,7 +104,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
             $pic  = array_key_exists( 'photo', $fields ) ? (string) $fields['photo'] : ( $row ? $row['photo'] : '' );
 
             return false !== $wpdb->query( $wpdb->prepare(
-                "INSERT INTO {$this->table()} ( person, name, photo, updated_at ) VALUES ( %d, %s, %s, %s ) ON DUPLICATE KEY UPDATE name = VALUES( name ), photo = VALUES( photo ), updated_at = VALUES( updated_at )",
+                "INSERT INTO {$wpdb->prefix}wordplus_profiles ( person, name, photo, updated_at ) VALUES ( %d, %s, %s, %s ) ON DUPLICATE KEY UPDATE name = VALUES( name ), photo = VALUES( photo ), updated_at = VALUES( updated_at )",
                 (int) $visitor,
                 $name,
                 $pic,
@@ -117,7 +117,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
             global $wpdb;
 
             if ( $this->exists() ) {
-                $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->table()} WHERE person = %d", (int) $visitor ) );
+                $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_profiles WHERE person = %d", (int) $visitor ) );
             }
         }
     }
@@ -483,7 +483,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
                 return '' !== $file && is_readable( $file ) ? new WP_Error( 'wordplus_profile_photo_too_big', __( 'The photo is too big.', 'wordplus-sdk' ), array( 'status' => 413 ) ) : $bad;
             }
 
-            $info = function_exists( 'wp_getimagesize' ) ? wp_getimagesize( $file ) : @getimagesize( $file ); // phpcs:ignore
+            $info = function_exists( 'wp_getimagesize' ) ? wp_getimagesize( $file ) : @getimagesize( $file );
 
             if ( ! is_array( $info ) || ! in_array( (int) $info[2], array( IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP ), true ) ) {
                 return $bad;
@@ -502,7 +502,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
             }
 
             if ( ! file_exists( $folder . '/index.php' ) ) {
-                file_put_contents( $folder . '/index.php', "<?php\n// Silence is golden.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+                file_put_contents( $folder . '/index.php', "<?php\n// Silence is golden.\n" );
             }
 
             $prefer_gd = function ( $editors ) {
@@ -595,7 +595,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
                 $file = $folder . '/' . $kept['base'] . '-' . $size . '.' . preg_replace( '/[^a-z]/', '', (string) $kept['ext'] );
 
                 if ( file_exists( $file ) ) {
-                    @unlink( $file ); // phpcs:ignore
+                    wp_delete_file( $file );
                 }
             }
         }
@@ -667,7 +667,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
 
         public function admin_remove_photo()
         {
-            $user = isset( $_GET['user'] ) ? (int) $_GET['user'] : 0; // phpcs:ignore WordPress.Security.NonceVerification
+            $user = isset( $_GET['user'] ) ? (int) $_GET['user'] : 0;
 
             if ( $user <= 0 || ! current_user_can( 'edit_user', $user ) || ! wp_verify_nonce( isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) : '', 'wordplus_profile_remove_photo_' . $user ) ) {
                 wp_die( esc_html__( 'You are not allowed to remove this photo.', 'wordplus-sdk' ), 403 );

@@ -1367,6 +1367,11 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                             'user_banned'   => __( '%s was banned', 'bp-better-messages' ),
                         );
 
+                        if ( Better_Messages_System_Messages::is_presence_line( $sys_data ) ) {
+                            $simple_templates['user_joined'] = __( '%s entered the room', 'bp-better-messages' );
+                            $simple_templates['user_left']   = __( '%s left the room', 'bp-better-messages' );
+                        }
+
                         if ( Better_Messages()->system_messages->line_actor( $sys_type, $sys_data ) !== 0 ) {
                             $content = '<em>' . esc_html( Better_Messages()->system_messages->moderation_text( $sys_type, $sys_data ) ) . '</em>';
                         } elseif ( isset( $simple_templates[ $sys_type ] ) ) {
@@ -1750,6 +1755,32 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                   AND `message` != '<!-- BBPM START THREAD -->'
                   AND ( `id` IN ({$user_reports_in_sql}) OR `is_pending` = 0 )
             " );
+        }
+
+        public function get_review_counts()
+        {
+            global $wpdb;
+
+            $messages = bm_get_table( 'messages' );
+            $meta     = bm_get_table( 'meta' );
+
+            $row = $wpdb->get_row( "
+                SELECT
+                    ( SELECT COUNT(*) FROM `{$messages}` WHERE `is_pending` = 1 ) AS `pending`,
+                    ( SELECT COUNT(DISTINCT `messages`.`id`)
+                        FROM `{$meta}` `meta`
+                        INNER JOIN `{$messages}` `messages` ON `messages`.`id` = `meta`.`bm_message_id`
+                        WHERE ( `meta`.`meta_key` = 'user_reports'
+                             OR ( `meta`.`meta_key` = 'ai_moderation_flagged' AND `meta`.`meta_value` = '1' AND `messages`.`is_pending` = 0 ) )
+                          AND `messages`.`created_at` > 0
+                          AND `messages`.`message` != '<!-- BBPM START THREAD -->'
+                    ) AS `reported`
+            " );
+
+            return array(
+                'reported' => $row ? (int) $row->reported : 0,
+                'pending'  => $row ? (int) $row->pending : 0,
+            );
         }
 
         public function get_reported_candidate_ids()

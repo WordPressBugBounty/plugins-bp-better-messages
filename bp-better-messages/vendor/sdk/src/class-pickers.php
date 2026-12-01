@@ -179,7 +179,7 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
         {
             $args   = array_merge( array( 'cdn' => false, 'gifs' => true, 'direct' => true, 'stickers' => false, 'dark' => false ), $args );
             $emoji  = $this->emoji();
-            $images = $emoji->text_config();
+            $images = $emoji->text_config( '', false );
             $sprite = 'native' === $images['set'] ? $emoji->sprite_url( (bool) $args['cdn'] ) : '';
             $gifs   = $args['gifs'] ? $this->active_gif_provider() : null;
             $i18n   = $this->sdk->i18n();

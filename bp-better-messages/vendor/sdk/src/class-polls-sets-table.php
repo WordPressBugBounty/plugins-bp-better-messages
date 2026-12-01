@@ -382,16 +382,13 @@ if ( ! class_exists( 'WordPlus_SDK_Poll_Sets_Table' ) ) {
 
         private function read( $sql )
         {
-            global $wpdb;
+            return WordPlus_SDK::read(
+                static function () use ( $sql ) {
+                    global $wpdb;
 
-            if ( method_exists( 'WordPlus_SDK', 'read' ) ) {
-                $rows = WordPlus_SDK::read( $sql );
-            } else {
-                $rows = $wpdb->get_results( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-                $rows = '' !== (string) $wpdb->last_error ? new WP_Error( 'wordplus_read_failed', (string) $wpdb->last_error ) : (array) $rows;
-            }
-
-            return $rows;
+                    return $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+                }
+            );
         }
 
         private function typed( $table, array $row )

@@ -10,7 +10,7 @@ require_once __DIR__ . '/knowledge/class-knowledge-websites.php';
 if ( ! class_exists( 'WordPlus_SDK_Knowledge' ) ) {
     final class WordPlus_SDK_Knowledge
     {
-        const API = 1;
+        const API = 2;
 
         const INIT = 'wordplus_knowledge_init';
 

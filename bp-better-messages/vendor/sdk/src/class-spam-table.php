@@ -118,30 +118,24 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             return $done ? (int) $wpdb->insert_id : 0;
         }
 
-        private function actions_in( array $actions )
+        private static function actions( array $actions )
         {
-            global $wpdb;
-
-            $actions = array_values( array_unique( array_map( 'strval', $actions ) ) );
-
-            if ( empty( $actions ) ) {
-                return '1=0';
-            }
-
-            return $wpdb->prepare( 'action IN (' . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ')', $actions );
+            return array_values( array_unique( array_map( 'strval', $actions ) ) );
         }
 
         public function count( $plugin, $actor, array $actions, $since )
         {
             global $wpdb;
 
-            if ( ! $this->exists() ) {
+            $actions = self::actions( $actions );
+
+            if ( ! $this->exists() || empty( $actions ) ) {
                 return 0;
             }
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND " . $this->actions_in( $actions ) . ' AND created_at > %d',
-                $plugin, $actor, $since
+                "SELECT COUNT(*) FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d',
+                array_merge( array( $plugin, $actor ), $actions, array( $since ) )
             ) );
         }
 
@@ -149,13 +143,15 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
         {
             global $wpdb;
 
-            if ( ! $this->exists() ) {
+            $actions = self::actions( $actions );
+
+            if ( ! $this->exists() || empty( $actions ) ) {
                 return 0;
             }
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(contacts), 0) FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND " . $this->actions_in( $actions ) . ' AND created_at > %d',
-                $plugin, $actor, $since
+                "SELECT COALESCE(SUM(contacts), 0) FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d',
+                array_merge( array( $plugin, $actor ), $actions, array( $since ) )
             ) );
         }
 
@@ -191,13 +187,15 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
         {
             global $wpdb;
 
-            if ( ! $this->exists() || $limit < 1 ) {
+            $actions = self::actions( $actions );
+
+            if ( ! $this->exists() || $limit < 1 || empty( $actions ) ) {
                 return array();
             }
 
             return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare(
-                "SELECT created_at FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND " . $this->actions_in( $actions ) . ' AND created_at > %d ORDER BY created_at ASC, id ASC LIMIT %d',
-                $plugin, $actor, $since, (int) $limit
+                "SELECT created_at FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d ORDER BY created_at ASC, id ASC LIMIT %d',
+                array_merge( array( $plugin, $actor ), $actions, array( $since, (int) $limit ) )
             ) ) );
         }
 

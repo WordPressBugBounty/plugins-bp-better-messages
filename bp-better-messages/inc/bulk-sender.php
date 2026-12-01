@@ -173,7 +173,7 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
                 $processed_in_batch++;
 
                 if ( $processed_in_batch % 50 === 0 ) {
-                    wp_cache_flush();
+                    $this->free_cache_memory();
                 }
             }
 
@@ -361,7 +361,7 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
                     $processed_in_batch++;
 
                     if ( $processed_in_batch % 50 === 0 ) {
-                        wp_cache_flush();
+                        $this->free_cache_memory();
                     }
                 }
             } else {
@@ -424,7 +424,7 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
                     $processed_in_batch++;
 
                     if ( $processed_in_batch % 50 === 0 ) {
-                        wp_cache_flush();
+                        $this->free_cache_memory();
                     }
                 }
             }
@@ -485,6 +485,15 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
                 'thread_id'  => (int) $thread_id,
                 'message_id' => (int) $message_id,
             ];
+        }
+
+        private function free_cache_memory()
+        {
+            if ( function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_runtime' ) ) {
+                wp_cache_flush_runtime();
+            } else if ( ! wp_using_ext_object_cache() ) {
+                wp_cache_flush();
+            }
         }
 
         private function log_error( $job_id, $user_id, $error_message )

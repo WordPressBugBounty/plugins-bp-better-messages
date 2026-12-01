@@ -277,7 +277,7 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
 
         private function from_cloudflare( $ip, $server )
         {
-            $server = is_array( $server ) ? $server : $_SERVER; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+            $server = is_array( $server ) ? $server : WordPlus_SDK_Client::server();
 
             if ( empty( $server['HTTP_CF_IPCOUNTRY'] ) || WordPlus_SDK_Client::ip( $server ) !== $ip || ! WordPlus_SDK_Client::from_cloudflare( $server ) ) {
                 return self::shape( array() );
@@ -427,7 +427,7 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
             }
 
             if ( ! file_exists( $folder . '/index.php' ) ) {
-                file_put_contents( $folder . '/index.php', "<?php\n// Silence is golden.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+                file_put_contents( $folder . '/index.php', "<?php\n// Silence is golden.\n" );
             }
 
             if ( ! function_exists( 'download_url' ) ) {
@@ -454,26 +454,22 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
                 $unpacked = $folder . '/' . $name . '.part';
                 $error    = self::unpack( $packed, $unpacked );
 
-                if ( function_exists( 'wp_delete_file' ) ) {
-                    wp_delete_file( $packed );
-                } else {
-                    @unlink( $packed ); // phpcs:ignore
-                }
+                wp_delete_file( $packed );
 
                 if ( is_wp_error( $error ) ) {
-                    @unlink( $unpacked ); // phpcs:ignore
+                    wp_delete_file( $unpacked );
                     $last = $error;
                     continue;
                 }
 
                 if ( ! $this->answers( $unpacked, $kind ) ) {
-                    @unlink( $unpacked ); // phpcs:ignore
+                    wp_delete_file( $unpacked );
                     $last = new WP_Error( 'wordplus_geo_broken', __( 'The downloaded database could not be read.', 'wordplus-sdk' ) );
                     continue;
                 }
 
-                if ( ! @rename( $unpacked, $folder . '/' . $name ) ) { // phpcs:ignore
-                    @unlink( $unpacked ); // phpcs:ignore
+                if ( ! WordPlus_SDK::files()->move( $unpacked, $folder . '/' . $name, true ) ) {
+                    wp_delete_file( $unpacked );
                     return new WP_Error( 'wordplus_geo_folder', __( 'The uploads folder is not writable.', 'wordplus-sdk' ) );
                 }
 
@@ -485,26 +481,28 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
 
         private static function unpack( $from, $to )
         {
-            $in  = @gzopen( $from, 'rb' ); // phpcs:ignore
-            $out = @fopen( $to, 'wb' ); // phpcs:ignore
+            $in  = @gzopen( $from, 'rb' );
+            $out = @fopen( $to, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 
             if ( ! $in || ! $out ) {
                 return new WP_Error( 'wordplus_geo_unpack', __( 'The database could not be unpacked.', 'wordplus-sdk' ) );
             }
 
+            // phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fclose, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
             while ( ! gzeof( $in ) ) {
                 $chunk = gzread( $in, 1048576 );
 
-                if ( false === $chunk || false === fwrite( $out, $chunk ) ) { // phpcs:ignore
+                if ( false === $chunk || false === fwrite( $out, $chunk ) ) {
                     gzclose( $in );
-                    fclose( $out ); // phpcs:ignore
+                    fclose( $out );
 
                     return new WP_Error( 'wordplus_geo_unpack', __( 'The database could not be unpacked.', 'wordplus-sdk' ) );
                 }
             }
 
             gzclose( $in );
-            fclose( $out ); // phpcs:ignore
+            fclose( $out );
+            // phpcs:enable
 
             return true;
         }
@@ -538,7 +536,7 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
 
             foreach ( (array) glob( $folder . '/dbip-*.mmdb*' ) as $file ) {
                 if ( basename( (string) $file ) !== $keep ) {
-                    @unlink( $file ); // phpcs:ignore
+                    wp_delete_file( (string) $file );
                 }
             }
 
@@ -659,10 +657,6 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
 
         public function rest_download()
         {
-            if ( function_exists( 'set_time_limit' ) ) {
-                @set_time_limit( 600 ); // phpcs:ignore
-            }
-
             $result = $this->download();
 
             if ( is_wp_error( $result ) ) {

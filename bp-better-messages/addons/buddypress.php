@@ -348,12 +348,7 @@ if ( !class_exists( 'Better_Messages_BuddyPress' ) ) {
         }
 
         public function making_notifications_work( $retval, $total_items, $text, $link, $item_id, $secondary_item_id ){
-            $thread_id = bp_notifications_get_meta($item_id, 'thread_id', true);
-
-            if( ! $thread_id ){
-                $message = Better_Messages()->functions->get_message( $item_id );
-                if( $message ) $thread_id = $message->thread_id;
-            }
+            $thread_id = $this->notification_thread_id( (int) $item_id );
 
             if( $thread_id ) {
                 $link = Better_Messages()->functions->get_user_messages_url( get_current_user_id(), $thread_id );
@@ -362,6 +357,61 @@ if ( !class_exists( 'Better_Messages_BuddyPress' ) ) {
             }
 
             return $retval;
+        }
+
+        private $notification_threads = array();
+
+        private $notification_threads_primed = false;
+
+        private function notification_thread_id( $message_id )
+        {
+            if ( $message_id <= 0 ) {
+                return 0;
+            }
+
+            if ( ! $this->notification_threads_primed && ! empty( $this->notification_threads ) && ! array_key_exists( $message_id, $this->notification_threads ) ) {
+                $this->prime_notification_threads();
+            }
+
+            if ( ! array_key_exists( $message_id, $this->notification_threads ) ) {
+                global $wpdb;
+
+                $this->notification_threads[ $message_id ] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT `thread_id` FROM `" . bm_get_table( 'messages' ) . "` WHERE `id` = %d", $message_id ) );
+            }
+
+            return $this->notification_threads[ $message_id ];
+        }
+
+        private function prime_notification_threads()
+        {
+            global $wpdb;
+
+            $this->notification_threads_primed = true;
+
+            $user_id       = (int) get_current_user_id();
+            $notifications = bm_get_table( 'notifications' );
+
+            if ( $user_id <= 0 || ! $notifications || ! function_exists( 'buddypress' ) || ! isset( buddypress()->messages->id ) ) {
+                return;
+            }
+
+            $rows = $wpdb->get_results( $wpdb->prepare( "
+                SELECT `notifications`.`item_id`, `messages`.`thread_id`
+                FROM `{$notifications}` `notifications`
+                LEFT JOIN `" . bm_get_table( 'messages' ) . "` `messages` ON `messages`.`id` = `notifications`.`item_id`
+                WHERE `notifications`.`user_id` = %d
+                  AND `notifications`.`component_name` = %s
+                  AND `notifications`.`component_action` = 'new_message'
+                  AND `notifications`.`is_new` = 1
+                ORDER BY `notifications`.`id` DESC
+                LIMIT 100
+            ", $user_id, buddypress()->messages->id ) );
+
+            foreach ( (array) $rows as $row ) {
+                if ( ! array_key_exists( (int) $row->item_id, $this->notification_threads ) ) {
+                    $this->notification_threads[ (int) $row->item_id ] = (int) $row->thread_id;
+                }
+            }
         }
 
         public function search_friends( $result, $search, $user_id  ){

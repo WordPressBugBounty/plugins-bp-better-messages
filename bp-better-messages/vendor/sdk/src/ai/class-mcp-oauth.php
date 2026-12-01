@@ -37,7 +37,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_OAuth' ) ) {
             }
 
             $origin   = $server['scheme'] . '://' . self::authority( $server );
-            $path     = rtrim( (string) parse_url( $this->url, PHP_URL_PATH ), '/' );
+            $path     = rtrim( (string) wp_parse_url( $this->url, PHP_URL_PATH ), '/' );
             $resource = null;
             $tried    = array();
 
@@ -102,7 +102,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_OAuth' ) ) {
 
         private function issuer_metadata( $issuer )
         {
-            $parts  = parse_url( $issuer );
+            $parts  = wp_parse_url( $issuer );
             $origin = ( isset( $parts['scheme'] ) ? $parts['scheme'] : 'https' ) . '://' . ( isset( $parts['host'] ) ? $parts['host'] : '' ) . ( isset( $parts['port'] ) ? ':' . (int) $parts['port'] : '' );
             $path   = rtrim( isset( $parts['path'] ) ? (string) $parts['path'] : '', '/' );
 
@@ -127,8 +127,8 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_OAuth' ) ) {
 
         private static function covers( $resource, $url )
         {
-            $a = parse_url( $resource );
-            $b = parse_url( $url );
+            $a = wp_parse_url( $resource );
+            $b = wp_parse_url( $url );
 
             if ( ! is_array( $a ) || ! is_array( $b ) ) {
                 return false;
@@ -412,7 +412,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_OAuth' ) ) {
 
             return array(
                 'signed'  => $signed,
-                'host'    => null === $client ? '' : (string) parse_url( (string) $client['issuer'], PHP_URL_HOST ),
+                'host'    => null === $client ? '' : (string) wp_parse_url( (string) $client['issuer'], PHP_URL_HOST ),
                 'account' => null === $client ? '' : (string) $client['account'],
                 'how'     => null === $client ? '' : (string) $client['how'],
                 'at'      => null === $client ? 0 : (int) $client['at'],

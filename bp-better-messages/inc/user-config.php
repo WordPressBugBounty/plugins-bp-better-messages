@@ -38,6 +38,28 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
             return $this->get_user_settings();
         }
 
+        public function has_presence_lines( $user_id ){
+            if( (int) $user_id === 0 || ! Better_Messages()->realtime || ! isset( Better_Messages()->websocket ) ) {
+                return false;
+            }
+
+            if( get_option( 'better_messages_presence_hook_rooms', '0' ) !== '1' ) {
+                return false;
+            }
+
+            $chats = Better_Messages_Chats();
+
+            foreach( Better_Messages()->websocket->presence_hook_rooms() as $thread_id ) {
+                $chat_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' );
+
+                if( $chat_id > 0 && ! $chats->is_guest_kept_out( $user_id, $chat_id ) && $chats->user_can_read( $user_id, $chat_id ) ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public function has_call_join_notice(){
             if( ! function_exists( 'Better_Messages_Calls_Group' ) ) {
                 return false;
@@ -351,6 +373,23 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                 ];
             }
 
+            if( $this->has_presence_lines( $user_id ) ) {
+                $settings[] = [
+                    'id'      => 'chat_rooms',
+                    'title'   => _x('Chat rooms', 'User settings', 'bp-better-messages'),
+                    'type'    => 'checkboxes',
+                    'options' => [
+                        [
+                            'id'      => 'hide_presence_lines',
+                            'label'   => _x('Hide who entered and left the room', 'User settings', 'bp-better-messages'),
+                            'value'   => 'yes',
+                            'checked' => Better_Messages()->functions->get_user_meta( $user_id, 'bm_hide_presence_lines', true ) === 'yes',
+                            'desc'    => _x('In presence-based chat rooms you will not see the messages that someone entered or left the room.', 'User settings', 'bp-better-messages')
+                        ]
+                    ]
+                ];
+            }
+
             $calls_options = [];
 
             if( $user_id !== 0 && $this->has_call_join_notice() ) {
@@ -445,6 +484,11 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                 case 'call_join_notice':
                     if( $user_id !== 0 ){
                         Better_Messages()->functions->update_user_meta( $user_id, 'bm_call_join_notice', ( $value === 'false' ) ? 'no' : 'yes' );
+                    }
+                    break;
+                case 'hide_presence_lines':
+                    if( $user_id !== 0 ){
+                        Better_Messages()->functions->update_user_meta( $user_id, 'bm_hide_presence_lines', ( $value === 'false' ) ? 'no' : 'yes' );
                     }
                     break;
                 case 'call_recording_notice':

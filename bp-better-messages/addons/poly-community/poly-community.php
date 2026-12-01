@@ -39,14 +39,15 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             add_filter( 'poly_community_home_views', array( $this, 'home_views' ) );
             add_filter( 'poly_community_layout_views', array( $this, 'layout_views' ) );
             add_filter( 'poly_community_nav_items', array( $this, 'nav_item' ), 10, 2 );
-            add_filter( 'poly_community_profile_tabs', array( $this, 'profile_tabs' ), 50, 2 );
-            add_filter( 'poly_community_profile_tab_markup', array( $this, 'profile_tab_markup' ), 10, 3 );
+            add_action( 'template_redirect', array( $this, 'own_profile_messages' ), 5 );
             add_filter( 'poly_community_messages_unread', array( $this, 'unread' ), 10, 2 );
             add_filter( 'bp_better_messages_page', array( $this, 'messages_page_url' ), 10, 2 );
             add_filter( 'better_messages_login_url', array( $this, 'login_url' ), 5 );
             add_filter( 'better_messages_profile_location', array( $this, 'profile_location' ) );
             add_action( 'admin_init', array( $this, 'admin_init' ) );
             add_filter( 'bp_better_messages_script_variable', array( $this, 'script_variables' ) );
+            add_filter( 'better_messages_rest_thread_item', array( $this, 'thread_item' ), 20 );
+            add_filter( 'poly_community_shell_pages', array( $this, 'shell_pages' ) );
             add_filter( 'better_messages_design_overrides', array( $this, 'design_overrides' ) );
             add_filter( 'better_messages_design_dark_mode', array( $this, 'dark_mode' ) );
 
@@ -356,32 +357,26 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             return $items;
         }
 
-        public function profile_tabs( $tabs, $profile )
+        public function own_profile_messages()
 
         {
-            if ( ! $this->own_profile( $profile ) ) {
-                return $tabs;
+            if ( ! $this->active() || ! is_user_logged_in() ) {
+                return;
             }
 
-            $tabs[] = array( 'messages', _x( 'Messages', 'Profile tab', 'poly-community' ), Poly_Community()->routes->profile_url( $profile, 'messages' ) );
+            $route   = Poly_Community()->routes->current();
+            $profile = $route['profile'] ?? null;
 
-            return $tabs;
-        }
-
-        public function profile_tab_markup( $markup, $tab, $profile )
-
-        {
-            if ( 'messages' !== $tab || '' !== $markup || ! $this->own_profile( $profile ) ) {
-                return $markup;
+            if ( 'messages' !== ( $route['tab'] ?? '' ) || ! $profile || (int) $profile->wp_user_id !== get_current_user_id() ) {
+                return;
             }
 
-            return '<!-- wp:poly-community/messenger /-->';
-        }
+            $url = $this->messages_url();
 
-        private function own_profile( $profile )
-
-        {
-            return $this->active() && is_user_logged_in() && $profile && (int) $profile->wp_user_id === get_current_user_id();
+            if ( '' !== $url ) {
+                wp_safe_redirect( $url );
+                exit;
+            }
         }
 
         public function unread( $count, $user_id )
@@ -407,9 +402,37 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
                 return '';
             }
 
-            return '<div class="poly-messenger" data-wp-ignore data-poly-cache="no" data-wp-key="poly-messenger-' . esc_attr( Poly_Community()->functions->random_key( 10 ) ) . '">'
+            $shell = $this->on_messages() ? ' data-poly-shell' : '';
+
+            return '<div class="poly-messenger" data-wp-ignore data-poly-cache="no"' . $shell . ' data-wp-key="poly-messenger-' . esc_attr( Poly_Community()->functions->random_key( 10 ) ) . '">'
                 . Better_Messages()->functions->get_page( array( 'host_sized' => true ) )
                 . '</div>';
+        }
+
+        private function on_messages()
+        {
+            $route = Poly_Community()->routes->current();
+
+            return $this->messages_here() && 'messages' === ( $route['view'] ?? '' ) && empty( $route['profile'] ) && empty( $route['space'] );
+        }
+
+        public function shell_pages( $pages )
+        {
+            if ( ! $this->in_theme() || ! $this->messages_here() || ! is_user_logged_in() || is_admin() ) {
+                return $pages;
+            }
+
+            $leads = Better_Messages()->functions->is_onsite_notification_enabled( get_current_user_id() );
+            foreach ( array( 'miniChatsEnable', 'miniThreadsEnable', 'miniUsersEnable', 'miniFriendsEnable', 'miniChatRoomsEnable', 'miniAIBotsEnable', 'mobilePopup' ) as $key ) {
+                $leads = $leads || '1' === (string) ( Better_Messages()->settings[ $key ] ?? '0' );
+            }
+
+            if ( $leads ) {
+                $pages   = (array) $pages;
+                $pages[] = Poly_Community()->routes->view_url( 'messages' );
+            }
+
+            return $pages;
         }
 
         public function conversations_html()
@@ -631,6 +654,11 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
                 $vars['hPBE']           = '0';
             }
 
+            if ( $this->in_theme() && ! is_admin() ) {
+                $vars['fullScreen']     = '0';
+                $vars['maximizeToPage'] = '1';
+            }
+
             if ( ! $this->space_chats() ) {
                 return $vars;
             }
@@ -644,6 +672,20 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             }
 
             return $vars;
+        }
+
+        public function thread_item( $item )
+        {
+            if ( is_array( $item ) && isset( $item['permissions'] ) && is_array( $item['permissions'] ) && $this->in_theme() ) {
+                $item['permissions']['canMinimize'] = false;
+            }
+
+            return $item;
+        }
+
+        private function in_theme()
+        {
+            return isset( Poly_Community()->site_look ) && Poly_Community()->site_look->on();
         }
 
         public function dark_mode( $mode )

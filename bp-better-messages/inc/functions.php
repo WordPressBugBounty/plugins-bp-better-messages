@@ -3831,7 +3831,7 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                 'meta_data'    => [ 'system_data' => $data ],
             ];
 
-            foreach ( array( 'count_unread', 'show_on_site', 'send_push', 'mobile_push', 'notification', 'notify_everyone', 'notify_exclude', 'unread_exclude' ) as $key ) {
+            foreach ( array( 'count_unread', 'show_on_site', 'send_push', 'mobile_push', 'notification', 'notify_everyone', 'notify_exclude', 'unread_exclude', 'created_at', 'temp_id' ) as $key ) {
                 if ( array_key_exists( $key, (array) $overrides ) ) {
                     $args[ $key ] = $overrides[ $key ];
                 }

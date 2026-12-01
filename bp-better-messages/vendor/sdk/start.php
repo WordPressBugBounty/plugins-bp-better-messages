@@ -5,13 +5,13 @@ if ( ! isset( $GLOBALS['wordplus_sdk_copies'] ) || ! is_array( $GLOBALS['wordplu
     $GLOBALS['wordplus_sdk_copies'] = array();
 }
 
-$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.0';
+$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.2';
 
 if ( ! isset( $GLOBALS['wordplus_sdk_stamps'] ) || ! is_array( $GLOBALS['wordplus_sdk_stamps'] ) ) {
     $GLOBALS['wordplus_sdk_stamps'] = array();
 }
 
-$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1795727786;
+$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1796054310;
 
 if ( ! isset( $GLOBALS['wordplus_sdk_knows'] ) || ! is_array( $GLOBALS['wordplus_sdk_knows'] ) ) {
     $GLOBALS['wordplus_sdk_knows'] = array();
@@ -21,6 +21,8 @@ $GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
     'licensing'     => 'src/class-licence.php',
     'install'       => 'src/class-install.php',
     'upgrade'       => 'src/class-upgrade.php',
+    'upgrade-trial' => 'upgrade/upgrade-trial.min.js',
+    'support'       => 'src/class-support.php',
     'updater'       => 'src/class-updater.php',
     'theme-updater' => 'src/class-theme-updater.php',
     'credits'       => 'src/class-credits.php',

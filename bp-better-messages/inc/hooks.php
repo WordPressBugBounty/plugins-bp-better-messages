@@ -468,11 +468,15 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 case 'user_joined':
                     $data = Better_Messages()->functions->get_message_meta($message_id, 'system_data', true);
                     $name = is_array($data) && isset($data['user_name']) ? $data['user_name'] : __('A user', 'bp-better-messages');
-                    return sprintf(__('%s joined the conversation', 'bp-better-messages'), $name);
+                    return Better_Messages_System_Messages::is_presence_line( $data )
+                        ? sprintf(__('%s entered the room', 'bp-better-messages'), $name)
+                        : sprintf(__('%s joined the conversation', 'bp-better-messages'), $name);
                 case 'user_left':
                     $data = Better_Messages()->functions->get_message_meta($message_id, 'system_data', true);
                     $name = is_array($data) && isset($data['user_name']) ? $data['user_name'] : __('A user', 'bp-better-messages');
-                    return sprintf(__('%s left the conversation', 'bp-better-messages'), $name);
+                    return Better_Messages_System_Messages::is_presence_line( $data )
+                        ? sprintf(__('%s left the room', 'bp-better-messages'), $name)
+                        : sprintf(__('%s left the conversation', 'bp-better-messages'), $name);
                 case 'subject_changed':
                     $data = Better_Messages()->functions->get_message_meta($message_id, 'system_data', true);
                     $name = is_array($data) && isset($data['user_name']) && $data['user_name'] !== '' ? $data['user_name'] : __('A user', 'bp-better-messages');

@@ -103,7 +103,7 @@ if ( ! class_exists( 'WordPlus_SDK_Script_Words' ) ) {
             $samples      = self::plural_samples( $plural_forms );
             $data         = array();
 
-            // phpcs:disable WordPress.WP.I18n
+            // phpcs:disable WordPress.WP.I18n.LowLevelTranslationFunction, WordPress.WP.I18n.NonSingularStringLiteralContext, WordPress.WP.I18n.NonSingularStringLiteralDomain, WordPress.WP.I18n.NonSingularStringLiteralPlural, WordPress.WP.I18n.NonSingularStringLiteralSingle, WordPress.WP.I18n.NonSingularStringLiteralText
             foreach ( $words as $word ) {
                 if ( ! is_array( $word ) || ! isset( $word[0], $word[1] ) ) {
                     continue;
@@ -198,8 +198,14 @@ if ( ! class_exists( 'WordPlus_SDK_Script_Words' ) ) {
             if ( ! $this->loaded ) {
                 $this->loaded = true;
 
-                if ( false !== $this->languages ) {
-                    load_plugin_textdomain( $this->domain, false, $this->languages );
+                if ( false !== $this->languages && defined( 'WP_PLUGIN_DIR' ) ) {
+                    get_translations_for_domain( $this->domain );
+
+                    $locale = determine_locale();
+                    $file   = WP_PLUGIN_DIR . '/' . trim( (string) $this->languages, '/' ) . '/' . $this->domain . '-' . $locale . '.mo';
+                    if ( is_readable( $file ) ) {
+                        load_textdomain( $this->domain, $file, $locale );
+                    }
                 }
             }
         }
@@ -289,7 +295,7 @@ if ( ! class_exists( 'WordPlus_SDK_Script_Words' ) ) {
                 return $url;
             }
 
-            if ( ! wp_mkdir_p( $dir ) || false === @file_put_contents( $dir . $name, $code ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+            if ( ! wp_mkdir_p( $dir ) || false === @file_put_contents( $dir . $name, $code ) ) {
                 return null;
             }
 
@@ -312,8 +318,8 @@ if ( ! class_exists( 'WordPlus_SDK_Script_Words' ) ) {
             }
 
             foreach ( array( $dir, dirname( $dir ) ) as $folder ) {
-                if ( is_dir( $folder ) && $folder !== untrailingslashit( $uploads['basedir'] ) ) {
-                    @rmdir( $folder ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+                if ( is_dir( $folder ) && $folder !== untrailingslashit( $uploads['basedir'] ) && method_exists( 'WordPlus_SDK', 'files' ) ) {
+                    WordPlus_SDK::files()->rmdir( $folder );
                 }
             }
         }

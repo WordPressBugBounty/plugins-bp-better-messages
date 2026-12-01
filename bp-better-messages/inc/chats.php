@@ -1401,6 +1401,9 @@ class Better_Messages_Chats
             ? array_values( array_intersect( $settings['system_messages_disabled_types'], $valid_event_keys ) )
             : array();
 
+        $leave_delay = isset( $settings['presence_leave_delay'] ) ? trim( (string) $settings['presence_leave_delay'] ) : '';
+        $settings['presence_leave_delay'] = is_numeric( $leave_delay ) ? (string) min( 300, max( 0, (int) round( (float) $leave_delay ) ) ) : '';
+
         $this->sanitize_drop_in_settings( $settings, $stored_settings );
         $this->mark_drop_in_hours( $chat_id, $settings );
         $this->sanitize_access_settings( $settings, $stored_settings );
@@ -2309,6 +2312,7 @@ class Better_Messages_Chats
             'open_online_users'              => '0',
             'moderators_can_invite'           => '0',
             'ephemeral_participants'          => '0',
+            'presence_leave_delay'            => '',
             'group_video_calls'               => '1',
             'group_audio_calls'               => '1',
             'transcript_download'             => '1',
@@ -3009,7 +3013,7 @@ class Better_Messages_Chats
 
         if( ! $thread_id ) {
             $chat = get_post($chat_id);
-            if( ! $chat || $chat->post_type !== 'bpbm-chat' ) {
+            if( ! $chat || ! in_array( $chat->post_type, (array) apply_filters( 'better_messages_chat_room_post_types', array( 'bpbm-chat' ), $chat ), true ) ) {
                 $this->chat_thread_id_cache[ $cache_key ] = false;
                 return false;
             }

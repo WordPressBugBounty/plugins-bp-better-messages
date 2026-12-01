@@ -135,7 +135,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
             global $wpdb;
 
             $found = array();
-            $users = isset( $wpdb->users ) ? WordPlus_SDK::read( "SELECT ID FROM {$wpdb->users} ORDER BY ID LIMIT 1 OFFSET 1" ) : array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $users = isset( $wpdb->users ) ? WordPlus_SDK::read( fn () => $wpdb->query( "SELECT ID FROM {$wpdb->users} ORDER BY ID LIMIT 1 OFFSET 1" ) ) : array(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
             if ( is_wp_error( $users ) || ! empty( $users ) ) {
                 $found[] = 'members';
@@ -669,16 +669,11 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
                 return array_values( array_unique( $found ) );
             }
 
-            $v6 = function_exists( 'dns_get_record' ) ? @dns_get_record( (string) $host, DNS_AAAA ) : array(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            $v6 = function_exists( 'dns_get_record' ) ? @dns_get_record( (string) $host, DNS_AAAA ) : array();
 
             return is_array( $v6 ) ? array_values( array_filter( array_map( function ( $record ) {
                 return isset( $record['ipv6'] ) ? (string) $record['ipv6'] : '';
             }, $v6 ) ) ) : array();
-        }
-
-        public function anyone()
-        {
-            return true;
         }
 
         public function rest_is( WP_REST_Request $request )
@@ -908,7 +903,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
 
             check_admin_referer( 'wordplus_site_instead' );
 
-            $this->send_instead( empty( $_GET['stop'] ) ? get_current_user_id() : 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            $this->send_instead( empty( $_GET['stop'] ) ? get_current_user_id() : 0 );
 
             wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url() );
             exit;
@@ -929,18 +924,19 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
             ) );
         }
 
+        public function can_administer()
+        {
+            return current_user_can( 'manage_options' );
+        }
+
         public function routes()
         {
-            $admin = function () {
-                return current_user_can( 'manage_options' );
-            };
-
             register_rest_route( 'wordplus/v1', '/site', array(
                 'methods'             => 'GET',
                 'callback'            => function () {
                     return $this->summary();
                 },
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'can_administer' ),
             ) );
 
             register_rest_route( 'wordplus/v1', '/site/answer', array(
@@ -950,14 +946,14 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
 
                     return is_wp_error( $result ) ? $result : $this->summary();
                 },
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'can_administer' ),
                 'args'                => array( 'answer' => array( 'required' => true, 'type' => 'string', 'enum' => array_merge( self::ANSWERS, array( 'live' ) ) ) ),
             ) );
 
             register_rest_route( 'wordplus/v1', '/site/is', array(
                 'methods'             => 'GET',
                 'callback'            => array( $this, 'rest_is' ),
-                'permission_callback' => array( $this, 'anyone' ),
+                'permission_callback' => '__return_true',
                 'args'                => array( 'id' => array( 'required' => true, 'type' => 'string' ) ),
             ) );
 
@@ -968,7 +964,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
 
                     return is_wp_error( $result ) ? $result : $this->summary();
                 },
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'can_administer' ),
                 'args'                => array(
                     'proof'  => array( 'required' => true, 'type' => 'string' ),
                     'secret' => array( 'required' => true, 'type' => 'string' ),
@@ -1058,7 +1054,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
                                     <option value="<?php echo esc_attr( $proof['id'] ); ?>"><?php echo esc_html( $proof['label'] ); ?></option>
                                 <?php endforeach; ?>
                             </select>
-                            <input type="password" data-secret autocomplete="off" class="regular-text" aria-label="<?php esc_attr_e( 'The key', 'wordplus-sdk' ); ?>">
+                            <input type="password" data-secret autocomplete="new-password" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" class="regular-text" aria-label="<?php esc_attr_e( 'The key', 'wordplus-sdk' ); ?>">
                             <button type="button" class="button button-primary" data-prove><?php esc_html_e( 'Finish the move', 'wordplus-sdk' ); ?></button>
                         </p>
                     <?php endif; ?>

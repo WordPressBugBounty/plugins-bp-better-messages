@@ -13,7 +13,7 @@ if ( ! class_exists( 'WordPlus_SDK_Client' ) ) {
             '2c0f:f248::/32',
         );
 
-        const SERVER = array( 'REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP' );
+        const SERVER = array( 'REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_CF_IPCOUNTRY', 'HTTP_CF_REGION', 'HTTP_CF_IPCITY' );
 
         const MAX_HOPS = 10;
 
@@ -205,7 +205,7 @@ if ( ! class_exists( 'WordPlus_SDK_Client' ) ) {
             return $hops;
         }
 
-        private static function server()
+        public static function server()
         {
             $server = array();
 

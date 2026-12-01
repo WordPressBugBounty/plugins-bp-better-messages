@@ -289,7 +289,7 @@ class Decoder
             throw new InvalidDatabaseException('The MaxMind DB file contains bad data');
         }
 
-        $value = fread($stream, $numberOfBytes);
+        $value = fread($stream, $numberOfBytes); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- the database read by offset (Reader), which WP_Filesystem cannot.
         if ($value === false || \strlen($value) !== $numberOfBytes) {
             $this->position = -1;
 

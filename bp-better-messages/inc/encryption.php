@@ -69,7 +69,7 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
         public function engine()
         {
             if ( false === $this->engine ) {
-                $this->engine = function_exists( 'wordplus_encryption' ) ? wordplus_encryption() : null;
+                $this->engine = self::sdk_engine();
 
                 if ( $this->engine ) {
                     $this->register_with( $this->engine );
@@ -77,6 +77,15 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
             }
 
             return $this->engine;
+        }
+
+        public static function sdk_engine()
+        {
+            if ( class_exists( 'WordPlus_SDK_Encryption_Boot', false ) ) {
+                return WordPlus_SDK_Encryption_Boot::engine();
+            }
+
+            return function_exists( 'wordplus_encryption' ) ? wordplus_encryption() : null;
         }
 
         public function register_with( $engine )
@@ -353,7 +362,7 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
                 return false;
             }
 
-            $engine = function_exists( 'wordplus_encryption' ) ? wordplus_encryption() : null;
+            $engine = self::sdk_engine();
 
             if ( ! is_object( $engine ) || ! method_exists( $engine, 'used_ids' ) ) {
                 return true;

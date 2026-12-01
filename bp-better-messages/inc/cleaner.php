@@ -381,6 +381,10 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
                         continue;
                     }
 
+                    if ( isset( Better_Messages()->system_messages ) ) {
+                        Better_Messages()->system_messages->suppress_user_left( $thread_id, $user_id );
+                    }
+
                     Better_Messages()->functions->remove_participant_from_thread( $thread_id, $user_id );
                 }
             }

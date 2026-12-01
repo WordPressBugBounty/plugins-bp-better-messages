@@ -36,7 +36,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Address' ) ) {
         public static function read( $url, $network = '' )
         {
             $url   = trim( (string) $url );
-            $parts = '' === $url ? false : parse_url( $url );
+            $parts = '' === $url ? false : wp_parse_url( $url );
 
             if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
                 return self::refused( 'invalid', _x( 'Give the full address, starting with https.', 'MCP', 'wordplus-sdk' ) );
@@ -141,7 +141,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Address' ) ) {
             $found = is_array( $found ) ? $found : array();
 
             if ( function_exists( 'dns_get_record' ) && '.local' !== substr( $host, -6 ) ) {
-                $six = @dns_get_record( $host, DNS_AAAA ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+                $six = @dns_get_record( $host, DNS_AAAA );
 
                 foreach ( is_array( $six ) ? $six : array() as $record ) {
                     if ( ! empty( $record['ipv6'] ) ) {
@@ -155,7 +155,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Address' ) ) {
 
         public static function place( $address )
         {
-            $packed = @inet_pton( (string) $address ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            $packed = @inet_pton( (string) $address );
 
             if ( false === $packed ) {
                 return self::NEVER;

@@ -203,7 +203,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Presets' ) ) {
             }
 
             if ( 'resource' === $preset['address'] ) {
-                $parts = parse_url( $typed );
+                $parts = wp_parse_url( $typed );
 
                 return is_array( $parts ) && ! empty( $parts['host'] ) ? 'https://' . strtolower( (string) $parts['host'] ) . '/openai/v1/' : '';
             }

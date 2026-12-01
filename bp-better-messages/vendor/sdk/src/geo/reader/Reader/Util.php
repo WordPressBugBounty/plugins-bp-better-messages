@@ -16,7 +16,7 @@ class Util
             return '';
         }
         if (fseek($stream, $offset) === 0) {
-            $value = fread($stream, $numberOfBytes);
+            $value = fread($stream, $numberOfBytes); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- the database read by offset (Reader), which WP_Filesystem cannot.
 
             // Check that the number of bytes read is the number asked for.
             if ($value !== false && \strlen($value) === $numberOfBytes) {

@@ -13,6 +13,8 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
         const CDN = 'https://cdn.jsdelivr.net/npm/emoji-datasource-%1$s@14.0.0/img/%1$s/sheets-256/64.png';
 
+        const CDN_IMAGES = 'https://cdn.jsdelivr.net/npm/emoji-datasource-%1$s@14.0.0/img/%1$s/64/';
+
         const DOWNLOADS = 'https://api.wordplus.cloud/api/v1/assets/emoji/';
 
         const INDEX_TRANSIENT = 'wplus_emoji_annotations_index';
@@ -329,7 +331,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             return $this->dir() . $set . '.png';
         }
 
-        public function text_config( $set = '' )
+        public function text_config( $set = '', $cdn = null )
         {
             $current = '' === $set || $set === $this->set();
             $set     = $current ? $this->set() : (string) $set;
@@ -364,6 +366,18 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
                         wp_schedule_single_event( time(), self::CUT_EVENT, array( $set ) );
                     }
                 }
+
+                $cdn   = null === $cdn ? $this->cdn_allowed() : (bool) $cdn;
+                $index = $cdn ? $this->cdn_index_file( $set ) : '';
+
+                if ( '' !== $index ) {
+                    return array(
+                        'set'     => $set,
+                        'images'  => sprintf( self::CDN_IMAGES, $set ),
+                        'version' => '',
+                        'index'   => $this->upload( 'baseurl' ) . '/wordplus/emoji-data/' . basename( $index ),
+                    );
+                }
             }
 
             return array(
@@ -371,6 +385,60 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
                 'images' => '',
                 'index'  => '',
             );
+        }
+
+        public function cdn_allowed()
+        {
+            return 'self-hosted' !== (string) $this->pickers->settings()['emojiSpriteDelivery']
+                && (bool) apply_filters( 'wordplus_pickers_emoji_cdn', false );
+        }
+
+        private function cdn_index_file( $set )
+        {
+            $dataset = $this->root . '/pickers/data/emoji/' . $set . '.json';
+
+            if ( ! file_exists( $dataset ) ) {
+                return '';
+            }
+
+            $dir  = $this->data_dir();
+            $file = $dir . $set . '-cdn-' . substr( md5( self::CDN_IMAGES . '|' . filesize( $dataset ) . '-' . filemtime( $dataset ) ), 0, 12 ) . '.json';
+
+            if ( file_exists( $file ) ) {
+                return $file;
+            }
+
+            $data = json_decode( (string) file_get_contents( $dataset ), true );
+
+            if ( ! is_array( $data ) || empty( $data['emojis'] ) ) {
+                return '';
+            }
+
+            $keys  = array();
+            $files = array();
+
+            foreach ( (array) $data['emojis'] as $emoji ) {
+                foreach ( isset( $emoji['skins'] ) ? (array) $emoji['skins'] : array() as $skin ) {
+                    $unified = strtolower( isset( $skin['unified'] ) ? (string) $skin['unified'] : '' );
+                    $key     = self::key( $unified );
+
+                    if ( '' === $key || isset( $keys[ $key ] ) ) {
+                        continue;
+                    }
+
+                    $keys[ $key ] = true;
+
+                    if ( $key !== $unified ) {
+                        $files[ $key ] = $unified;
+                    }
+                }
+            }
+
+            if ( ! $keys || ! wp_mkdir_p( $dir ) || false === file_put_contents( $file, wp_json_encode( array( 'keys' => array_keys( $keys ), 'files' => (object) $files ) ) ) ) {
+                return '';
+            }
+
+            return $file;
         }
 
         public function cut_images( $set )
@@ -463,6 +531,11 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
         {
             $set  = $this->set();
             $file = 'native' === $set ? '' : $this->images_dir( $set ) . 'index.json';
+
+            if ( '' !== $file && ! file_exists( $file ) && $this->cdn_allowed() ) {
+                $file = $this->cdn_index_file( $set );
+            }
+
             $data = '' !== $file && file_exists( $file ) ? json_decode( (string) file_get_contents( $file ), true ) : null;
 
             return is_array( $data ) && isset( $data['keys'] ) ? $data : null;
@@ -505,7 +578,13 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             $drawn = $this->drawn();
             $key   = $drawn ? self::text_key( (string) $emoji ) : '';
 
-            return '' !== $key && isset( $drawn['keys'][ $key ] ) ? $drawn['url'] . $key . '.png?v=' . rawurlencode( $drawn['version'] ) : '';
+            if ( '' === $key || ! isset( $drawn['keys'][ $key ] ) ) {
+                return '';
+            }
+
+            $file = isset( $drawn['files'][ $key ] ) ? (string) $drawn['files'][ $key ] : $key;
+
+            return $drawn['url'] . $file . '.png' . ( '' !== $drawn['version'] ? '?v=' . rawurlencode( $drawn['version'] ) : '' );
         }
 
         public static function text_key( $emoji )
@@ -581,6 +660,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
                         'url'     => (string) $config['images'],
                         'version' => (string) ( isset( $config['version'] ) ? $config['version'] : '' ),
                         'keys'    => array_flip( array_map( 'strval', (array) $index['keys'] ) ),
+                        'files'   => isset( $index['files'] ) ? (array) $index['files'] : array(),
                     );
                 }
             }

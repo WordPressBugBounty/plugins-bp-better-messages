@@ -484,87 +484,6 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails' ) ) {
             return $number > 0 && $this->forget( -1 * $number, 'bookings' );
         }
 
-        public function encryption_collection()
-        {
-            $store = $this->store();
-
-            if ( ! $store instanceof WordPlus_SDK_Visitor_Emails_Table || ! $store->ready() ) {
-                return null;
-            }
-
-            return array(
-                'label'  => _x( 'Email addresses of guests', 'Encryption', 'wordplus-sdk' ),
-                'table'  => $store->table(),
-                'key'    => 'number',
-                'select' => array( 'email_key', 'words', 'claim', 'email', 'secret', 'state' ),
-                'handle' => array( $this, 'encryption_row' ),
-            );
-        }
-
-        public function encryption_row( $mode, $row )
-        {
-            $number = (int) ( is_object( $row ) ? $row->number : 0 );
-            $stored = $number > 0 ? $this->store()->find( $number ) : null;
-
-            if ( ! is_array( $stored ) ) {
-                return 'skipped';
-            }
-
-            $encryption = 'seal' === $mode ? $this->keyed() : null;
-
-            if ( 'seal' === $mode && null === $encryption ) {
-                return 'failed';
-            }
-
-            $email  = self::open( (string) $stored['email'], $number );
-            $secret = self::open( (string) $stored['secret'], $number, 'secret' );
-
-            if ( ( '' !== (string) $stored['email'] && '' === $email ) || ( '' !== (string) $stored['secret'] && '' === $secret ) ) {
-                return 'failed';
-            }
-
-            $next = $stored;
-
-            foreach ( array( 'email' => $email, 'secret' => $secret ) as $column => $plain ) {
-                if ( '' === $plain ) {
-                    continue;
-                }
-
-                $value = (string) $stored[ $column ];
-                $here  = null === $encryption
-                    ? ! WordPlus_SDK_Encryption::is_sealed( $value )
-                    : WordPlus_SDK_Encryption::sealed_with( $value ) === $encryption->key_id();
-
-                if ( ! $here ) {
-                    $sealed = null === $encryption ? self::seal( $plain, $number ) : $encryption->seal( WordPlus_SDK_Encryption::SHARED, $plain, 'visitor-' . $column . ':' . $number );
-
-                    if ( ! is_string( $sealed ) || '' === $sealed ) {
-                        return 'failed';
-                    }
-
-                    $next[ $column ] = $sealed;
-                }
-            }
-
-            if ( '' !== $email ) {
-                $key = self::hash_in( $encryption, hash( 'sha256', self::canonical( $email ) ) );
-
-                if ( '' === $key ) {
-                    return 'failed';
-                }
-
-                $next['email_key'] = $key;
-                $next['words']     = self::words_in( $encryption, $email );
-                $next['claim']     = empty( $stored['claim'] ) ? null : substr( (string) $stored['claim'], 0, 1 ) . $key;
-            }
-
-            if ( $next == $stored ) { // phpcs:ignore Universal.Operators.StrictComparisons
-                return 'skipped';
-            }
-
-            return $this->store()->put( $number, $next ) ? 'changed' : 'failed';
-        }
-
         public static function canonical( $email )
         {
             return strtolower( trim( (string) $email ) );
@@ -603,61 +522,61 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails' ) ) {
             return trim( self::word_key( substr( $email, 0, $at ) ) . ' ' . self::word_key( substr( $email, $at + 1 ) ) );
         }
 
-        private function encryption()
+        private static function family_of( $sdk )
         {
-            if ( $this->sdk instanceof WordPlus_SDK && method_exists( $this->sdk, 'encryption' ) ) {
-                return $this->sdk->encryption();
+            if ( ! $sdk instanceof WordPlus_SDK ) {
+                $sdk = class_exists( 'WordPlus_SDK' ) && '' !== WordPlus_SDK::instance()->path() ? WordPlus_SDK::instance() : null;
             }
 
-            return function_exists( 'wordplus_encryption' ) ? wordplus_encryption() : null;
+            return $sdk && method_exists( $sdk, 'own_sealing' ) ? $sdk->own_sealing( 'visitor-emails' ) : null;
         }
 
         private function sealer()
         {
-            $encryption = $this->encryption();
+            $family = self::family_of( $this->sdk );
 
-            return $encryption && method_exists( $encryption, 'shares' ) && $encryption->shares() ? $encryption : null;
+            return $family && $family->writes() ? $family : null;
         }
 
         private function keyed()
         {
-            $encryption = $this->encryption();
+            $family = self::family_of( $this->sdk );
 
-            return $encryption && method_exists( $encryption, 'has_key' ) && $encryption->has_key() ? $encryption : null;
+            return $family && $family->reads() ? $family : null;
         }
 
-        private static function hash_in( $encryption, $email_hash )
+        private static function hash_in( $family, $email_hash )
         {
             $email_hash = strtolower( (string) $email_hash );
 
-            if ( null === $encryption ) {
+            if ( null === $family ) {
                 return self::key_of_hash( $email_hash );
             }
 
-            return 1 === preg_match( '/^[a-f0-9]{64}$/', $email_hash ) ? (string) $encryption->exact( WordPlus_SDK_Encryption::SHARED, $email_hash, 'visitor-email' ) : '';
+            return 1 === preg_match( '/^[a-f0-9]{64}$/', $email_hash ) ? (string) $family->hash( $email_hash ) : '';
         }
 
-        private static function word_in( $encryption, $part )
+        private static function word_in( $family, $part )
         {
             $part = self::canonical( $part );
 
-            if ( null === $encryption || '' === $part ) {
+            if ( null === $family || '' === $part ) {
                 return self::word_key( $part );
             }
 
-            return substr( (string) $encryption->exact( WordPlus_SDK_Encryption::SHARED, $part, 'visitor-email-word' ), 0, 16 );
+            return (string) $family->word( $part );
         }
 
-        private static function words_in( $encryption, $email )
+        private static function words_in( $family, $email )
         {
             $email = self::canonical( $email );
             $at    = strrpos( $email, '@' );
 
-            if ( null === $encryption || false === $at ) {
+            if ( null === $family || false === $at ) {
                 return self::words_of( $email );
             }
 
-            return trim( self::word_in( $encryption, substr( $email, 0, $at ) ) . ' ' . self::word_in( $encryption, substr( $email, $at + 1 ) ) );
+            return trim( self::word_in( $family, substr( $email, 0, $at ) ) . ' ' . self::word_in( $family, substr( $email, $at + 1 ) ) );
         }
 
         private function families()
@@ -674,23 +593,16 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails' ) ) {
             return '' !== $site ? $site : self::key_of_hash( $email_hash );
         }
 
-        private static function exact_every( $encryption, $value, $purpose )
-        {
-            $all = (array) $encryption->exact_all( WordPlus_SDK_Encryption::SHARED, (string) $value, $purpose );
-
-            return array_values( array_filter( array_map( 'strval', $all ) ) );
-        }
-
         public function keys_for_hash( $email_hash )
         {
             $email_hash = strtolower( (string) $email_hash );
             $keys       = array();
 
-            foreach ( $this->families() as $encryption ) {
-                if ( null !== $encryption && 1 === preg_match( '/^[a-f0-9]{64}$/', $email_hash ) ) {
-                    $keys = array_merge( $keys, self::exact_every( $encryption, $email_hash, 'visitor-email' ) );
+            foreach ( $this->families() as $family ) {
+                if ( null !== $family && 1 === preg_match( '/^[a-f0-9]{64}$/', $email_hash ) ) {
+                    $keys = array_merge( $keys, (array) $family->hashes( $email_hash ) );
                 } else {
-                    $keys[] = self::hash_in( $encryption, $email_hash );
+                    $keys[] = self::hash_in( $family, $email_hash );
                 }
             }
 
@@ -720,13 +632,11 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails' ) ) {
         {
             $keys = array();
 
-            foreach ( $this->families() as $encryption ) {
-                if ( null !== $encryption && '' !== self::canonical( $part ) ) {
-                    foreach ( self::exact_every( $encryption, self::canonical( $part ), 'visitor-email-word' ) as $exact ) {
-                        $keys[] = substr( $exact, 0, 16 );
-                    }
+            foreach ( $this->families() as $family ) {
+                if ( null !== $family && '' !== self::canonical( $part ) ) {
+                    $keys = array_merge( $keys, (array) $family->words( self::canonical( $part ) ) );
                 } else {
-                    $keys[] = self::word_in( $encryption, $part );
+                    $keys[] = self::word_in( $family, $part );
                 }
             }
 
@@ -735,8 +645,8 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails' ) ) {
 
         public function seal_value( $plain, $number, $what = 'email' )
         {
-            $encryption = $this->sealer();
-            $sealed     = $encryption ? $encryption->seal( WordPlus_SDK_Encryption::SHARED, (string) $plain, 'visitor-' . $what . ':' . (int) $number ) : null;
+            $family = $this->sealer();
+            $sealed = $family ? $family->seal( $plain, $number, $what ) : '';
 
             return is_string( $sealed ) && '' !== $sealed ? $sealed : self::seal( $plain, $number );
         }
@@ -771,11 +681,10 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails' ) ) {
                 return '';
             }
 
-            if ( 0 === strpos( $sealed, 'wpe1.' ) ) {
-                $encryption = function_exists( 'wordplus_encryption' ) ? wordplus_encryption() : null;
-                $plain      = $encryption && method_exists( $encryption, 'open' ) ? $encryption->open( WordPlus_SDK_Encryption::SHARED, $sealed, 'visitor-' . $what . ':' . (int) $number ) : null;
+            if ( 0 !== strpos( $sealed, 's1:' ) && 0 !== strpos( $sealed, 'o1:' ) ) {
+                $family = self::family_of( null );
 
-                return is_string( $plain ) ? $plain : '';
+                return $family ? (string) $family->open( $sealed, $number, $what ) : '';
             }
 
             $raw    = base64_decode( (string) substr( $sealed, 3 ), true );
@@ -827,11 +736,6 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
             global $wpdb;
 
             return is_object( $wpdb ) && (int) get_option( self::SCHEMA_OPTION, 0 ) >= 1;
-        }
-
-        private function columns()
-        {
-            return self::COLUMNS . ( (int) get_option( self::SCHEMA_OPTION, 0 ) >= 2 ? ', words' : '' );
         }
 
         public function table()
@@ -891,7 +795,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$this->name()}" );
+            $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $this->name() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
             delete_option( self::SCHEMA_OPTION );
         }
 
@@ -933,7 +837,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
                 return null;
             }
 
-            return self::row( $wpdb->get_row( $wpdb->prepare( 'SELECT ' . $this->columns() . " FROM {$this->name()} WHERE number = %d", (int) $number ), ARRAY_A ) );
+            return self::row( $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE number = %d', $this->name(), (int) $number ), ARRAY_A ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         }
 
         public function find_many( array $numbers )
@@ -946,7 +850,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
                 return array();
             }
 
-            $rows = $wpdb->get_results( 'SELECT ' . $this->columns() . " FROM {$this->name()} WHERE number IN (" . implode( ',', $numbers ) . ')', ARRAY_A );
+            $rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE number IN (' . implode( ',', array_fill( 0, count( $numbers ), '%d' ) ) . ')', array_merge( array( $this->name() ), $numbers ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
             return array_values( array_filter( array_map( array( __CLASS__, 'row' ), (array) $rows ) ) );
         }
@@ -959,7 +863,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
                 return array();
             }
 
-            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT number FROM {$this->name()} WHERE email_key = %s", (string) $email_key ) ) );
+            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT number FROM %i WHERE email_key = %s', $this->name(), (string) $email_key ) ) );
         }
 
         public function claimed( $claim )
@@ -970,7 +874,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
                 return 0;
             }
 
-            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT number FROM {$this->name()} WHERE claim = %s", (string) $claim ) );
+            return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT number FROM %i WHERE claim = %s', $this->name(), (string) $claim ) );
         }
 
         public function numbers_with_word( $word )
@@ -981,7 +885,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
                 return array();
             }
 
-            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT number FROM {$this->name()} WHERE words LIKE %s", '%' . $wpdb->esc_like( (string) $word ) . '%' ) ) );
+            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT number FROM %i WHERE words LIKE %s', $this->name(), '%' . $wpdb->esc_like( (string) $word ) . '%' ) ) );
         }
 
         public function put( $number, array $row )

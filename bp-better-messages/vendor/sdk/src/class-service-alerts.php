@@ -217,7 +217,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
             global $wpdb;
 
             for ( $try = 0; $try < 8; $try++ ) {
-                $rows = WordPlus_SDK::read( $wpdb->prepare( "SELECT option_name AS name, option_value AS value FROM {$wpdb->options} WHERE option_name IN ('siteurl', %s)", self::STATE ) );
+                $rows = WordPlus_SDK::read( fn () => $wpdb->query( $wpdb->prepare( "SELECT option_name AS name, option_value AS value FROM {$wpdb->options} WHERE option_name IN ('siteurl', %s)", self::STATE ) ) );
 
                 if ( is_wp_error( $rows ) ) {
                     return $rows;
@@ -726,7 +726,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                 wp_die( esc_html__( 'That link has expired. Go back and try again.', 'wordplus-sdk' ), '', array( 'response' => 403 ) );
             }
 
-            $id    = isset( $_GET['service'] ) ? sanitize_text_field( rawurldecode( wp_unslash( $_GET['service'] ) ) ) : '';
+            $id    = isset( $_GET['service'] ) ? sanitize_text_field( wp_unslash( $_GET['service'] ) ) : '';
             $since = isset( $_GET['since'] ) ? absint( wp_unslash( $_GET['since'] ) ) : 0;
 
             if ( '' !== $id ) {

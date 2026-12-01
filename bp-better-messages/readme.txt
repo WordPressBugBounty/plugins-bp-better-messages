@@ -1,10 +1,10 @@
 === Better Messages - Chat Rooms, Group Chat, Private Messages & AI Chat Bots ===
 Contributors: wordplus
 Tags: BuddyPress, chat room, video chat, group chat, private message
-Requires at least: 5.9.0
+Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.3.1
+Stable tag: 3.3.2
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -475,6 +475,34 @@ Besides WordPlus Cloud, the plugin uses these services, each as described:
 == Changelog ==
 
 **Noticed something wrong after updating?** Email [support@better-messages.com](mailto:support@better-messages.com) or open a topic on the [support forum](https://wordpress.org/support/plugin/bp-better-messages/).
+
+= 3.3.2 =
+* Added a Presence Rooms notice to the Settings header when WP-Cron has not run for 15 minutes, which presence-based chat rooms need to store their joined and left messages (WebSocket version)
+* Added the [`better_messages_chat_room_post_types`](https://www.better-messages.com/hooks/php-filters/#better_messages_chat_room_post_types) filter, so a theme or plugin can give posts of its own post type a chat room conversation again, which 3.3.0 allowed for chat rooms alone
+* Added the [`better_messages_ai_bot_online`](https://www.better-messages.com/hooks/php-filters/#better_messages_ai_bot_online) filter, so an AI chat bot that custom code answers with no model configured can show as online in chat rooms, presence-based ones included
+* Added the [`better_messages_attach_menu`](https://www.better-messages.com/hooks/js-filters/#better_messages_attach_menu) JavaScript filter, so a theme or plugin can add its own items to the menu of the paperclip button beside the reply area, and rename, move or remove the built-in ones
+* Added a Leave delay to presence-based chat rooms: how long someone may be away before the room says they left, 30 seconds unless the room sets its own, from 0, which says it at once, to 300 (WebSocket version)
+* Added the user setting Hide who entered and left the room: whoever turns it on, a guest too, no longer sees those messages in presence-based chat rooms, which everyone else still sees (WebSocket version)
+* Added **Jumping typing dots** to **Settings → Appearance → Conversation → Header**: on by default, and turned off, the dots of the typing indicator stay in place and only fade in and out in turn (WebSocket version) — [docs](https://www.better-messages.com/docs/websocket/typing-indicator/#how-the-dots-move)
+* Changed the minimum WordPress version to 6.2, as the WordPlus SDK now names every database table it reads in the way WordPress 6.2 brought: a site on WordPress 5.9 to 6.1 is not offered this update and keeps 3.3.1
+* Changed the joined and left messages of presence-based chat rooms: the people in the room see them at once, and the site asks the WebSocket server for them every minute through WP-Cron and stores them at the time they happened, where the server sent requests to the site that a firewall or a security plugin could refuse (WebSocket version)
+* Changed presence-based chat rooms to say someone entered the room and left the room, instead of joined and left the conversation, to say someone left after 30 seconds away, so a reload or a quick switch to another app on a phone adds nothing, and to group joins and leaves only within 5 minutes
+* Changed Poly Community with Poly Theme: the Maximize buttons of the mini widget and mini chats open the community's Messages page without reloading instead of the full screen messenger, which is not offered there, on a phone a new message's notice and the chat button open that page too, the Messages page has no Minimize chat button, and a member's profile has no Messages tab, its old address leading to the community's Messages page
+* Changed stored data encryption to work beside WordPlus plugins on a newer WordPlus SDK, where encrypted messages would read as unreadable and new ones be stored unencrypted (WebSocket version)
+* Improved the speed of pages for signed-in members: the count of messages waiting for review that moderators and administrators see takes one database query instead of four, a list of BuddyPress new message notifications takes two queries instead of one or two for each notification, and the check of whether a member is invisible no longer loads the roles of members who have not turned it on
+* Fixed an open mini chat marking new messages as read while the page hid the mini chats, as the Messages page of Poly Community does: they now stay unread until the mini chat shows again
+* Fixed a BuddyPress notification of a new message sometimes opening another conversation than the one the message is in
+* Fixed the header of a mini chat showing Online on a green dot for a member who chose Do not disturb, Away or another status: it now shows that status in its colour, as the messenger does
+* Fixed browsers and password managers filling a saved login or password into the key and secret fields of the cloud storage and captcha settings
+* Fixed presence-based chat rooms hiding the joined and left messages of a visit while nobody wrote: every visit now shows both
+* Fixed presence-based chat rooms sometimes saying twice that someone entered the room, when their browser moved to another connection as they came in (WebSocket version)
+* Fixed joined and left messages beyond 5 new ones in 5 minutes being dropped: they now go onto the latest message of their kind
+* Fixed the cleanup of inactive chat room members writing a left message for every member it removed
+* Fixed the check for presence-based chat rooms that WP-Cron runs every minute making one or two database queries for every chat room of the site: it now makes a few, however many rooms there are (WebSocket version)
+* Fixed **Bulk Messages** emptying the whole object cache of a site with Redis or Memcached every 50 messages it sent, so every page read its data from the database again while a bulk message went out: it now frees only its own memory
+* Fixed the mention list of a presence-based chat room with an AI bot offering the bot alone: it now offers the people in the room and those who wrote there too
+* Fixed the dots of the typing indicator sitting slightly above the middle of the words beside them (WebSocket version)
+* Other minor bugfixes and improvements
 
 = 3.3.1 =
 * Added **Scheduled Messages**: members write a message, a poll, a location, a voice or a video message and choose when it is sent from the menu of the Send button, the + menu, the poll dialog or the recorder, see what waits by a clock beside the reply area and in the list of conversations, with the message and its file previews in a list to edit, reschedule, send now or delete, and a message that can no longer be sent stays there as Not sent with the reason. Turned on in **Settings → Messaging → Conversation Features**, with the roles that may use it — [docs](https://www.better-messages.com/docs/features/scheduled-messages/)

@@ -20,6 +20,17 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         const SECRET_REFUSALS = array( 'site_secret_revoked', 'bad_signature', 'unknown_site' );
 
+        public static function wants_prices( $sdk )
+        {
+            foreach ( $sdk->products_on( WordPlus_SDK::CLOUD ) as $product ) {
+                if ( $sdk->licence( $product )->is_active() ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         const CONFIRM_AFTER = 3600;
 
         const MOVE_SETTLING = 1209600;

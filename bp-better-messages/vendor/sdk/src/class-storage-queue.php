@@ -471,10 +471,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 return false;
             }
 
-            $others = $this->storage->read( $wpdb->prepare(
+            $others = $this->storage->read( fn () => $wpdb->query( $wpdb->prepare(
                 "SELECT DISTINCT location FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND object_key = %s AND location <> %s",
                 (int) $row->blog_id, (string) $row->object_key, (string) $row->location
-            ) );
+            ) ) );
 
             if ( is_wp_error( $others ) ) {
                 return null;
@@ -775,7 +775,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 $left = $retired;
 
                 foreach ( array_keys( $retired ) as $location_id ) {
-                    $rows = $storage->read( $wpdb->prepare( "SELECT 1 FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = 0 AND location = %s LIMIT 1", (string) $location_id ) );
+                    $rows = $storage->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT 1 FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = 0 AND location = %s LIMIT 1", (string) $location_id ) ) );
 
                     if ( array() === $rows ) {
                         unset( $left[ $location_id ] );

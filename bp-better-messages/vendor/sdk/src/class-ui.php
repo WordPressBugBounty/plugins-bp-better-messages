@@ -14,6 +14,10 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
 
         const UPGRADE = 'wordplus-sdk-upgrade';
 
+        const UPGRADE_TRIAL = 'wordplus-sdk-upgrade-trial';
+
+        const SUPPORT = 'wordplus-sdk-support';
+
         const PARTS = array(
             'data'    => false,
             'ai'      => false,
@@ -106,6 +110,15 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
                 wp_register_script( self::UPGRADE, $sdk->url( 'upgrade/upgrade.min.js' ), $i18n->deps( self::UPGRADE, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'upgrade/upgrade.min.js' ), true );
                 wp_register_style( self::UPGRADE, $sdk->url( 'upgrade/upgrade.min.css' ), array( self::UI ), self::asset_version( 'upgrade/upgrade.min.css' ) );
             }
+
+            if ( $sdk->has_part( 'upgrade' ) && $sdk->has_part( 'upgrade-trial' ) ) {
+                wp_register_script( self::UPGRADE_TRIAL, $sdk->url( 'upgrade/upgrade-trial.min.js' ), $i18n->deps( self::UPGRADE_TRIAL, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'upgrade/upgrade-trial.min.js' ), true );
+            }
+
+            if ( $sdk->has_part( 'support' ) ) {
+                wp_register_script( self::SUPPORT, $sdk->url( 'support/support.min.js' ), $i18n->deps( self::SUPPORT, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'support/support.min.js' ), true );
+                wp_register_style( self::SUPPORT, $sdk->url( 'support/support.min.css' ), array( self::UI ), self::asset_version( 'support/support.min.css' ) );
+            }
         }
 
         public static function copy()
@@ -161,13 +174,28 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
             } );
         }
 
-        public static function enqueue_upgrade( array $data )
+        public static function enqueue_upgrade( array $data, $trial = false )
+        {
+            add_action( 'admin_enqueue_scripts', function () use ( $data, $trial ) {
+                self::register();
+                $script = $trial && wp_script_is( self::UPGRADE_TRIAL, 'registered' ) ? self::UPGRADE_TRIAL : self::UPGRADE;
+                wp_enqueue_script( $script );
+                wp_enqueue_style( self::UPGRADE );
+                wp_add_inline_script( $script, 'window.wordplusSdkUpgrade = ' . wp_json_encode( $data ) . ';', 'before' );
+            } );
+
+            add_filter( 'admin_body_class', function ( $classes ) {
+                return $classes . ' wplus-screen';
+            } );
+        }
+
+        public static function enqueue_support( array $data )
         {
             add_action( 'admin_enqueue_scripts', function () use ( $data ) {
                 self::register();
-                wp_enqueue_script( self::UPGRADE );
-                wp_enqueue_style( self::UPGRADE );
-                wp_add_inline_script( self::UPGRADE, 'window.wordplusSdkUpgrade = ' . wp_json_encode( $data ) . ';', 'before' );
+                wp_enqueue_script( self::SUPPORT );
+                wp_enqueue_style( self::SUPPORT );
+                wp_add_inline_script( self::SUPPORT, 'window.wordplusSdkSupport = ' . wp_json_encode( $data ) . ';', 'before' );
             } );
 
             add_filter( 'admin_body_class', function ( $classes ) {

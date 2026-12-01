@@ -78,10 +78,12 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
             }
 
             if ( $this->messages_to_review === null ) {
-                $this->messages_to_review = array(
-                    'reported' => function_exists( 'Better_Messages_Rest_Api_Admin' ) ? (int) Better_Messages_Rest_Api_Admin()->get_reported_count() : 0,
-                    'pending'  => Better_Messages()->functions->get_pending_messages_count(),
-                );
+                $this->messages_to_review = function_exists( 'Better_Messages_Rest_Api_Admin' )
+                    ? Better_Messages_Rest_Api_Admin()->get_review_counts()
+                    : array(
+                        'reported' => 0,
+                        'pending'  => Better_Messages()->functions->get_pending_messages_count(),
+                    );
             }
 
             return $this->messages_to_review;

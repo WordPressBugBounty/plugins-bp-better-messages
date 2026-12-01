@@ -460,6 +460,16 @@ function better_messages_design_schema() {
                                 array( 'value' => 'list',   'label' => _x( 'Under the last message', 'Settings page', 'bp-better-messages' ) ),
                             ),
                         ),
+                        array(
+                            'id'      => '--bm-typing-jump',
+                            'kind'    => 'switch',
+                            'source'  => 'token',
+                            'label'   => _x( 'Jumping typing dots', 'Settings page', 'bp-better-messages' ),
+                            'help'    => _x( 'The dots of the typing indicator hop up and down in turn. Turned off, they stay in place and only fade in and out', 'Settings page', 'bp-better-messages' ),
+                            'default' => '1',
+                            'on'      => '1',
+                            'off'     => '0',
+                        ),
                     ),
                 ),
 

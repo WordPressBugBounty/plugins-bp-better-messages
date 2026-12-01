@@ -91,7 +91,7 @@ class Reader
             );
         }
 
-        $fileHandle = @fopen($database, 'rb');
+        $fileHandle = @fopen($database, 'rb'); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- the reader seeks into a database of up to a hundred megabytes by offset, which WP_Filesystem cannot.
         if ($fileHandle === false) {
             throw new \InvalidArgumentException(
                 "The file \"$database\" does not exist or is not readable."
@@ -361,7 +361,7 @@ class Reader
                 break;
             }
 
-            $value = fread($handle, $markerLength);
+            $value = fread($handle, $markerLength); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- the database read by offset, as fopen() above.
             if ($value === $marker) {
                 return $offset + $markerLength;
             }
@@ -417,6 +417,6 @@ class Reader
                 'Attempt to close a closed MaxMind DB.'
             );
         }
-        fclose($this->fileHandle);
+        fclose($this->fileHandle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- the handle fopen() above opened.
     }
 }

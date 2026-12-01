@@ -43,6 +43,7 @@ if ( ! class_exists( 'Better_Messages_Legacy_Voice_Addon' ) ) {
                 'option'      => 'better_messages_voice_license',
                 'beta_option' => 'better_messages_voice_beta_updates',
                 'paid_build'  => true,
+                'optin_with_parent' => true,
                 'menu'        => array(
                     'parent' => '',
                     'pages'  => array( 'account' => 'better-messages-voice-license', 'pricing' => false, 'contact' => false ),

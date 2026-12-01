@@ -1481,16 +1481,14 @@ if ( ! class_exists( 'WordPlus_SDK_Tracking' ) ) {
 
             $namespace = (string) $product->get( 'rest.namespace' );
             $base      = '/' . trim( (string) $product->get( 'rest.base' ), '/' );
-            $choose    = function () use ( $product ) {
-                return $this->asks( $product ) && $this->can_choose( $product );
-            };
 
             register_rest_route( $namespace, $base . '/tracking', array(
                 'methods'             => 'POST',
                 'callback'            => function ( WP_REST_Request $request ) use ( $product ) {
                     return $this->rest_choose( $product, (string) $request->get_param( 'action' ), $request->get_param( 'permissions' ) );
                 },
-                'permission_callback' => $choose,
+                'permission_callback' => array( $this, 'can_choose_route' ),
+                'wordplus_product'    => $product,
                 'args'                => array(
                     'action'      => array( 'required' => true, 'type' => 'string', 'enum' => array( 'opt-in', 'update', 'skip', 'opt-out' ) ),
                     'permissions' => array( 'type' => 'object' ),
@@ -1512,9 +1510,7 @@ if ( ! class_exists( 'WordPlus_SDK_Tracking' ) ) {
 
                     return array( 'sent' => true );
                 },
-                'permission_callback' => function () {
-                    return current_user_can( 'activate_plugins' );
-                },
+                'permission_callback' => array( $this, 'can_send_feedback' ),
                 'args'                => array(
                     'reason'    => array( 'required' => true, 'type' => 'string', 'enum' => self::REASONS ),
                     'details'   => array( 'type' => 'string', 'default' => '' ),
@@ -1522,6 +1518,19 @@ if ( ! class_exists( 'WordPlus_SDK_Tracking' ) ) {
                     'snooze'    => array( 'type' => 'integer', 'default' => 0 ),
                 ),
             ) );
+        }
+
+        public function can_choose_route( $request )
+        {
+            $attributes = is_object( $request ) && method_exists( $request, 'get_attributes' ) ? (array) $request->get_attributes() : array();
+            $product    = isset( $attributes['wordplus_product'] ) ? $attributes['wordplus_product'] : null;
+
+            return $product instanceof WordPlus_SDK_Product && $this->asks( $product ) && $this->can_choose( $product );
+        }
+
+        public function can_send_feedback()
+        {
+            return current_user_can( 'activate_plugins' );
         }
 
         public function rest_choose( WordPlus_SDK_Product $product, $action, $permissions )

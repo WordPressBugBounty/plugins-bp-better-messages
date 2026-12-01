@@ -114,7 +114,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
 
             return array(
                 'person'     => (int) $raw['person'],
-                'ip'         => (string) @inet_ntop( $raw['ip'] ), // phpcs:ignore
+                'ip'         => (string) @inet_ntop( $raw['ip'] ),
                 'country'    => (string) $raw['country'],
                 'region'     => (string) $raw['region'],
                 'city'       => (string) $raw['city'],
@@ -133,7 +133,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return null;
             }
 
-            $raw = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$this->table()} WHERE person = %d AND ip = %s", (int) $person, inet_pton( $ip ) ), ARRAY_A );
+            $raw = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d AND ip = %s", (int) $person, inet_pton( $ip ) ), ARRAY_A );
 
             return self::row( $raw );
         }
@@ -149,7 +149,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             $sealed = isset( $row['sealed'] ) ? (string) $row['sealed'] : '';
 
             return false !== $wpdb->query( $wpdb->prepare(
-                "INSERT IGNORE INTO {$this->table()} ( person, ip, country, region, city, first_seen, last_seen, seen, sealed ) VALUES ( %d, %s, %s, %s, %s, %s, %s, 1, NULLIF( %s, '' ) )",
+                "INSERT IGNORE INTO {$wpdb->prefix}wordplus_addresses ( person, ip, country, region, city, first_seen, last_seen, seen, sealed ) VALUES ( %d, %s, %s, %s, %s, %s, %s, 1, NULLIF( %s, '' ) )",
                 (int) $row['person'],
                 inet_pton( $row['ip'] ),
                 (string) $row['country'],
@@ -165,19 +165,19 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
         {
             global $wpdb;
 
-            $old = @inet_pton( (string) $ip ); // phpcs:ignore
-            $new = @inet_pton( (string) $row['ip'] ); // phpcs:ignore
+            $old = @inet_pton( (string) $ip );
+            $new = @inet_pton( (string) $row['ip'] );
 
             if ( false === $old || false === $new || ! $this->ready() ) {
                 return false;
             }
 
-            if ( $new !== $old && null !== $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$this->table()} WHERE person = %d AND ip = %s", (int) $person, $new ) ) ) {
-                return false !== $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->table()} WHERE person = %d AND ip = %s", (int) $person, $old ) );
+            if ( $new !== $old && null !== $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d AND ip = %s", (int) $person, $new ) ) ) {
+                return false !== $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d AND ip = %s", (int) $person, $old ) );
             }
 
             return false !== $wpdb->query( $wpdb->prepare(
-                "UPDATE {$this->table()} SET ip = %s, country = %s, region = %s, city = %s, sealed = NULLIF( %s, '' ) WHERE person = %d AND ip = %s",
+                "UPDATE {$wpdb->prefix}wordplus_addresses SET ip = %s, country = %s, region = %s, city = %s, sealed = NULLIF( %s, '' ) WHERE person = %d AND ip = %s",
                 $new,
                 (string) $row['country'],
                 (string) $row['region'],
@@ -193,7 +193,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             global $wpdb;
 
             $wpdb->query( $wpdb->prepare(
-                "UPDATE {$this->table()} SET last_seen = %s, seen = seen + 1,
+                "UPDATE {$wpdb->prefix}wordplus_addresses SET last_seen = %s, seen = seen + 1,
                  country = IF( country = '', %s, country ), region = IF( country = '' OR region = '', %s, region ), city = IF( country = '' OR city = '', %s, city )
                  WHERE person = %d AND ip = %s",
                 gmdate( 'Y-m-d H:i:s', (int) $time ),
@@ -213,7 +213,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return array();
             }
 
-            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$this->table()} WHERE person = %d ORDER BY last_seen DESC LIMIT %d", (int) $person, (int) $limit ), ARRAY_A );
+            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d ORDER BY last_seen DESC LIMIT %d", (int) $person, (int) $limit ), ARRAY_A );
 
             return array_values( array_filter( array_map( array( __CLASS__, 'row' ), (array) $rows ) ) );
         }
@@ -228,13 +228,15 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return array();
             }
 
-            $in   = implode( ',', $persons );
             $rows = $wpdb->get_results(
-                "SELECT a.* FROM {$this->table()} a
-                 INNER JOIN ( SELECT person, MAX( last_seen ) AS newest FROM {$this->table()} WHERE person IN ( {$in} ) GROUP BY person ) b
-                 ON a.person = b.person AND a.last_seen = b.newest",
+                $wpdb->prepare(
+                    "SELECT a.* FROM {$wpdb->prefix}wordplus_addresses a
+                     INNER JOIN ( SELECT person, MAX( last_seen ) AS newest FROM {$wpdb->prefix}wordplus_addresses WHERE person IN ( " . implode( ',', array_fill( 0, count( $persons ), '%d' ) ) . " ) GROUP BY person ) b
+                     ON a.person = b.person AND a.last_seen = b.newest",
+                    ...$persons
+                ),
                 ARRAY_A
-            ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            );
 
             $last = array();
 
@@ -257,17 +259,18 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return array();
             }
 
-            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT person FROM {$this->table()} WHERE ip = %s AND person <> %d ORDER BY last_seen DESC LIMIT %d", inet_pton( $ip ), (int) $person, (int) $limit ) ) );
+            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT person FROM {$wpdb->prefix}wordplus_addresses WHERE ip = %s AND person <> %d ORDER BY last_seen DESC LIMIT %d", inet_pton( $ip ), (int) $person, (int) $limit ) ) );
         }
 
         public function trim( $person, $keep )
         {
             global $wpdb;
 
-            $ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$this->table()} WHERE person = %d ORDER BY last_seen DESC LIMIT 1000 OFFSET %d", (int) $person, (int) $keep ) );
+            $ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d ORDER BY last_seen DESC LIMIT 1000 OFFSET %d", (int) $person, (int) $keep ) );
 
             if ( ! empty( $ids ) ) {
-                $wpdb->query( "DELETE FROM {$this->table()} WHERE id IN ( " . implode( ',', array_map( 'intval', $ids ) ) . ' )' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+                $ids = array_map( 'intval', $ids );
+                $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ' )', ...$ids ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             }
         }
 
@@ -279,7 +282,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return 0;
             }
 
-            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->table()} WHERE last_seen < %s LIMIT 5000", gmdate( 'Y-m-d H:i:s', (int) $before ) ) );
+            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE last_seen < %s LIMIT 5000", gmdate( 'Y-m-d H:i:s', (int) $before ) ) );
         }
 
         public function forget( $person )
@@ -287,7 +290,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             global $wpdb;
 
             if ( $this->exists() ) {
-                $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->table()} WHERE person = %d", (int) $person ) );
+                $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d", (int) $person ) );
             }
         }
 
@@ -296,7 +299,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             global $wpdb;
 
             if ( $this->exists() ) {
-                $wpdb->query( "TRUNCATE TABLE {$this->table()}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}wordplus_addresses" );
             }
         }
 
@@ -304,7 +307,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$this->table()}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}wordplus_addresses" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
             delete_option( self::SCHEMA_OPTION );
         }
     }
@@ -455,19 +458,14 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Memory' ) ) {
     }
 }
 
-if ( ! class_exists( 'WordPlus_SDK_Addresses_Sealed' ) ) {
-    final class WordPlus_SDK_Addresses_Sealed implements WordPlus_SDK_Addresses_Store
+if ( ! class_exists( 'WordPlus_SDK_Addresses_Kept' ) ) {
+    final class WordPlus_SDK_Addresses_Kept implements WordPlus_SDK_Addresses_Store
     {
-        const PURPOSE = 'address';
-
         private $store;
 
-        private $encryption;
-
-        public function __construct( WordPlus_SDK_Addresses_Store $store, $encryption = null )
+        public function __construct( WordPlus_SDK_Addresses_Store $store )
         {
-            $this->store      = $store;
-            $this->encryption = is_object( $encryption ) ? $encryption : null;
+            $this->store = $store;
         }
 
         public function inner()
@@ -475,76 +473,9 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Sealed' ) ) {
             return $this->store;
         }
 
-        public function sealing()
-        {
-            return null !== $this->encryption && $this->encryption->shares();
-        }
-
-        private static function canonical( $ip )
-        {
-            $binary = @inet_pton( (string) $ip ); // phpcs:ignore
-
-            return false === $binary ? '' : (string) inet_ntop( $binary );
-        }
-
-        public function alias( $ip )
-        {
-            $ip = self::canonical( $ip );
-
-            if ( '' === $ip || null === $this->encryption ) {
-                return '';
-            }
-
-            $hash = (string) $this->encryption->exact( WordPlus_SDK_Encryption::SHARED, $ip, self::PURPOSE );
-
-            return 32 === strlen( $hash ) ? (string) inet_ntop( (string) hex2bin( $hash ) ) : '';
-        }
-
         public function mark( $ip )
         {
-            $alias = $this->sealing() ? $this->alias( $ip ) : '';
-
-            return '' === $alias ? (string) $ip : $alias;
-        }
-
-        private static function context( $person )
-        {
-            return 'address:' . (int) $person;
-        }
-
-        private function pack( $person, array $row )
-        {
-            if ( null === $this->encryption ) {
-                return null;
-            }
-
-            return $this->encryption->seal( WordPlus_SDK_Encryption::SHARED, (string) wp_json_encode( array(
-                'ip'      => self::canonical( $row['ip'] ),
-                'country' => (string) $row['country'],
-                'region'  => (string) $row['region'],
-                'city'    => (string) $row['city'],
-            ) ), self::context( $person ) );
-        }
-
-        private function unpack( $person, $sealed )
-        {
-            if ( null === $this->encryption || ! WordPlus_SDK_Encryption::is_sealed( $sealed ) ) {
-                return null;
-            }
-
-            $plain = $this->encryption->open( WordPlus_SDK_Encryption::SHARED, $sealed, self::context( $person ) );
-            $data  = is_string( $plain ) ? json_decode( $plain, true ) : null;
-
-            if ( ! is_array( $data ) || empty( $data['ip'] ) || '' === self::canonical( $data['ip'] ) ) {
-                return null;
-            }
-
-            return array(
-                'ip'      => self::canonical( $data['ip'] ),
-                'country' => isset( $data['country'] ) ? (string) $data['country'] : '',
-                'region'  => isset( $data['region'] ) ? (string) $data['region'] : '',
-                'city'    => isset( $data['city'] ) ? (string) $data['city'] : '',
-            );
+            return (string) $ip;
         }
 
         private static function is_row_sealed( $row )
@@ -554,18 +485,8 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Sealed' ) ) {
 
         private function opened( $row )
         {
-            if ( ! is_array( $row ) ) {
+            if ( ! is_array( $row ) || self::is_row_sealed( $row ) ) {
                 return null;
-            }
-
-            if ( self::is_row_sealed( $row ) ) {
-                $held = $this->unpack( $row['person'], $row['sealed'] );
-
-                if ( null === $held ) {
-                    return null;
-                }
-
-                $row = array_merge( $row, $held );
             }
 
             unset( $row['sealed'] );
@@ -573,78 +494,19 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Sealed' ) ) {
             return $row;
         }
 
-        private function sealed_row( $person, $ip )
-        {
-            $alias = $this->alias( $ip );
-            $row   = '' === $alias ? null : $this->store->find( $person, $alias );
-
-            return self::is_row_sealed( $row ) ? $row : null;
-        }
-
         public function find( $person, $ip )
         {
-            $sealed = $this->sealed_row( $person, $ip );
-
-            if ( null !== $sealed ) {
-                $row = $this->opened( $sealed );
-
-                if ( null !== $row ) {
-                    return $row;
-                }
-            }
-
-            $row = $this->store->find( $person, $ip );
-
-            return self::is_row_sealed( $row ) ? null : $this->opened( $row );
+            return $this->opened( $this->store->find( $person, $ip ) );
         }
 
         public function insert( array $row )
         {
-            if ( $this->sealing() ) {
-                $alias  = $this->alias( $row['ip'] );
-                $sealed = '' === $alias ? null : $this->pack( $row['person'], $row );
-
-                if ( null !== $sealed ) {
-                    return $this->store->insert( array_merge( $row, array( 'ip' => $alias, 'country' => '', 'region' => '', 'city' => '', 'sealed' => $sealed ) ) );
-                }
-            }
-
             return $this->store->insert( $row );
         }
 
         public function touch( $person, $ip, $time, array $location )
         {
-            $sealed = $this->sealed_row( $person, $ip );
-
-            if ( null === $sealed ) {
-                $this->store->touch( $person, $ip, $time, $location );
-
-                return;
-            }
-
-            $alias = $sealed['ip'];
-
-            $this->store->touch( $person, $alias, $time, array( 'country' => '', 'region' => '', 'city' => '' ) );
-
-            if ( '' === (string) $location['country'] ) {
-                return;
-            }
-
-            $held = $this->unpack( $person, $sealed['sealed'] );
-
-            if ( null === $held || '' !== $held['country'] ) {
-                return;
-            }
-
-            $again = $this->pack( $person, array_merge( $held, array(
-                'country' => (string) $location['country'],
-                'region'  => (string) $location['region'],
-                'city'    => (string) $location['city'],
-            ) ) );
-
-            if ( null !== $again ) {
-                $this->store->replace( $person, $alias, array( 'ip' => $alias, 'country' => '', 'region' => '', 'city' => '', 'sealed' => $again ) );
-            }
+            $this->store->touch( $person, $ip, $time, $location );
         }
 
         public function of( $person, $limit )
@@ -659,8 +521,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Sealed' ) ) {
 
         public function others_on( $ip, $person, $limit )
         {
-            $alias  = $this->alias( $ip );
-            $others = '' === $alias ? array() : (array) $this->store->others_on( $alias, $person, $limit );
+            $others = array();
 
             foreach ( (array) $this->store->others_on( $ip, $person, $limit ) as $other ) {
                 if ( ! in_array( $other, $others, true ) ) {
@@ -695,49 +556,6 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Sealed' ) ) {
         {
             return $this->store->replace( $person, $ip, $row );
         }
-
-        public function convert( $mode, $person, $ip, array $row )
-        {
-            $sealed = isset( $row['sealed'] ) ? (string) $row['sealed'] : '';
-            $ip     = self::canonical( $ip );
-
-            if ( '' === $ip || null === $this->encryption ) {
-                return 'failed';
-            }
-
-            if ( 'seal' === $mode ) {
-                if ( '' === $sealed ) {
-                    $held = array( 'ip' => $ip, 'country' => (string) $row['country'], 'region' => (string) $row['region'], 'city' => (string) $row['city'] );
-                } else {
-                    if ( WordPlus_SDK_Encryption::sealed_with( $sealed ) === $this->encryption->key_id() ) {
-                        return 'skipped';
-                    }
-
-                    $held = $this->unpack( $person, $sealed );
-                }
-
-                $alias = null === $held ? '' : $this->alias( $held['ip'] );
-                $again = '' === $alias ? null : $this->pack( $person, $held );
-
-                if ( null === $again ) {
-                    return 'failed';
-                }
-
-                return $this->store->replace( $person, $ip, array( 'ip' => $alias, 'country' => '', 'region' => '', 'city' => '', 'sealed' => $again ) ) ? 'changed' : 'failed';
-            }
-
-            if ( '' === $sealed ) {
-                return 'skipped';
-            }
-
-            $held = $this->unpack( $person, $sealed );
-
-            if ( null === $held ) {
-                return 'failed';
-            }
-
-            return $this->store->replace( $person, $ip, array_merge( $held, array( 'sealed' => '' ) ) ) ? 'changed' : 'failed';
-        }
     }
 }
 
@@ -763,55 +581,28 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses' ) ) {
 
         public function use_store( WordPlus_SDK_Addresses_Store $store )
         {
-            $this->store = new WordPlus_SDK_Addresses_Sealed( $store, $this->sdk->encryption() );
+            $this->store = $this->over( $store );
         }
 
         private function store()
         {
             if ( null === $this->store ) {
-                $this->store = new WordPlus_SDK_Addresses_Sealed( new WordPlus_SDK_Addresses_Table(), $this->sdk->encryption() );
+                $this->store = $this->over( new WordPlus_SDK_Addresses_Table() );
             }
 
             return $this->store;
         }
 
-        public function encryption_collection()
+        private function over( WordPlus_SDK_Addresses_Store $store )
         {
-            $table = $this->store()->inner();
+            $sealing = method_exists( $this->sdk, 'own_sealing' ) ? $this->sdk->own_sealing( 'addresses', $store ) : null;
 
-            if ( ! $table instanceof WordPlus_SDK_Addresses_Table || ! $table->ready() ) {
-                return null;
-            }
-
-            return array(
-                'label'  => _x( 'IP addresses of guests and members with their locations', 'Encryption', 'wordplus-sdk' ),
-                'table'  => $table->table(),
-                'key'    => 'id',
-                'select' => array( 'person', 'ip', 'country', 'region', 'city', 'sealed' ),
-                'handle' => array( $this, 'encryption_row' ),
-            );
+            return $sealing instanceof WordPlus_SDK_Addresses_Store ? $sealing : new WordPlus_SDK_Addresses_Kept( $store );
         }
 
-        public function encryption_row( $mode, $row )
+        public function table()
         {
-            $ip = (string) @inet_ntop( (string) $row->ip ); // phpcs:ignore
-
-            if ( '' === $ip ) {
-                return 'failed';
-            }
-
-            $result = $this->store()->convert( $mode, (int) $row->person, $ip, array(
-                'country' => (string) $row->country,
-                'region'  => (string) $row->region,
-                'city'    => (string) $row->city,
-                'sealed'  => (string) $row->sealed,
-            ) );
-
-            if ( 'changed' === $result && (int) $row->person > 0 ) {
-                delete_user_meta( (int) $row->person, self::META );
-            }
-
-            return $result;
+            return $this->store()->inner();
         }
 
         private function geo()
@@ -1029,6 +820,27 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses' ) ) {
             return '<img src="' . esc_url( $this->geo()->flags_url() . strtolower( $row['country'] ) . '.svg' ) . '" alt="" width="16" height="12" style="vertical-align:middle;margin-right:6px;border-radius:2px" loading="lazy" /> ' . esc_html( $place );
         }
 
+        private static function rows_html()
+        {
+            return array(
+                'tr'   => array( 'class' => true ),
+                'th'   => array( 'scope' => true ),
+                'td'   => array(),
+                'p'    => array( 'class' => true ),
+                'span' => array( 'class' => true ),
+                'code' => array(),
+                'a'    => array( 'href' => true ),
+                'img'  => array(
+                    'src'     => true,
+                    'alt'     => true,
+                    'width'   => true,
+                    'height'  => true,
+                    'style'   => true,
+                    'loading' => true,
+                ),
+            );
+        }
+
         private function draws_profile( $user )
         {
             if ( ! is_object( $user ) || ! $this->can_view() || ! $this->geo() || ! $this->geo()->keeps_addresses() ) {
@@ -1047,7 +859,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses' ) ) {
             $last = $this->last( (int) $user->ID );
             $all  = ' <a href="#wordplus-addresses">' . esc_html__( 'All addresses', 'wordplus-sdk' ) . '</a>';
 
-            echo '<tr class="wordplus-profile-location"><th scope="row">' . esc_html__( 'Location', 'wordplus-sdk' ) . '</th><td>' . ( $last ? $this->location_html( $last ) : '—' ) . '<p class="description">' . esc_html__( 'Where this user last connected from. Visible to administrators only', 'wordplus-sdk' ) . '</p></td></tr>';
+            echo wp_kses( '<tr class="wordplus-profile-location"><th scope="row">' . esc_html__( 'Location', 'wordplus-sdk' ) . '</th><td>' . ( $last ? $this->location_html( $last ) : '—' ) . '<p class="description">' . esc_html__( 'Where this user last connected from. Visible to administrators only', 'wordplus-sdk' ) . '</p></td></tr>', self::rows_html() );
 
             if ( ! $last ) {
                 echo '<tr class="wordplus-profile-address"><th scope="row">' . esc_html__( 'Last address', 'wordplus-sdk' ) . '</th><td>—</td></tr>';
@@ -1058,7 +870,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses' ) ) {
             /* translators: %s: a date and time */
             $seen = sprintf( __( 'last seen %s', 'wordplus-sdk' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $last['last_seen'] ) );
 
-            echo '<tr class="wordplus-profile-address"><th scope="row">' . esc_html__( 'Last address', 'wordplus-sdk' ) . '</th><td><code>' . esc_html( $last['ip'] ) . '</code> <span class="description">' . esc_html( $seen ) . '</span>' . $all . '</td></tr>';
+            echo wp_kses( '<tr class="wordplus-profile-address"><th scope="row">' . esc_html__( 'Last address', 'wordplus-sdk' ) . '</th><td><code>' . esc_html( $last['ip'] ) . '</code> <span class="description">' . esc_html( $seen ) . '</span>' . $all . '</td></tr>', self::rows_html() );
         }
 
         public function profile_box( $user )
@@ -1094,7 +906,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses' ) ) {
                     }
                 }
 
-                echo '<tr><td><code>' . esc_html( $row['ip'] ) . '</code></td><td>' . $this->location_html( $row ) . '</td><td>' . esc_html( wp_date( $format, $row['first_seen'] ) ) . '</td><td>' . esc_html( wp_date( $format, $row['last_seen'] ) ) . '</td><td>' . ( $others ? implode( ', ', $others ) : '—' ) . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput
+                echo wp_kses( '<tr><td><code>' . esc_html( $row['ip'] ) . '</code></td><td>' . $this->location_html( $row ) . '</td><td>' . esc_html( wp_date( $format, $row['first_seen'] ) ) . '</td><td>' . esc_html( wp_date( $format, $row['last_seen'] ) ) . '</td><td>' . ( $others ? implode( ', ', $others ) : '—' ) . '</td></tr>', self::rows_html() );
             }
 
             echo '</tbody></table>';

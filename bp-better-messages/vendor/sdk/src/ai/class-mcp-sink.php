@@ -26,7 +26,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Sink' ) ) {
 
         public function __construct( $limit, $wanted )
         {
-            $this->stream = \WordPlusSDK\GuzzleHttp\Psr7\Utils::streamFor( fopen( 'php://temp', 'w+b' ) );
+            $this->stream = \WordPlusSDK\GuzzleHttp\Psr7\Utils::streamFor( '' );
             $this->limit  = (int) $limit;
             $this->wanted = $wanted;
         }
@@ -125,7 +125,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Sink' ) ) {
 
         public function __construct()
         {
-            $this->stream = \WordPlusSDK\GuzzleHttp\Psr7\Utils::streamFor( fopen( 'php://temp', 'w+b' ) );
+            $this->stream = \WordPlusSDK\GuzzleHttp\Psr7\Utils::streamFor( '' );
         }
 
         public function seen()

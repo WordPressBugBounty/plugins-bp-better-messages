@@ -512,9 +512,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
                 return false;
             }
 
-            $highest = "SELECT COALESCE( MAX(id), 0 ) FROM {$wpdb->wordplus_visitors}";
-
-            if ( (int) $wpdb->get_var( $highest ) < $id ) {
+            if ( (int) $wpdb->get_var( "SELECT COALESCE( MAX(id), 0 ) FROM {$wpdb->wordplus_visitors}" ) < $id ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 $now = current_time( 'mysql', true );
 
                 $wpdb->query( $wpdb->prepare(
@@ -526,7 +524,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
                 ) );
             }
 
-            return (int) $wpdb->get_var( $highest ) >= $id;
+            return (int) $wpdb->get_var( "SELECT COALESCE( MAX(id), 0 ) FROM {$wpdb->wordplus_visitors}" ) >= $id; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         }
 
         public function insert_at( $number, $kind, $secret_hash )
@@ -557,15 +555,14 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
                 return 0;
             }
 
-            $now  = current_time( 'mysql', true );
-            $args = array();
+            $now   = current_time( 'mysql', true );
+            $added = 0;
 
             foreach ( $rows as $row ) {
-                array_push( $args, (int) $row[0], (string) $row[1], (string) $row[2], $now, $now );
+                $added += (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->wordplus_visitors} (number, kind, secret_hash, created_at, seen_at) VALUES (%d, %s, %s, %s, %s)", (int) $row[0], (string) $row[1], (string) $row[2], $now, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             }
 
-            // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-            return (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->wordplus_visitors} (number, kind, secret_hash, created_at, seen_at) VALUES " . implode( ', ', array_fill( 0, count( $rows ), '(%d, %s, %s, %s, %s)' ) ), ...$args ) );
+            return $added;
         }
 
         public function find( $number )

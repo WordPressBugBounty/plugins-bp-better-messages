@@ -229,6 +229,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 'onSiteNotification' => $functions->is_onsite_notification_enabled( $user_id ) ? '1' : '0',
                 'tabNotifications'   => $functions->is_tab_notification_enabled( $user_id ) ? '1' : '0',
                 'disableEnter'       => $functions->is_enter_to_send_enabled( $user_id ) ? '0' : '1',
+                'hidePresenceLines'  => $functions->get_user_meta( $user_id, 'bm_hide_presence_lines', true ) === 'yes' ? '1' : '0',
             );
         }
 

@@ -138,7 +138,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Endpoints' ) ) {
                     : self::refused( 'address', _x( 'Give the full address of the service, as http://localhost:11434/v1.', 'AI provider', 'wordplus-sdk' ) );
             }
 
-            $parts = parse_url( $base );
+            $parts = wp_parse_url( $base );
             if ( isset( $parts['query'] ) ) {
                 return self::refused( 'address', _x( 'Give the address with nothing after a question mark.', 'AI provider', 'wordplus-sdk' ) );
             }

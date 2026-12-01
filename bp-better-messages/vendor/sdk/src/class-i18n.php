@@ -14,6 +14,10 @@ if ( ! class_exists( 'WordPlus_SDK_I18n' ) ) {
 
         private $scripts;
 
+        private $taken = array();
+
+        private $others_read = false;
+
         private $inline = array();
 
         public function __construct( WordPlus_SDK $sdk )
@@ -89,6 +93,7 @@ if ( ! class_exists( 'WordPlus_SDK_I18n' ) ) {
 
         private function hash( $handle )
         {
+            $this->find( $handle );
             $hashes = $this->scripts( 'hashes' );
             $locale = $this->locale();
 
@@ -97,6 +102,7 @@ if ( ! class_exists( 'WordPlus_SDK_I18n' ) ) {
 
         private function data( $handle, $locale )
         {
+            $this->find( $handle );
             $strings = $this->scripts( 'strings' );
             $wanted  = array();
 
@@ -135,11 +141,71 @@ if ( ! class_exists( 'WordPlus_SDK_I18n' ) ) {
         private function scripts( $key )
         {
             if ( null === $this->scripts ) {
-                $file          = $this->sdk->path( 'languages/scripts.php' );
-                $this->scripts = is_readable( $file ) ? (array) include $file : array();
+                $this->scripts = array( 'hashes' => array(), 'strings' => array() );
+                $this->take( $this->sdk->path( 'languages/scripts.php' ) );
             }
 
             return isset( $this->scripts[ $key ] ) ? (array) $this->scripts[ $key ] : array();
+        }
+
+        private function find( $handle )
+        {
+            $this->scripts( 'strings' );
+
+            if ( $this->others_read || isset( $this->scripts['strings'][ $handle ] ) || $this->hashed( $handle ) ) {
+                return;
+            }
+
+            $this->others_read = true;
+            $copies            = isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? array_keys( $GLOBALS['wordplus_sdk_copies'] ) : array();
+
+            foreach ( $copies as $copy ) {
+                $this->take( rtrim( (string) $copy, '/' ) . '/languages/scripts.php' );
+            }
+        }
+
+        private function take( $file )
+        {
+            $file = (string) $file;
+
+            if ( isset( $this->taken[ $file ] ) || ! is_readable( $file ) ) {
+                return;
+            }
+
+            $this->taken[ $file ] = true;
+            $data                 = (array) include $file;
+            $strings              = isset( $data['strings'] ) && is_array( $data['strings'] ) ? $data['strings'] : array();
+            $hashes               = isset( $data['hashes'] ) && is_array( $data['hashes'] ) ? $data['hashes'] : array();
+            $handles              = array_keys( $strings );
+
+            foreach ( $hashes as $by_handle ) {
+                $handles = array_merge( $handles, array_keys( (array) $by_handle ) );
+            }
+
+            foreach ( array_unique( $handles ) as $handle ) {
+                if ( isset( $this->scripts['strings'][ $handle ] ) || $this->hashed( $handle ) ) {
+                    continue;
+                }
+                if ( isset( $strings[ $handle ] ) ) {
+                    $this->scripts['strings'][ $handle ] = $strings[ $handle ];
+                }
+                foreach ( $hashes as $locale => $by_handle ) {
+                    if ( isset( $by_handle[ $handle ] ) ) {
+                        $this->scripts['hashes'][ $locale ][ $handle ] = $by_handle[ $handle ];
+                    }
+                }
+            }
+        }
+
+        private function hashed( $handle )
+        {
+            foreach ( $this->scripts['hashes'] as $by_handle ) {
+                if ( isset( $by_handle[ $handle ] ) ) {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private function name( $handle )

@@ -6,7 +6,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
     {
         const MOST = 200;
 
-        const READABLE = " AND LEFT(text, 5) <> 'wpe1.'";
+        const SPACELESS = '[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]';
 
         private $owner;
 
@@ -59,14 +59,16 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
             global $wpdb;
 
             $table = $this->table();
-            $has   = (bool) $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", 'search' ) );
+            // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+            $has = (bool) $wpdb->get_row( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name = %s', $table, 'search' ) );
 
             if ( ! $has ) {
                 $suppress = $wpdb->suppress_errors();
-                $wpdb->query( "ALTER TABLE {$table} ADD FULLTEXT KEY search (title,text)" );
+                $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD FULLTEXT KEY search (title,text)', $table ) );
                 $wpdb->suppress_errors( $suppress );
-                $has = (bool) $wpdb->get_row( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", 'search' ) );
+                $has = (bool) $wpdb->get_row( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name = %s', $table, 'search' ) );
             }
+            // phpcs:enable
 
             update_option( (string) $this->owner->arg( 'fulltext_option' ), $has ? '1' : '0', true );
         }
@@ -79,15 +81,38 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
             return (bool) ( '' !== $filter ? apply_filters( $filter, $has ) : $has );
         }
 
-        public function drop( $where )
+        public function drop( $which )
         {
             global $wpdb;
 
-            $table = $this->table();
-            if ( $this->owner->call( 'seal_engine', array(), false ) ) {
-                $this->owner->call( 'unindex_passages', array( array_map( 'intval', (array) $wpdb->get_col( "SELECT id FROM {$table} WHERE {$where}" ) ) ) );
+            if ( ! is_array( $which ) ) {
+                return;
             }
-            $wpdb->query( "DELETE FROM {$table} WHERE {$where}" );
+
+            $sources = array_values( array_filter( array_map( 'strval', (array) ( isset( $which['sources'] ) ? $which['sources'] : array() ) ), 'strlen' ) );
+            if ( empty( $sources ) ) {
+                return;
+            }
+
+            $args = array_merge(
+                array( $this->table() ),
+                $sources,
+                array(
+                    array_key_exists( 'source_id', $which ) ? 1 : 0,
+                    (int) ( isset( $which['source_id'] ) ? $which['source_id'] : 0 ),
+                    array_key_exists( 'key', $which ) ? 1 : 0,
+                    mb_substr( (string) ( isset( $which['key'] ) ? $which['key'] : '' ), 0, 100 ),
+                    array_key_exists( 'before', $which ) ? 1 : 0,
+                    (string) ( ! empty( $which['before'] ) ? $which['before'] : '0000-00-00 00:00:00' ),
+                )
+            );
+
+            // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            if ( $this->owner->call( 'seal_engine', array(), false ) ) {
+                $this->owner->call( 'unindex_passages', array( array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE source IN (' . implode( ',', array_fill( 0, count( $sources ), '%s' ) ) . ') AND ( %d = 0 OR source_id = %d ) AND ( %d = 0 OR source_key = %s ) AND ( %d = 0 OR updated_at < %s )', $args ) ) ) ) );
+            }
+            $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE source IN (' . implode( ',', array_fill( 0, count( $sources ), '%s' ) ) . ') AND ( %d = 0 OR source_id = %d ) AND ( %d = 0 OR source_key = %s ) AND ( %d = 0 OR updated_at < %s )', $args ) );
+            // phpcs:enable
         }
 
         private function put( $source, $source_id, $key, $title, $url, $public, array $passages )
@@ -138,9 +163,12 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
 
         public function remove( $source, $source_id )
         {
-            global $wpdb;
-
-            $this->drop( $wpdb->prepare( 'source = %s AND source_id = %d', (string) $source, (int) $source_id ) );
+            $this->drop(
+                array(
+                    'sources'   => array( (string) $source ),
+                    'source_id' => (int) $source_id,
+                )
+            );
         }
 
         public function put_document( $source, array $document )
@@ -170,52 +198,57 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
 
         public function put_keyed( $source, $source_id, $key, $title, $url, array $sections )
         {
-            global $wpdb;
-
             $key = mb_substr( (string) $key, 0, 100 );
-            $this->drop( $wpdb->prepare( 'source = %s AND source_id = %d AND source_key = %s', (string) $source, (int) $source_id, $key ) );
+            $this->drop(
+                array(
+                    'sources'   => array( (string) $source ),
+                    'source_id' => (int) $source_id,
+                    'key'       => $key,
+                )
+            );
             $this->put( (string) $source, (int) $source_id, $key, (string) $title, (string) $url, false, WordPlus_SDK_Knowledge_Text::cut( $sections ) );
         }
 
         public function remove_key( $source, $key )
         {
-            global $wpdb;
-
-            $this->drop( $wpdb->prepare( 'source = %s AND source_key = %s', (string) $source, (string) $key ) );
+            $this->drop(
+                array(
+                    'sources' => array( (string) $source ),
+                    'key'     => (string) $key,
+                )
+            );
         }
 
         public function remove_keyed( $source, $source_id, $key )
         {
-            global $wpdb;
-
-            $this->drop( $wpdb->prepare( 'source = %s AND source_id = %d AND source_key = %s', (string) $source, (int) $source_id, mb_substr( (string) $key, 0, 100 ) ) );
+            $this->drop(
+                array(
+                    'sources'   => array( (string) $source ),
+                    'source_id' => (int) $source_id,
+                    'key'       => (string) $key,
+                )
+            );
         }
 
         public function keys( $source, $source_id )
         {
             global $wpdb;
 
-            $table = $this->table();
-
-            return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT source_key FROM {$table} WHERE source = %s AND source_id = %d", (string) $source, (int) $source_id ) ) );
+            return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT source_key FROM %i WHERE source = %s AND source_id = %d', $this->table(), (string) $source, (int) $source_id ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         }
 
         public function has_key( $source, $source_id, $key )
         {
             global $wpdb;
 
-            $table = $this->table();
-
-            return null !== $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$table} WHERE source = %s AND source_key = %s AND source_id = %d LIMIT 1", (string) $source, mb_substr( (string) $key, 0, 100 ), (int) $source_id ) );
+            return null !== $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i WHERE source = %s AND source_key = %s AND source_id = %d LIMIT 1', $this->table(), (string) $source, mb_substr( (string) $key, 0, 100 ), (int) $source_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         }
 
         public function count( $source, $source_id )
         {
             global $wpdb;
 
-            $table = $this->table();
-
-            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE source = %s AND source_id = %d", (string) $source, (int) $source_id ) );
+            return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE source = %s AND source_id = %d', $this->table(), (string) $source, (int) $source_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         }
 
         public function search( $query, $limit = 5, array $args = array() )
@@ -233,14 +266,14 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
                 return array();
             }
 
-            $only = isset( $args['only'] ) ? (string) $args['only'] : '';
-            if ( null !== $groups ) {
-                $clauses = array();
-                foreach ( $groups as $group ) {
-                    $clauses[] = "FIND_IN_SET('" . (int) $group . "', bases) > 0";
-                }
-                $only .= ' AND (' . implode( ' OR ', $clauses ) . ')';
+            $only = isset( $args['only'] ) ? $args['only'] : array();
+            if ( is_string( $only ) ) {
+                $only = self::only_of_clause( $only );
             }
+            if ( ! is_array( $only ) ) {
+                return array();
+            }
+            $only = self::only( $only, $groups );
 
             $fulltext = $fulltext && ! preg_match( '/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}]/u', (string) $query );
             $found    = $this->find( $db, $words, $only, 'all', $fulltext );
@@ -313,11 +346,63 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
             );
         }
 
-        private function find( $db, array $words, $only, $match, $fulltext )
+        private static function only( array $only, $groups )
         {
-            $table  = $this->table();
+            $sources = array_values( array_filter( array_map( 'strval', (array) ( isset( $only['sources'] ) ? $only['sources'] : array() ) ), 'strlen' ) );
+            $items   = array();
+            foreach ( (array) ( isset( $only['items'] ) ? $only['items'] : array() ) as $item ) {
+                if ( is_array( $item ) && isset( $item[0], $item[1] ) && '' !== (string) $item[0] ) {
+                    $items[] = (string) $item[0] . ':' . (int) $item[1];
+                }
+            }
+
+            return array(
+                'public'    => empty( $only['public'] ) ? 0 : 1,
+                'by_source' => empty( $sources ) ? 0 : 1,
+                'sources'   => empty( $sources ) ? array( '' ) : $sources,
+                'linked'    => empty( $only['linked'] ) ? 0 : 1,
+                'grouped'   => empty( $only['grouped'] ) ? 0 : 1,
+                'by_bases'  => null === $groups ? 0 : 1,
+                'bases'     => null === $groups ? '.*' : '(^|,)(' . implode( '|', array_map( 'intval', $groups ) ) . ')(,|$)',
+                'by_items'  => array_key_exists( 'items', $only ) ? 1 : 0,
+                'items'     => empty( $items ) ? array( '' ) : array_values( array_unique( $items ) ),
+            );
+        }
+
+        private static function filters( array $only )
+        {
+            return array_merge( array( $only['public'], $only['by_source'] ), $only['sources'], array( $only['linked'], $only['grouped'], $only['by_bases'], $only['bases'], $only['by_items'] ), $only['items'] );
+        }
+
+        private static function only_of_clause( $clause )
+        {
+            $clause = trim( (string) $clause );
+            if ( '' === $clause ) {
+                return array();
+            }
+
+            $item = "\\(source = '([a-z0-9_-]+)' AND source_id = ([0-9]+)\\)";
+            if ( ! preg_match( '/^AND \\(' . $item . '(?: OR ' . $item . ')*\\)$/', $clause ) ) {
+                return null;
+            }
+
+            preg_match_all( '/' . $item . '/', $clause, $found, PREG_SET_ORDER );
+
+            return array(
+                'items' => array_map(
+                    static function ( $match ) {
+                        return array( $match[1], (int) $match[2] );
+                    },
+                    $found
+                ),
+            );
+        }
+
+        private function find( $wpdb, array $words, array $only, $match, $fulltext )
+        {
             $strong = $this->strong( $words );
 
+            // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             if ( $fulltext && ! empty( $strong ) ) {
                 $terms = implode(
                     ' ',
@@ -328,26 +413,29 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
                         $strong
                     )
                 );
-                $rows  = $db->get_results( $db->prepare( "SELECT id, source, source_id, source_key, title, url, text, bases, MATCH(title, text) AGAINST (%s IN NATURAL LANGUAGE MODE) AS relevance FROM {$table} WHERE MATCH(title, text) AGAINST (%s IN BOOLEAN MODE){$only}" . self::READABLE . ' ORDER BY relevance DESC, id ASC LIMIT 200', implode( ' ', $strong ), $terms ), ARRAY_A );
+                $rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, source, source_id, source_key, title, url, text, bases, MATCH(title, text) AGAINST (%s IN NATURAL LANGUAGE MODE) AS relevance FROM %i WHERE MATCH(title, text) AGAINST (%s IN BOOLEAN MODE) AND ( %d = 0 OR public = 1 ) AND ( %d = 0 OR source IN (" . implode( ',', array_fill( 0, count( $only['sources'] ), '%s' ) ) . ") ) AND ( %d = 0 OR url <> '' ) AND ( %d = 0 OR bases <> '' ) AND ( %d = 0 OR bases REGEXP %s ) AND ( %d = 0 OR CONCAT( source, ':', source_id ) IN (" . implode( ',', array_fill( 0, count( $only['items'] ), '%s' ) ) . ") ) AND LEFT(text, 5) <> 'wpe1.' ORDER BY relevance DESC, id ASC LIMIT 200", array_merge( array( implode( ' ', $strong ), $this->table(), $terms ), self::filters( $only ) ) ), ARRAY_A );
             } else {
-                $clauses = array();
-                $values  = array();
-                foreach ( empty( $strong ) ? $words : $strong as $word ) {
-                    $like      = '%' . $db->esc_like( $word ) . '%';
-                    $clauses[] = '(title LIKE %s OR text LIKE %s)';
-                    $values[]  = $like;
-                    $values[]  = $like;
+                $slots = array();
+                foreach ( array_slice( array_pad( empty( $strong ) ? $words : $strong, 12, null ), 0, 12 ) as $word ) {
+                    $like = null === $word ? '' : '%' . $wpdb->esc_like( $word ) . '%';
+                    array_push( $slots, null === $word ? 0 : 1, $like, $like );
                 }
-                $where = implode( 'all' === $match ? ' AND ' : ' OR ', $clauses );
-                $rows  = $db->get_results( $db->prepare( "SELECT id, source, source_id, source_key, title, url, text, bases, 0 AS relevance FROM {$table} WHERE ({$where}){$only}" . self::READABLE . ' ORDER BY id ASC LIMIT 300', $values ), ARRAY_A );
+                $args = array_merge( array( $this->table() ), $slots, self::filters( $only ) );
+
+                if ( 'all' === $match ) {
+                    $rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, source, source_id, source_key, title, url, text, bases, 0 AS relevance FROM %i WHERE ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR title LIKE %s OR text LIKE %s ) AND ( %d = 0 OR public = 1 ) AND ( %d = 0 OR source IN (' . implode( ',', array_fill( 0, count( $only['sources'] ), '%s' ) ) . ") ) AND ( %d = 0 OR url <> '' ) AND ( %d = 0 OR bases <> '' ) AND ( %d = 0 OR bases REGEXP %s ) AND ( %d = 0 OR CONCAT( source, ':', source_id ) IN (" . implode( ',', array_fill( 0, count( $only['items'] ), '%s' ) ) . ") ) AND LEFT(text, 5) <> 'wpe1.' ORDER BY id ASC LIMIT 300", $args ), ARRAY_A );
+                } else {
+                    $rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, source, source_id, source_key, title, url, text, bases, 0 AS relevance FROM %i WHERE ( ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) OR ( %d = 1 AND ( title LIKE %s OR text LIKE %s ) ) ) AND ( %d = 0 OR public = 1 ) AND ( %d = 0 OR source IN (' . implode( ',', array_fill( 0, count( $only['sources'] ), '%s' ) ) . ") ) AND ( %d = 0 OR url <> '' ) AND ( %d = 0 OR bases <> '' ) AND ( %d = 0 OR bases REGEXP %s ) AND ( %d = 0 OR CONCAT( source, ':', source_id ) IN (" . implode( ',', array_fill( 0, count( $only['items'] ), '%s' ) ) . ") ) AND LEFT(text, 5) <> 'wpe1.' ORDER BY id ASC LIMIT 300", $args ), ARRAY_A );
+                }
             }
+            // phpcs:enable
 
             $out = array();
             foreach ( (array) $rows as $row ) {
                 $out[ (int) $row['id'] ] = $this->found( $row );
             }
 
-            foreach ( $this->find_sealed( $db, empty( $strong ) ? $words : $strong, $only, $match ) as $id => $row ) {
+            foreach ( $this->find_sealed( $wpdb, empty( $strong ) ? $words : $strong, $only, $match ) as $id => $row ) {
                 $out[ $id ] = $row;
             }
 
@@ -370,15 +458,15 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
             );
         }
 
-        private function find_sealed( $db, array $words, $only, $match )
+        private function find_sealed( $wpdb, array $words, array $only, $match )
         {
-            if ( ! class_exists( 'WordPlus_SDK_Encryption_Index' ) || ! $this->owner->call( 'seal_searching', array(), false ) ) {
+            if ( ! $this->owner->call( 'seal_searching', array(), false ) ) {
                 return array();
             }
 
             $ids = null;
             foreach ( $words as $word ) {
-                $some = (array) $this->owner->call( 'find_passages', array( preg_match( '/' . WordPlus_SDK_Encryption_Index::SPACELESS . '/u', (string) $word ) ? (string) $word : mb_substr( (string) $word, 0, 5 ) ), array() );
+                $some = (array) $this->owner->call( 'find_passages', array( preg_match( '/' . self::SPACELESS . '/u', (string) $word ) ? (string) $word : mb_substr( (string) $word, 0, 5 ) ), array() );
                 if ( 'all' === $match ) {
                     $ids = null === $ids ? $some : array_values( array_intersect( $ids, $some ) );
                     if ( empty( $ids ) ) {
@@ -392,10 +480,10 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
             $ids = array_values( array_unique( array_map( 'intval', (array) $ids ) ) );
             sort( $ids );
 
-            $table = $this->table();
-            $out   = array();
+            $out = array();
             foreach ( array_chunk( $ids, 500 ) as $chunk ) {
-                $rows = (array) $db->get_results( "SELECT id, source, source_id, source_key, title, url, text, bases, 0 AS relevance FROM {$table} WHERE id IN (" . implode( ',', $chunk ) . "){$only} AND LEFT(text, 5) = 'wpe1.' ORDER BY id ASC", ARRAY_A );
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, source, source_id, source_key, title, url, text, bases, 0 AS relevance FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $chunk ), '%d' ) ) . ') AND ( %d = 0 OR public = 1 ) AND ( %d = 0 OR source IN (' . implode( ',', array_fill( 0, count( $only['sources'] ), '%s' ) ) . ") ) AND ( %d = 0 OR url <> '' ) AND ( %d = 0 OR bases <> '' ) AND ( %d = 0 OR bases REGEXP %s ) AND ( %d = 0 OR CONCAT( source, ':', source_id ) IN (" . implode( ',', array_fill( 0, count( $only['items'] ), '%s' ) ) . ") ) AND LEFT(text, 5) = 'wpe1.' ORDER BY id ASC", array_merge( array( $this->table() ), $chunk, self::filters( $only ) ) ), ARRAY_A );
                 foreach ( $rows as $row ) {
                     $row = (array) $this->owner->call( 'open_passage', array( $row ), $row );
                     if ( $this->holds( $row['title'] . "\n" . $row['text'], $words, $match ) ) {
@@ -416,7 +504,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
 
             foreach ( $words as $word ) {
                 $word = $this->folded( (string) $word );
-                $has  = '' !== $word && false !== strpos( $text, preg_match( '/^' . WordPlus_SDK_Encryption_Index::SPACELESS . '/u', $word ) ? $word : ' ' . $word );
+                $has  = '' !== $word && false !== strpos( $text, preg_match( '/^' . self::SPACELESS . '/u', $word ) ? $word : ' ' . $word );
                 if ( 'all' === $match && ! $has ) {
                     return false;
                 }
@@ -430,7 +518,18 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
 
         private function folded( $text )
         {
-            $text = WordPlus_SDK_Encryption_Index::canonical( $text );
+            $text = (string) $text;
+            $text = (string) preg_replace( '/<!--.*?-->/s', ' ', $text );
+            $text = (string) preg_replace( '/<[^>]*>/', ' ', $text );
+            $text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+            if ( class_exists( 'Normalizer' ) ) {
+                $normal = Normalizer::normalize( $text, Normalizer::FORM_KC );
+                $text   = false === $normal || null === $normal ? $text : $normal;
+            }
+
+            $text = function_exists( 'mb_strtolower' ) ? mb_strtolower( $text, 'UTF-8' ) : strtolower( $text );
+            $text = trim( (string) preg_replace( '/[^\p{L}\p{N}\p{M}]+/u', ' ', $text ) );
 
             if ( class_exists( 'Normalizer' ) ) {
                 $apart = Normalizer::normalize( $text, Normalizer::FORM_D );

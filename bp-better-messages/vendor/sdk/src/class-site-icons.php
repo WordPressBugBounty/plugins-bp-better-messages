@@ -278,7 +278,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site_Icons' ) ) {
                 $ext = 'gif';
             }
 
-            if ( '' !== $ext && 'ico' !== $ext && function_exists( 'getimagesizefromstring' ) && false === @getimagesizefromstring( $bytes ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            if ( '' !== $ext && 'ico' !== $ext && function_exists( 'getimagesizefromstring' ) && false === @getimagesizefromstring( $bytes ) ) {
                 return '';
             }
 
@@ -342,7 +342,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site_Icons' ) ) {
             }
 
             $name = substr( md5( self::id( $plugin, $key ) . wp_salt( 'auth' ) ), 0, 16 ) . '-' . substr( md5( (string) $found['body'] ), 0, 10 ) . '.' . $found['ext'];
-            if ( false === file_put_contents( $folder . '/' . $name, (string) $found['body'] ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+            if ( false === file_put_contents( $folder . '/' . $name, (string) $found['body'] ) ) {
                 return self::refused( 'folder', _x( 'The icon could not be saved, as the uploads folder cannot be written to.', 'Site icons', 'wordplus-sdk' ) );
             }
 

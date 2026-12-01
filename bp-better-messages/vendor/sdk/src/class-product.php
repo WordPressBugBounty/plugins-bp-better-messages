@@ -14,6 +14,8 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
 
         private $upgrade = null;
 
+        private $support = null;
+
         private $trial = null;
 
         private $network = null;
@@ -280,6 +282,15 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
             }
 
             return false === $this->upgrade ? null : $this->upgrade;
+        }
+
+        public function support()
+        {
+            if ( null === $this->support ) {
+                $this->support = ! $this->licensing() && '' !== $this->page( 'contact' ) && WordPlus_SDK::instance()->load_support() ? new WordPlus_SDK_Support( $this ) : false;
+            }
+
+            return false === $this->support ? null : $this->support;
         }
 
         public function trial()

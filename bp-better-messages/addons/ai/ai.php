@@ -608,19 +608,23 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
         {
             $bot_id = (int) $bot_id;
 
-            if ( $bot_id <= 0 || ! self::available() || ! class_exists( 'Better_Messages_AI_Provider_Factory' ) || ! $this->bot_exists( $bot_id ) ) {
+            if ( $bot_id <= 0 || ! $this->bot_exists( $bot_id ) ) {
                 return false;
             }
 
-            $settings = $this->get_bot_settings( $bot_id );
+            $answers = false;
 
-            if ( (string) $settings['enabled'] !== '1' || empty( $settings['model'] ) ) {
-                return false;
+            if ( self::available() && class_exists( 'Better_Messages_AI_Provider_Factory' ) ) {
+                $settings = $this->get_bot_settings( $bot_id );
+
+                if ( (string) $settings['enabled'] === '1' && ! empty( $settings['model'] ) ) {
+                    $provider_id = ! empty( $settings['provider'] ) ? $settings['provider'] : 'openai';
+
+                    $answers = ! empty( $settings['apiKey'] ) || Better_Messages_AI_Provider_Factory::has_key( $provider_id, $bot_id );
+                }
             }
 
-            $provider_id = ! empty( $settings['provider'] ) ? $settings['provider'] : 'openai';
-
-            return ! empty( $settings['apiKey'] ) || Better_Messages_AI_Provider_Factory::has_key( $provider_id, $bot_id );
+            return (bool) apply_filters( 'better_messages_ai_bot_online', $answers, $bot_id );
         }
 
         private $bot_users = null;

@@ -46,6 +46,12 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
 
         const SITEMAPS = 20;
 
+        const LISTS = 20;
+
+        const LIST_WITH = 2;
+
+        const UNSURE = 3;
+
         const AGAIN = 72000;
 
         const READ_WITH = 3;
@@ -209,6 +215,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
                 'list'      => array(),
                 'left'      => 0,
                 'failed'    => 0,
+                'unsure'    => 0,
             );
         }
 
@@ -465,12 +472,13 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
 
             $number = (int) $source['number'];
             $listed = 'text' === $state['kind'] ? array() : $this->listed( $number );
+            $asked  = ! empty( $listed ) && self::LIST_WITH === (int) ( $state['list']['with'] ?? 1 );
             $got    = $reader->fetch(
                 $url,
                 array(
                     'bytes'    => self::LIST_BYTES,
-                    'etag'     => ! empty( $listed ) ? (string) ( $state['list']['etag'] ?? '' ) : '',
-                    'modified' => ! empty( $listed ) ? (string) ( $state['list']['modified'] ?? '' ) : '',
+                    'etag'     => $asked ? (string) ( $state['list']['etag'] ?? '' ) : '',
+                    'modified' => $asked ? (string) ( $state['list']['modified'] ?? '' ) : '',
                 )
             );
 
@@ -478,7 +486,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
                 return $this->failed( $state, $got->get_error_message() );
             }
 
-            if ( 304 === $got['status'] && ! empty( $listed ) ) {
+            if ( 304 === $got['status'] && $asked ) {
                 unset( $state['_queue'] );
                 $state['total'] = count( $this->queue( $number, $source, $state ) );
                 $state['phase'] = 'pages';
@@ -495,6 +503,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
             $state['list'] = array(
                 'etag'     => $got['etag'],
                 'modified' => $got['modified'],
+                'with'     => self::LIST_WITH,
             );
 
             if ( 'text' === $kind ) {
@@ -511,6 +520,20 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
             if ( 'llms' === $kind ) {
                 $state['title'] = $list['title'];
             }
+            if ( $list['lists'] > 0 || $list['unsure'] ) {
+                $state['list']['etag']     = '';
+                $state['list']['modified'] = '';
+            }
+
+            if ( $list['unsure'] && ! empty( $listed ) && (int) $state['unsure'] < self::UNSURE ) {
+                ++$state['unsure'];
+                ++$state['failed'];
+                unset( $state['_queue'] );
+                $state['total'] = count( $this->queue( $number, $source, $state ) );
+                $state['phase'] = 'pages';
+                return $state;
+            }
+            $state['unsure'] = 0;
 
             $state['_listed'] = $list['pages'];
             unset( $state['_queue'] );
@@ -537,25 +560,16 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
                 'pages'    => array(),
                 'optional' => 0,
                 'more'     => false,
+                'lists'    => 0,
+                'unsure'   => false,
             );
-            $extra = array();
 
             switch ( $kind ) {
                 case 'llms':
-                    $read         = WordPlus_SDK_Web_Reader::llms( $got['body'], $got['url'] );
+                    $lists        = array( (string) strtok( (string) $got['url'], '#' ) => 'list' );
+                    $read         = $this->llms_pages( $reader, $state, (string) $got['url'], (string) $got['url'], (string) $got['body'], $optional, $until, $lists, $out );
                     $out['title'] = mb_substr( sanitize_text_field( $read['title'] ), 0, 120 );
-                    $listed       = array();
-                    foreach ( $read['sections'] as $section ) {
-                        if ( empty( $section['optional'] ) ) {
-                            $listed = array_merge( $listed, array_column( (array) $section['links'], 'url' ) );
-                        } else {
-                            $extra = array_merge( $extra, array_column( (array) $section['links'], 'url' ) );
-                        }
-                    }
-                    $main            = $this->own_pages( $got['url'], $listed );
-                    $extra           = array_values( array_diff( $this->own_pages( $got['url'], $extra ), $main ) );
-                    $out['optional'] = count( $extra );
-                    $out['pages']    = $optional ? array_merge( $main, $extra ) : $main;
+                    $out['pages'] = $read['pages'];
                     return $out;
 
                 case 'sitemap':
@@ -569,6 +583,87 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
             $out['pages'] = $this->own_pages( $got['url'], $listed );
 
             return $out;
+        }
+
+        private function llms_pages( $reader, array &$state, string $root, string $url, string $body, bool $optional, float $until, array &$lists, array &$out ): array {
+            $read  = WordPlus_SDK_Web_Reader::llms( $body, $url );
+            $main  = array();
+            $extra = array();
+            foreach ( $read['sections'] as $section ) {
+                $links = array_column( (array) $section['links'], 'url' );
+                if ( empty( $section['optional'] ) ) {
+                    $main = array_merge( $main, $links );
+                } else {
+                    $extra = array_merge( $extra, $links );
+                }
+            }
+            $main             = $this->own_pages( $root, $main );
+            $extra            = array_values( array_diff( $this->own_pages( $root, $extra ), $main ) );
+            $out['optional'] += count( $extra );
+
+            $pages = array();
+            foreach ( $optional ? array_merge( $main, $extra ) : $main as $link ) {
+                $name = strtolower( basename( (string) wp_parse_url( $link, PHP_URL_PATH ) ) );
+                if ( preg_match( '/^llms[\w.-]*-full\.txt$/', $name ) ) {
+                    $list = (string) preg_replace( '/-full(\.txt)(?=\?|$)/i', '$1', $link );
+                    if ( 'list' !== $this->linked_list( $reader, $state, $root, $list, $optional, $until, $lists, $out, $pages ) ) {
+                        $pages[] = $link;
+                    }
+                } elseif ( preg_match( '/^llms[\w.-]*\.txt$/', $name ) ) {
+                    if ( 'text' === $this->linked_list( $reader, $state, $root, $link, $optional, $until, $lists, $out, $pages ) ) {
+                        $pages[] = $link;
+                    }
+                } else {
+                    $pages[] = $link;
+                }
+            }
+
+            return array(
+                'title' => (string) $read['title'],
+                'pages' => array_values( array_unique( $pages ) ),
+            );
+        }
+
+        private function linked_list( $reader, array &$state, string $root, string $url, bool $optional, float $until, array &$lists, array &$out, array &$pages ): string {
+            if ( isset( $lists[ $url ] ) ) {
+                return $lists[ $url ];
+            }
+            if ( count( $lists ) > self::LISTS ) {
+                return 'text';
+            }
+
+            $got = null;
+            if ( $until > 0 && microtime( true ) > $until ) {
+                $as = 'later';
+            } else {
+                $robots = $this->robots( $reader, $state, $url );
+                if ( is_wp_error( $robots ) ) {
+                    $as = 'later';
+                } elseif ( ! WordPlus_SDK_Web_Reader::allowed( $robots, $url ) ) {
+                    $as = 'gone';
+                } else {
+                    $got = $reader->fetch( $url, array( 'bytes' => self::LIST_BYTES ) );
+                    if ( is_wp_error( $got ) || $got['status'] >= 500 || in_array( $got['status'], array( 401, 403, 408, 429 ), true ) ) {
+                        $as = 'later';
+                    } elseif ( 200 !== $got['status'] ) {
+                        $as = 'gone';
+                    } else {
+                        $as = 'llms' === WordPlus_SDK_Web_Reader::kind( $got['url'], $got['body'], $got['type'] ) ? 'list' : 'text';
+                    }
+                }
+            }
+
+            $lists[ $url ] = $as;
+            if ( 'later' === $as ) {
+                $out['unsure'] = true;
+            }
+            if ( 'list' === $as ) {
+                ++$out['lists'];
+                $read  = $this->llms_pages( $reader, $state, $root, (string) $got['url'], (string) $got['body'], $optional, $until, $lists, $out );
+                $pages = array_merge( $pages, $read['pages'] );
+            }
+
+            return $as;
         }
 
         private function sitemap_pages( $reader, array &$state, array $got, float $until = 0.0, int $stop = 0, bool &$more = false ): array {

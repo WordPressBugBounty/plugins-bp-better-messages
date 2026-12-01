@@ -1061,7 +1061,9 @@ function _bm_js_translation_strings() {
     __('Encrypted conversation started', 'bp-better-messages');
     __('%1$s was added to the conversation by %2$s', 'bp-better-messages');
     __('%1$s were added to the conversation by %2$s', 'bp-better-messages');
+    __('entered the room', 'bp-better-messages');
     __('joined the conversation', 'bp-better-messages');
+    __('left the room', 'bp-better-messages');
     __('left the conversation', 'bp-better-messages');
     __('%s changed the conversation name', 'bp-better-messages');
     __('%1$s changed the subject to "%2$s"', 'bp-better-messages');
@@ -1497,7 +1499,9 @@ function _bm_js_translation_strings() {
     __('%1$s were banned by %2$s', 'bp-better-messages');
     __('%1$s was removed from the conversation by %2$s', 'bp-better-messages');
     __('%1$s were removed from the conversation by %2$s', 'bp-better-messages');
+    __('%s entered the room', 'bp-better-messages');
     __('%s joined the conversation', 'bp-better-messages');
+    __('%s left the room', 'bp-better-messages');
     __('%s left the conversation', 'bp-better-messages');
     _x('all', 'Mention of everyone in a conversation, after the @', 'bp-better-messages');
     _nx('%1$s & %2$s more', '%1$s & %2$s more', 1, 'Conversation name of a group without a subject', 'bp-better-messages');
@@ -2393,6 +2397,8 @@ function _bm_js_translation_strings() {
     _x('Post automated notices when users join or leave the chat room, when the subject changes, or when the cover image changes', 'Chat rooms settings page', 'bp-better-messages');
     _x('System Messages Types', 'Chat rooms settings page', 'bp-better-messages');
     _x('Choose which events post a notice in this chat room', 'Chat rooms settings page', 'bp-better-messages');
+    _x('Leave delay (seconds)', 'Chat rooms settings page', 'bp-better-messages');
+    _x('How long someone may be away before the room shows that they left. Back within it, no message is shown, as for a reload or the next page. 0 shows it at once, so every reload shows that they left and entered again', 'Chat rooms settings page', 'bp-better-messages');
     _x('Hide participants list', 'Chat rooms settings page', 'bp-better-messages');
     _x('Participants list button will be hidden from users who are not chat admins', 'Chat rooms settings page', 'bp-better-messages');
     _x('Hide participants count', 'Chat rooms settings page', 'bp-better-messages');
@@ -3254,6 +3260,8 @@ function _bm_js_translation_strings() {
     _x('The licence of this network is managed by its network administrator.', 'Settings page', 'bp-better-messages');
     _x('This site has an active WebSocket licence, but still runs the free version of the plugin.', 'Settings page', 'bp-better-messages');
     _x('Download the WebSocket version', 'Settings page', 'bp-better-messages');
+    _x('Presence-based chat rooms store no joined and left messages, because this site has not asked the WebSocket server for them for 15 minutes. It asks every minute through WP-Cron.', 'Settings page', 'bp-better-messages');
+    _x('Presence Rooms', 'Settings page', 'bp-better-messages');
     _x('In group calls now: %s', 'Settings page', 'bp-better-messages');
     _x('Credits pay for people above what this site includes in group calls, and for call recordings.', 'Settings page', 'bp-better-messages');
     _x('Plan credits left this month', 'Settings page', 'bp-better-messages');
@@ -3524,7 +3532,7 @@ function _bm_js_translation_strings() {
     _x('System Messages Types', 'Settings page', 'bp-better-messages');
     _x('Choose which events post a notice in the conversation', 'Settings page', 'bp-better-messages');
     _x('Tidy Up Joins and Leaves', 'Settings page', 'bp-better-messages');
-    _x('Joins and leaves in a row share one line, and someone who leaves and comes back before anyone writes leaves no line at all. Switch off to give every join and leave a line of its own', 'Settings page', 'bp-better-messages');
+    _x('Joins and leaves in a row share one line, and someone who leaves and comes back before anyone writes leaves no line at all. In a presence-based chat room every join and leave is shown, those in a row within 5 minutes on one line. Switch off to give every join and leave a line of its own', 'Settings page', 'bp-better-messages');
     _x('Skip Repeated Notices', 'Settings page', 'bp-better-messages');
     _x('Do not post the same notice about the same member again within this many seconds. Set to 0 to post every notice', 'Settings page', 'bp-better-messages');
     _x('Encrypt Realtime Delivery', 'Settings page', 'bp-better-messages');

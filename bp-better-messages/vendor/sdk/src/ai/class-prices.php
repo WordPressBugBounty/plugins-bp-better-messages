@@ -52,22 +52,11 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Prices' ) ) {
             return self::EVERY === $every ? self::EVERY : max( self::SHORTEST, $every ) - HOUR_IN_SECONDS;
         }
 
-        public function daily()
+        public function due()
         {
-            $sdk    = WordPlus_SDK::instance();
             $stored = $this->stored();
 
-            if ( empty( $stored['error'] ) && isset( $stored['checked'] ) && (int) $stored['checked'] > time() - $this->every() ) {
-                return null;
-            }
-
-            foreach ( $sdk->products_on( WordPlus_SDK::CLOUD ) as $product ) {
-                if ( $sdk->licence( $product )->is_active() ) {
-                    return $this->check();
-                }
-            }
-
-            return null;
+            return ! empty( $stored['error'] ) || ! isset( $stored['checked'] ) || (int) $stored['checked'] <= time() - $this->every();
         }
 
         public function check()

@@ -965,7 +965,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 return false;
             }
 
-            $version = 'origin' === $wpdb->get_var( "SHOW COLUMNS FROM {$table} LIKE 'origin'" ) ? self::SCHEMA : 1; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $version = 'origin' === $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'origin' ) ) ? self::SCHEMA : 1; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
             update_site_option( self::SCHEMA_OPTION, $version );
             $this->table_ready = true;
@@ -1154,28 +1154,14 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 return is_wp_error( $table ) ? $table : null;
             }
 
-            $rows = $this->read( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE id = %d AND blog_id IN (%d, 0)", (int) $id, get_current_blog_id() ) );
+            $rows = $this->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE id = %d AND blog_id IN (%d, 0)", (int) $id, get_current_blog_id() ) ) );
 
             return is_wp_error( $rows ) ? $rows : ( $rows ? $rows[0] : null );
         }
 
-        public function read( $sql )
+        public function read( $query )
         {
-            global $wpdb;
-
-            if ( method_exists( 'WordPlus_SDK', 'read' ) ) {
-                return WordPlus_SDK::read( $sql );
-            }
-
-            $quiet  = $wpdb->suppress_errors( true );
-            $result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-            $wpdb->suppress_errors( $quiet );
-
-            if ( false === $result ) {
-                return new WP_Error( 'wordplus_storage_read', '' !== (string) $wpdb->last_error ? (string) $wpdb->last_error : 'The database did not answer.' );
-            }
-
-            return (array) $wpdb->last_result;
+            return WordPlus_SDK::read( $query );
         }
 
         public function update_row( $id, array $fields )
@@ -2000,10 +1986,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 return is_wp_error( $table ) ? $table : 0;
             }
 
-            $rows = $this->read( $wpdb->prepare(
+            $rows = $this->read( fn () => $wpdb->query( $wpdb->prepare(
                 "SELECT COUNT(*) AS files FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND location = %s AND state IN ('stored','moving','pending_move','deleting','removing','delete_failed','uploading')",
                 get_current_blog_id(), (string) $location_id
-            ) );
+            ) ) );
 
             if ( is_wp_error( $rows ) ) {
                 return $rows;

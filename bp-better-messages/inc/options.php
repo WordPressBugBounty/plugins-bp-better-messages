@@ -1482,6 +1482,7 @@ class Better_Messages_Options
             'transcriptDownload'   => Better_Messages()->settings['transcriptDownload'] === '1' && Better_Messages_Transcripts()->kind_allowed( 'chat-room' ),
             'liveStream'           => $live_stream,
             'guestChat'            => Better_Messages()->guests->guest_access_enabled(),
+            'presenceLeaveDelay'   => Better_Messages_System_Messages()->presence_leave_grace(),
         );
 
         ?>

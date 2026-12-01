@@ -4,11 +4,11 @@
     Plugin Name: Better Messages
     Plugin URI: https://www.wordplus.org
     Description: Realtime private messaging system for WordPress
-    Version: 3.3.1
+    Version: 3.3.2
     Author: WordPlus
     Author URI: https://www.wordplus.org
     Requires PHP: 7.4
-    Requires at least: 5.9.0
+    Requires at least: 6.2
     License: GPLv3
     Text Domain: bp-better-messages
     Domain Path: /languages/
@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 if ( ! class_exists( 'Better_Messages' ) ) {
     class Better_Messages
     {
-        public  $version = '3.3.1';
+        public  $version = '3.3.2';
 
         public  $db_version = '3.0.0';
 
@@ -888,7 +888,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             'notificationSoundUrl', 'sentSoundUrl', 'callSoundUrl', 'dialingSoundUrl', 'groupCallSoundUrl',
             'sprite', 'emojiDataUrl', 'emojiHash',
             'loginUrl', 'registerUrl', 'adminUrl',
-            'total_unread', 'enableSound', 'enableSentSound', 'onSiteNotification', 'tabNotifications', 'disableEnter', 'callJoinNotice', 'callRecordingNotice',
+            'total_unread', 'enableSound', 'enableSentSound', 'onSiteNotification', 'tabNotifications', 'disableEnter', 'callJoinNotice', 'callRecordingNotice', 'hidePresenceLines',
             'realtime', 'friends', 'groups', 'courses', 'guests',
             'friendsLabels',
             'me', 'ukey',
@@ -1191,6 +1191,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'mobileOnsite'           => ( in_array($this->settings['mobileOnsiteLocation'], ['top', 'bottom'] ) ? $this->settings['mobileOnsiteLocation'] : 'auto' ),
                 'enableSound'            => $enableSound,
                 'enableSentSound'        => $enableSentSound,
+                'hidePresenceLines'      => ( get_current_user_id() > 0 && get_user_meta( get_current_user_id(), 'bm_hide_presence_lines', true ) === 'yes' ) ? '1' : '0',
                 'forceMentions'          => ( $this->settings['mentionsForceNotifications'] == '1' ? '1' : '0' ),
                 'muteDurations'          => Better_Messages_Notification_Levels::snooze_durations(),
                 'guests'                 => ( Better_Messages()->guests->guest_access_enabled() ? '1' : '0' ),

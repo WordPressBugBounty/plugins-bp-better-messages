@@ -224,7 +224,6 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
 
         public function routes()
         {
-            $manage = array( $this, 'can_manage' );
 
             $routes = array(
                 ''               => array( 'GET', 'rest_state' ),
@@ -243,7 +242,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                 register_rest_route( self::REST_NAMESPACE, '/storage' . $path, array(
                     'methods'             => $route[0],
                     'callback'            => array( $this, $route[1] ),
-                    'permission_callback' => $manage,
+                    'permission_callback' => array( $this, 'can_manage' ),
                 ) );
             }
 
@@ -251,7 +250,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Admin' ) ) {
                 register_rest_route( self::REST_NAMESPACE, '/storage/migration/' . $action, array(
                     'methods'             => 'POST',
                     'callback'            => array( $this, 'rest_migration_' . $action ),
-                    'permission_callback' => $manage,
+                    'permission_callback' => array( $this, 'can_manage' ),
                 ) );
             }
         }
