@@ -130,6 +130,23 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
             foreach ( $emails as $id => $email ) {
                 $post_args = bp_parse_args( $email, $defaults, 'install_email_' . $id );
 
+                $existing = get_posts( array(
+                    'post_type'        => bp_get_email_post_type(),
+                    'post_status'      => 'publish',
+                    'numberposts'      => 1,
+                    'fields'           => 'ids',
+                    'suppress_filters' => true,
+                    'tax_query'        => array( array(
+                        'taxonomy' => bp_get_email_tax_type(),
+                        'field'    => 'slug',
+                        'terms'    => $id,
+                    ) ),
+                ) );
+
+                if ( ! empty( $existing ) ) {
+                    continue;
+                }
+
                 $template = $this->get_page_by_title( $post_args[ 'post_title' ], OBJECT, bp_get_email_post_type() );
 
                 if ( $template ){
@@ -204,6 +221,165 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                     $email->set_content_html( trim( $this->without_subject_placeholder( $email->get_content_html() ) ) );
                 }
             }
+
+            if ( has_filter( 'better_messages_email_subject' ) ) {
+                $user_id = $to instanceof WP_User ? (int) $to->ID : ( is_numeric( $to ) ? (int) $to : 0 );
+                $user    = $user_id > 0 ? get_userdata( $user_id ) : false;
+                $final   = wp_specialchars_decode( (string) $email->get_subject( 'replace-tokens' ), ENT_QUOTES );
+
+                $filtered = apply_filters( 'better_messages_email_subject', $final, $user_id, isset( $tokens['thread.id'] ) ? (int) $tokens['thread.id'] : 0, array(
+                    'subject'       => isset( $tokens['subject'] ) ? (string) $tokens['subject'] : '',
+                    'sender_name'   => isset( $tokens['sender.name'] ) ? (string) $tokens['sender.name'] : '',
+                    'user_name'     => $user ? $this->email_plain_text( $user->display_name ) : '',
+                    'site_name'     => $this->email_plain_text( get_bloginfo( 'name' ) ),
+                    'content_level' => $this->email_content_level(),
+                    'counts'        => array(
+                        'unread'       => isset( $tokens['unread.count'] ) ? (int) $tokens['unread.count'] : 0,
+                        'missed_calls' => isset( $tokens['missed_calls.count'] ) ? (int) $tokens['missed_calls.count'] : 0,
+                    ),
+                    'template'      => 'buddypress',
+                ) );
+
+                if ( is_string( $filtered ) && trim( $filtered ) !== '' && $filtered !== $final ) {
+                    $email->set_subject( trim( $filtered ) );
+                }
+            }
+        }
+
+        const EMAIL_TEXT_PLACEHOLDERS = '/\{\{\{?(subject|sender_name|user_name|site_name|site_url|unread_count|missed_calls_count)\}\}\}?/';
+
+        const EMAIL_TEXT_NAMES = 'subject|sender_name|user_name|site_name|site_url|unread_count|missed_calls_count';
+
+        public function email_text_values( array $data ) {
+            $notice = isset( $data['content_level'] ) && $data['content_level'] === 'notice';
+            $counts = isset( $data['counts'] ) && is_array( $data['counts'] ) ? $data['counts'] : array();
+            $unread = isset( $counts['unread'] ) ? (int) $counts['unread'] : 0;
+            $missed = isset( $counts['missed_calls'] ) ? (int) $counts['missed_calls'] : 0;
+
+            return array(
+                'subject'            => $notice || ! isset( $data['subject'] ) ? '' : trim( (string) $data['subject'] ),
+                'sender_name'        => $notice || ! isset( $data['sender_name'] ) ? '' : $this->email_plain_text( $data['sender_name'] ),
+                'user_name'          => isset( $data['user_name'] ) ? $this->email_plain_text( $data['user_name'] ) : '',
+                'site_name'          => $this->email_plain_text( get_bloginfo( 'name' ) ),
+                'site_url'           => home_url(),
+                'unread_count'       => number_format_i18n( $unread ),
+                'missed_calls_count' => number_format_i18n( $missed ),
+                'raw_counts'         => array( 'unread_count' => $unread, 'missed_calls_count' => $missed ),
+            );
+        }
+
+        private function email_value_present( $name, array $values ) {
+            if ( isset( $values['raw_counts'][ $name ] ) ) {
+                return (int) $values['raw_counts'][ $name ] > 0;
+            }
+
+            return isset( $values[ $name ] ) && trim( (string) $values[ $name ] ) !== '';
+        }
+
+        public function email_sections( $text, array $values ) {
+            $text = (string) $text;
+
+            if ( strpos( $text, '{{' ) === false ) {
+                return $text;
+            }
+
+            $names   = self::EMAIL_TEXT_NAMES;
+            $section = '/\{\{([#^])(' . $names . ')\}\}((?:(?!\{\{[#^]\2\}\}).)*?)\{\{\/\2\}\}/s';
+
+            for ( $i = 0; $i < 20; $i++ ) {
+                $next = preg_replace_callback( $section, function ( $match ) use ( $values ) {
+                    return ( $match[1] === '#' ) === $this->email_value_present( $match[2], $values ) ? $match[3] : '';
+                }, $text );
+
+                if ( ! is_string( $next ) || $next === $text ) {
+                    break;
+                }
+
+                $text = $next;
+            }
+
+            $stray = preg_replace( '/\{\{[#^\/](?:' . $names . ')\}\}/', '', $text );
+
+            return is_string( $stray ) ? $stray : $text;
+        }
+
+        public function email_fill_text( $text, array $values, $html = false ) {
+            $filled = preg_replace_callback( self::EMAIL_TEXT_PLACEHOLDERS, function ( $match ) use ( $values, $html ) {
+                return $html ? esc_html( $values[ $match[1] ] ) : $values[ $match[1] ];
+            }, (string) $text );
+
+            return is_string( $filled ) ? $filled : (string) $text;
+        }
+
+        public function email_custom_text( $text, array $values, $html = false ) {
+            $text = $this->email_sections( (string) $text, $values );
+
+            if ( trim( $text ) === '' || ( $values['sender_name'] === '' && preg_match( '/\{\{\{?sender_name\}\}\}?/', $text ) ) ) {
+                return '';
+            }
+
+            if ( $values['subject'] === '' ) {
+                $text = $this->without_subject_placeholder( $text );
+            }
+
+            return trim( $this->email_fill_text( $text, $values, $html ) );
+        }
+
+        public function email_subject( array $data, $user_id, $thread_id, $settings = null ) {
+            $settings = null === $settings ? Better_Messages()->settings : $settings;
+            $values   = $this->email_text_values( $data );
+
+            if ( $values['subject'] !== '' ) {
+                $subject = sprintf( _x( 'You have unread messages: "%s"', 'Email notification header for non BuddyPress websites', 'bp-better-messages' ), $values['subject'] );
+            } else {
+                $subject = _x( 'You have unread messages', 'Email notification header for non BuddyPress websites', 'bp-better-messages' );
+            }
+
+            $custom = trim( (string) preg_replace( '/\s+/u', ' ', $this->email_custom_text( $this->email_subject_setting( $settings ), $values ) ) );
+
+            if ( $custom !== '' ) {
+                $subject = $custom;
+            }
+
+            $filtered = apply_filters( 'better_messages_email_subject', $subject, (int) $user_id, (int) $thread_id, array_merge( $data, $values, array(
+                'content_level' => isset( $data['content_level'] ) ? (string) $data['content_level'] : 'full',
+                'template'      => 'better-messages',
+            ) ) );
+
+            return is_string( $filtered ) && trim( $filtered ) !== '' ? trim( $filtered ) : $subject;
+        }
+
+        public function email_subject_setting( $settings = null ) {
+            $settings = null === $settings ? Better_Messages()->settings : $settings;
+            $value    = isset( $settings['emailSubject'] ) && is_string( $settings['emailSubject'] ) ? trim( sanitize_text_field( $settings['emailSubject'] ) ) : '';
+
+            return function_exists( 'mb_substr' ) ? mb_substr( $value, 0, 200 ) : substr( $value, 0, 200 );
+        }
+
+        private function email_sender_id( $messages, $members_only = false ) {
+            $counts = function ( $id ) use ( $members_only ) {
+                return $members_only ? $id > 0 : $id !== 0;
+            };
+
+            foreach ( array_reverse( (array) $messages ) as $message ) {
+                if ( $counts( (int) $message->sender_id ) ) {
+                    return (int) $message->sender_id;
+                }
+            }
+
+            foreach ( array_reverse( (array) $messages ) as $message ) {
+                $system_data = Better_Messages()->functions->get_message_meta( (int) $message->id, 'system_data', true );
+
+                if ( is_array( $system_data ) && isset( $system_data['user_id'] ) && $counts( (int) $system_data['user_id'] ) ) {
+                    return (int) $system_data['user_id'];
+                }
+            }
+
+            return 0;
+        }
+
+        private function email_sender_name( $sender_id ) {
+            return (int) $sender_id === 0 ? '' : $this->email_plain_text( Better_Messages()->functions->get_name( (int) $sender_id ) );
         }
 
         private function without_subject_placeholder( $text )
@@ -547,24 +723,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                                 $sender = false;
 
                                 if ( $use_buddypress_email ) {
-                                    $email_sender_id = 0;
-                                    foreach ( array_reverse($messages) as $_msg ) {
-                                        if ( (int) $_msg->sender_id > 0 ) {
-                                            $email_sender_id = (int) $_msg->sender_id;
-                                            break;
-                                        }
-                                    }
-
-                                    if ( $email_sender_id === 0 ) {
-                                        foreach ( array_reverse($messages) as $_msg ) {
-                                            $system_data = Better_Messages()->functions->get_message_meta( (int) $_msg->id, 'system_data', true );
-
-                                            if ( is_array( $system_data ) && isset( $system_data['user_id'] ) && (int) $system_data['user_id'] > 0 ) {
-                                                $email_sender_id = (int) $system_data['user_id'];
-                                                break;
-                                            }
-                                        }
-                                    }
+                                    $email_sender_id = $this->email_sender_id( $messages, true );
 
                                     $sender = $email_sender_id > 0 ? get_userdata( $email_sender_id ) : false;
 
@@ -583,7 +742,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                                                 'thread.id' => $thread_id,
                                                 'unread.count' => $withheld['counts']['unread'],
                                                 'missed_calls.count' => $withheld['counts']['missed_calls'],
-                                                'thread.url' => sanitize_url( Better_Messages()->functions->add_hash_arg( 'conversation/' . $thread_id, [], Better_Messages()->functions->get_link($user_id) ) ),
+                                                'thread.url' => sanitize_url( $this->email_conversation_url( $user_id, $thread_id ) ),
                                                 'subject' => $subject,
                                                 'unsubscribe' => sanitize_url(bp_email_get_unsubscribe_link(array(
                                                     'user_id' => $user_id,
@@ -605,15 +764,16 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                                         continue;
                                     }
 
-                                    $thread_url    = sanitize_url( apply_filters( 'better_messages_email_thread_url', Better_Messages()->functions->add_hash_arg('conversation/' . $thread_id, [], Better_Messages()->functions->get_link($user_id) ), $user_id, $thread_id ) );
+                                    $thread_url    = sanitize_url( apply_filters( 'better_messages_email_thread_url', $this->email_conversation_url( $user_id, $thread_id ), $user_id, $thread_id ) );
 
-                                    if( $subject !== '' ) {
-                                        $email_subject = sprintf(_x('You have unread messages: "%s"', 'Email notification header for non BuddyPress websites', 'bp-better-messages'), $subject);
-                                    } else {
-                                        $email_subject = _x('You have unread messages', 'Email notification header for non BuddyPress websites', 'bp-better-messages');
-                                    }
+                                    $sender_name   = $this->email_sender_name( $this->email_sender_id( $messages ) );
+                                    $email_subject = $this->email_subject( array_merge( $withheld, array(
+                                        'sender_name' => $sender_name,
+                                        'user_name'   => $user->display_name,
+                                    ) ), $user_id, $thread_id );
 
                                     $template_data = array_merge( $withheld, array(
+                                        'sender_name'     => $sender_name,
                                         'user_name'       => $user->display_name,
                                         'email_subject'   => $email_subject,
                                         'unread_footer'   => true,
@@ -667,6 +827,16 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 $this->is_sending_notifications = false;
                 $this->sending_thread_id = false;
             }
+        }
+
+        private function email_conversation_url( $user_id, $thread_id ) {
+            $room = Better_Messages()->chats->thread_room_link( $thread_id );
+
+            if ( $room !== '' ) {
+                return $room;
+            }
+
+            return Better_Messages()->functions->add_hash_arg( 'conversation/' . $thread_id, [], Better_Messages()->functions->get_link( $user_id ) );
         }
 
         private function email_recipient( $user_id ) {
@@ -905,7 +1075,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 }
             }
 
-            foreach ( array( 'emailHeaderText', 'emailFooterText', 'emailButtonText' ) as $key ) {
+            foreach ( array( 'emailHeaderText', 'emailFooterText', 'emailButtonText', 'emailSubject' ) as $key ) {
                 if ( isset( $draft[ $key ] ) && is_string( $draft[ $key ] ) ) {
                     $settings[ $key ] = sanitize_text_field( $draft[ $key ] );
                 }
@@ -1097,10 +1267,10 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
             $subject     = __( 'Test Conversation', 'bp-better-messages' );
             $time_format = get_option( 'time_format' );
 
-            return $this->email_with_counts( $this->email_withhold( array(
+            $data = $this->email_with_counts( $this->email_withhold( array(
                 'user_name'       => $user->display_name,
                 'subject'         => $subject,
-                'email_subject'   => sprintf( _x( 'You have unread messages: "%s"', 'Email notification header for non BuddyPress websites', 'bp-better-messages' ), $subject ),
+                'sender_name'     => 'John Doe',
                 'messages_html'   => $this->get_test_messages_html(),
                 'messages_raw'    => __( 'Hello! This is a test message to preview how your emails will look.', 'bp-better-messages' ),
                 'blocks'          => array(
@@ -1123,6 +1293,10 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 'thread_url'      => home_url(),
                 'unsubscribe_url' => $unsubscribe_url,
             ), $this->email_content_level( $settings ) ), array( 'unread' => 5, 'missed_calls' => empty( Better_Messages()->calls ) ? 0 : 1 ) );
+
+            $data['email_subject'] = $this->email_subject( $data, (int) $user->ID, 0, $settings );
+
+            return $data;
         }
 
         public function get_email_template( $data ) {
@@ -1179,7 +1353,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 $footer[] = array( 'text' => sprintf( _x( 'You are receiving this email because you have unread messages on %s', 'Email footer', 'bp-better-messages' ), $site ) );
             }
 
-            $links = array( array( 'label' => $this->email_footer_text( $settings ), 'url' => home_url() ) );
+            $links = array( array( 'label' => $this->email_footer_text( $settings, $data ), 'url' => home_url() ) );
 
             if ( ! empty( $data['unsubscribe_url'] ) ) {
                 $links[] = array( 'label' => _x( 'Unsubscribe', 'Email footer', 'bp-better-messages' ), 'url' => $data['unsubscribe_url'] );
@@ -1310,28 +1484,16 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
         }
 
         private function email_header_text( $data, $settings ) {
-            $header_text = ! empty( $settings['emailHeaderText'] ) ? $settings['emailHeaderText'] : '';
+            $header_text = $this->email_custom_text( isset( $settings['emailHeaderText'] ) ? $settings['emailHeaderText'] : '', $this->email_text_values( $data ) );
             $user_name   = isset( $data['user_name'] ) ? (string) $data['user_name'] : '';
 
-            if ( empty( $header_text ) ) {
-                return sprintf( __( 'Hi %s,', 'bp-better-messages' ), $user_name );
-            }
-
-            return str_replace( '{{user_name}}', $user_name, $header_text );
+            return $header_text !== '' ? $header_text : sprintf( __( 'Hi %s,', 'bp-better-messages' ), $user_name );
         }
 
-        private function email_footer_text( $settings ) {
-            $footer_text = ! empty( $settings['emailFooterText'] ) ? $settings['emailFooterText'] : '';
+        private function email_footer_text( $settings, $data = array() ) {
+            $footer_text = $this->email_custom_text( isset( $settings['emailFooterText'] ) ? $settings['emailFooterText'] : '', $this->email_text_values( $data ) );
 
-            if ( empty( $footer_text ) ) {
-                return wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
-            }
-
-            return str_replace(
-                array( '{{site_name}}', '{{site_url}}' ),
-                array( get_bloginfo( 'name' ), home_url() ),
-                $footer_text
-            );
+            return $footer_text !== '' ? $footer_text : wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
         }
 
         const EMAIL_COLORS = array(
@@ -1635,20 +1797,16 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 $button_text = (string) $data['button_text'];
             }
 
-            if ( empty( $header_text ) ) {
+            $values      = $this->email_text_values( $data );
+            $header_text = $this->email_custom_text( $header_text, $values );
+            $footer_text = $this->email_custom_text( $footer_text, $values );
+
+            if ( $header_text === '' ) {
                 $header_text = sprintf( __( 'Hi %s,', 'bp-better-messages' ), $data['user_name'] );
-            } else {
-                $header_text = str_replace( '{{user_name}}', $data['user_name'], $header_text );
             }
 
-            if ( empty( $footer_text ) ) {
+            if ( $footer_text === '' ) {
                 $footer_text = get_bloginfo( 'name' );
-            } else {
-                $footer_text = str_replace(
-                    array( '{{site_name}}', '{{site_url}}' ),
-                    array( get_bloginfo( 'name' ), home_url() ),
-                    $footer_text
-                );
             }
 
             $logo_html = '';
@@ -1755,6 +1913,9 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
             $template = null === $template ? Better_Messages_Options()->get_email_custom_html() : (string) $template;
             $settings = null === $settings ? Better_Messages()->settings : $settings;
 
+            $values   = $this->email_text_values( $data );
+            $template = $this->email_sections( $template, $values );
+
             if ( $data['subject'] === '' ) {
                 $template = $this->without_subject_placeholder( $template );
             }
@@ -1777,22 +1938,14 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 $unsubscribe_link = '<a href="' . esc_url( $data['unsubscribe_url'] ) . '" style="color: inherit; text-decoration: underline;">' . esc_html_x( 'Unsubscribe', 'Email footer', 'bp-better-messages' ) . '</a>';
             }
 
-            $header_text = ! empty( $settings['emailHeaderText'] ) ? $settings['emailHeaderText'] : '';
-            if ( empty( $header_text ) ) {
-                $header_text = sprintf( __( 'Hi %s,', 'bp-better-messages' ), $data['user_name'] );
-            } else {
-                $header_text = str_replace( '{{user_name}}', $data['user_name'], $header_text );
+            $header_text = $this->email_custom_text( isset( $settings['emailHeaderText'] ) ? $settings['emailHeaderText'] : '', $values, true );
+            if ( $header_text === '' ) {
+                $header_text = sprintf( __( 'Hi %s,', 'bp-better-messages' ), esc_html( $values['user_name'] ) );
             }
 
-            $footer_text = ! empty( $settings['emailFooterText'] ) ? $settings['emailFooterText'] : '';
-            if ( empty( $footer_text ) ) {
-                $footer_text = get_bloginfo( 'name' );
-            } else {
-                $footer_text = str_replace(
-                    array( '{{site_name}}', '{{site_url}}' ),
-                    array( get_bloginfo( 'name' ), home_url() ),
-                    $footer_text
-                );
+            $footer_text = $this->email_custom_text( isset( $settings['emailFooterText'] ) ? $settings['emailFooterText'] : '', $values, true );
+            if ( $footer_text === '' ) {
+                $footer_text = esc_html( $values['site_name'] );
             }
 
             $logo_html = '';
@@ -1806,11 +1959,12 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
             }
 
             $replacements = array(
-                '{{site_name}}'        => get_bloginfo( 'name' ),
-                '{{site_url}}'         => home_url(),
-                '{{user_name}}'        => $data['user_name'],
-                '{{subject}}'          => $data['subject'],
-                '{{email_subject}}'    => $data['email_subject'],
+                '{{site_name}}'        => esc_html( $values['site_name'] ),
+                '{{site_url}}'         => esc_url( $values['site_url'] ),
+                '{{user_name}}'        => esc_html( $values['user_name'] ),
+                '{{sender_name}}'      => esc_html( $values['sender_name'] ),
+                '{{subject}}'          => esc_html( $values['subject'] ),
+                '{{email_subject}}'    => esc_html( (string) $data['email_subject'] ),
                 '{{messages_html}}'    => $data['messages_html'],
                 '{{thread_url}}'       => $data['thread_url'],
                 '{{unsubscribe_url}}'  => isset( $data['unsubscribe_url'] ) ? $data['unsubscribe_url'] : '',
@@ -1826,14 +1980,14 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 '{{unsubscribe_link}}' => $unsubscribe_link,
                 '{{messages_chat_html}}' => $email ? $email->blocks_html( $blocks, $palette ) : ( isset( $data['messages_html'] ) ? $data['messages_html'] : '' ),
                 '{{stats_html}}'       => $email && $stats ? $email->blocks_html( array( $stats ), $palette ) : '',
-                '{{unread_count}}'     => isset( $data['counts'] ) ? number_format_i18n( $data['counts']['unread'] ) : '0',
-                '{{missed_calls_count}}' => isset( $data['counts'] ) ? number_format_i18n( $data['counts']['missed_calls'] ) : '0',
+                '{{unread_count}}'     => esc_html( $values['unread_count'] ),
+                '{{missed_calls_count}}' => esc_html( $values['missed_calls_count'] ),
                 '{{heading}}'          => esc_html( $intro[0] ),
                 '{{subheading}}'       => esc_html( $intro[1] ),
                 '{{preheader}}'        => esc_html( isset( $data['preheader'] ) ? (string) $data['preheader'] : $this->email_preheader( $blocks ) ),
             );
 
-            return str_replace( array_keys( $replacements ), array_values( $replacements ), $template );
+            return strtr( $template, $replacements );
         }
 
         private function adjust_brightness( $hex, $steps ) {

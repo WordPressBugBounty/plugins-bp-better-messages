@@ -110,6 +110,10 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
                 $this->flush_gif_cache();
             }
 
+            if ( isset( $differed['emojiSet'] ) && current_user_can( 'manage_options' ) && method_exists( $this->emoji(), 'fetch_data' ) ) {
+                $this->emoji()->fetch_data( (string) $differed['emojiSet'], 15 );
+            }
+
             if ( $emoji ) {
                 $this->emoji()->delete_data();
             }
@@ -405,15 +409,10 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
             register_rest_route( self::REST_NAMESPACE, '/pickers/emoji-index', array(
                 'methods'             => 'GET',
                 'callback'            => array( $this, 'rest_emoji_index' ),
-                'permission_callback' => array( $this, 'can_see_emoji' ),
+                'permission_callback' => '__return_true',
             ) );
 
             $this->stickers()->routes();
-        }
-
-        public function can_see_emoji()
-        {
-            return true;
         }
 
         public function rest_emoji_index()

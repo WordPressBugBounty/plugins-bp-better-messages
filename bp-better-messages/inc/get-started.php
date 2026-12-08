@@ -9,7 +9,33 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
 
         const DISMISSED_OPTION = 'better_messages_get_started_dismissed';
 
+        const RELATED_DISMISSED_OPTION = 'better_messages_other_plugins_dismissed';
+
         const CARDS = array( 'visitors', 'room', 'plugins', 'appearance', 'files', 'notifications', 'restrictions', 'moderation' );
+
+        const RELATED = array(
+            'evo-support'          => array(
+                'name'    => 'Evo Support',
+                'url'     => 'https://www.evo-support.com/',
+                'php'     => '8.1',
+                'listed'  => false,
+                'domains' => array( 'evo-support' ),
+            ),
+            'poly-community'       => array(
+                'name'    => 'Poly Community',
+                'url'     => 'https://www.poly-community.com/',
+                'php'     => '8.1',
+                'listed'  => false,
+                'domains' => array( 'poly-community' ),
+            ),
+            'wordplus-live-stream' => array(
+                'name'    => 'Live Stream',
+                'url'     => 'https://stream.wordplus.cloud/',
+                'php'     => '7.4',
+                'listed'  => true,
+                'domains' => array( 'wordplus-live-stream', 'wordplus-stream' ),
+            ),
+        );
 
         public static function instance()
         {
@@ -60,6 +86,15 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
                 'permission_callback' => array( $this, 'user_is_admin' ),
                 'args'                => array(
                     'card'      => array( 'required' => true, 'type' => 'string', 'enum' => self::CARDS ),
+                    'dismissed' => array( 'type' => 'boolean', 'default' => true ),
+                ),
+            ) );
+
+            register_rest_route( 'better-messages/v1/admin', '/getStarted/otherPlugins', array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_other_plugins' ),
+                'permission_callback' => array( $this, 'user_is_admin' ),
+                'args'                => array(
                     'dismissed' => array( 'type' => 'boolean', 'default' => true ),
                 ),
             ) );
@@ -146,7 +181,10 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
                 'chatRoom'        => $this->chat_room_page(),
                 'dismissed'       => $this->dismissed(),
                 'appearance'      => $this->appearance_changed(),
+                'related'          => $this->related_plugins(),
+                'relatedDismissed' => $this->related_dismissed(),
                 'detected'        => array(
+                    'hasPolyCommunity'    => function_exists( 'Poly_Community' ),
                     'hasWpForo'           => defined( 'WPFORO_VERSION' ),
                     'hasBpToolkit'        => class_exists( 'BP_Toolkit' ) || class_exists( 'BPTK_Block' ),
                     'hasGTranslate'       => defined( 'GTRANSLATE_VERSION' ),
@@ -160,6 +198,79 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
                     'avatar' => (string) $user['avatar'],
                 ),
             );
+        }
+
+        public function related_plugins()
+        {
+            $active = array(
+                'evo-support'          => defined( 'EVO_SUPPORT_VERSION' ),
+                'poly-community'       => function_exists( 'Poly_Community' ),
+                'wordplus-live-stream' => defined( 'WORDPLUS_STREAM_VERSION' ),
+            );
+
+            $installed = $this->installed_related();
+            $plugins   = array();
+
+            foreach ( self::RELATED as $slug => $plugin ) {
+                if ( empty( $active[ $slug ] ) && version_compare( PHP_VERSION, $plugin['php'], '<' ) ) {
+                    continue;
+                }
+
+                $action     = '';
+                $action_url = '';
+
+                if ( ! empty( $active[ $slug ] ) ) {
+                    $action = 'active';
+                } else if ( isset( $installed[ $slug ] ) ) {
+                    if ( current_user_can( 'activate_plugins' ) ) {
+                        $file       = $installed[ $slug ];
+                        $action     = 'activate';
+                        $action_url = add_query_arg( '_wpnonce', wp_create_nonce( 'activate-plugin_' . $file ), admin_url( 'plugins.php?action=activate&plugin=' . rawurlencode( $file ) ) );
+                    }
+                } else if ( $plugin['listed'] && current_user_can( 'install_plugins' ) ) {
+                    $search     = 'plugin-install.php?tab=search&type=term&s=' . rawurlencode( $slug );
+                    $action     = 'install';
+                    $action_url = is_multisite() ? network_admin_url( $search ) : admin_url( $search );
+                }
+
+                $plugins[] = array(
+                    'slug'      => $slug,
+                    'name'      => $plugin['name'],
+                    'icon'      => Better_Messages()->url . 'assets/images/plugins/' . $slug . '.png',
+                    'url'       => $plugin['url'],
+                    'action'    => $action,
+                    'actionUrl' => $action_url,
+                );
+            }
+
+            return $plugins;
+        }
+
+        private function installed_related()
+        {
+            if ( ! function_exists( 'get_plugins' ) ) {
+                require_once ABSPATH . 'wp-admin/includes/plugin.php';
+            }
+
+            $domains = array();
+
+            foreach ( self::RELATED as $slug => $plugin ) {
+                foreach ( $plugin['domains'] as $domain ) {
+                    $domains[ $domain ] = $slug;
+                }
+            }
+
+            $files = array();
+
+            foreach ( get_plugins() as $file => $data ) {
+                $domain = isset( $data['TextDomain'] ) ? (string) $data['TextDomain'] : '';
+
+                if ( isset( $domains[ $domain ] ) && ! isset( $files[ $domains[ $domain ] ] ) ) {
+                    $files[ $domains[ $domain ] ] = $file;
+                }
+            }
+
+            return $files;
         }
 
         public function usage()
@@ -276,6 +387,24 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
             update_option( self::DISMISSED_OPTION, array_values( $dismissed ), false );
 
             return rest_ensure_response( array( 'dismissed' => $this->dismissed() ) );
+        }
+
+        public function related_dismissed()
+        {
+            return (bool) get_user_option( self::RELATED_DISMISSED_OPTION, get_current_user_id() );
+        }
+
+        public function rest_other_plugins( WP_REST_Request $request )
+        {
+            $user_id = get_current_user_id();
+
+            if ( $request->get_param( 'dismissed' ) ) {
+                update_user_option( $user_id, self::RELATED_DISMISSED_OPTION, time() );
+            } else {
+                delete_user_option( $user_id, self::RELATED_DISMISSED_OPTION );
+            }
+
+            return rest_ensure_response( array( 'dismissed' => $this->related_dismissed() ) );
         }
 
         public function chat_room_page()

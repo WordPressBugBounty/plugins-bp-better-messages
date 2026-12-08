@@ -138,7 +138,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
             }
         }
 
-        public function working( $option, $which, array $log )
+        public function working( $option, $which, array $log, $tell = true )
         {
             $service = self::service_of( $option );
 
@@ -167,7 +167,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                     } );
                 } );
 
-                if ( true === $changed ) {
+                if ( true === $changed && $tell ) {
                     $this->tell( 'recovered', (string) $id, $entry, self::last_failure( $log, (string) $entry['which'] ), 0 );
                 }
             }

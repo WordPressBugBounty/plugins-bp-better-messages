@@ -51,7 +51,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Gemini' ) ) {
 
             try {
                 for ( $page = 0; $page < 20; $page++ ) {
-                    $data = json_decode( (string) $this->api()->request( 'GET', 'models?pageSize=100' . ( '' !== $token ? '&pageToken=' . rawurlencode( $token ) : '' ) )->getBody(), true );
+                    $data = json_decode( (string) $this->api()->request( 'GET', 'models?pageSize=100' . ( '' !== $token ? '&pageToken=' . rawurlencode( $token ) : '' ), WordPlus_SDK_AI_Http::probe() )->getBody(), true );
 
                     foreach ( isset( $data['models'] ) && is_array( $data['models'] ) ? $data['models'] : array() as $model ) {
                         if ( isset( $model['name'] ) ) {
@@ -108,7 +108,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Gemini' ) ) {
         public function check()
         {
             try {
-                $this->api()->request( 'GET', 'models?pageSize=1' );
+                $this->api()->request( 'GET', 'models?pageSize=1', WordPlus_SDK_AI_Http::probe() );
 
                 return true;
             } catch ( \Throwable $e ) {

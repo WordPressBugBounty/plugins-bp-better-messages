@@ -208,6 +208,10 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Keys' ) ) {
             }
 
             $this->put( $all );
+
+            if ( method_exists( 'WordPlus_SDK', 'service_log' ) && method_exists( WordPlus_SDK::service_log( 'wordplus_ai_log' ), 'forget' ) ) {
+                WordPlus_SDK::service_log( 'wordplus_ai_log' )->forget( (string) $provider );
+            }
         }
 
         public function forget_owner( $owner )

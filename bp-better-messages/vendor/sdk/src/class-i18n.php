@@ -48,6 +48,17 @@ if ( ! class_exists( 'WordPlus_SDK_I18n' ) ) {
             return $deps;
         }
 
+        public function forget( $locale )
+        {
+            $locale = (string) $locale;
+
+            foreach ( glob( $this->dir() . '*.js' ) ?: array() as $file ) {
+                if ( preg_match( '/^[a-z-]+-' . preg_quote( $locale, '/' ) . self::NAME . '$/', basename( $file ) ) ) {
+                    wp_delete_file( $file );
+                }
+            }
+        }
+
         public function inline( $handle )
         {
             return isset( $this->inline[ $handle ] ) ? array( 'locale_data' => array( self::DOMAIN => $this->inline[ $handle ] ) ) : null;

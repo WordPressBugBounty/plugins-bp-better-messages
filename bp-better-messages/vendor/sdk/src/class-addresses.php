@@ -816,8 +816,13 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses' ) ) {
             }
 
             $place = implode( ', ', array_filter( array( $row['city'], $this->country_name( $row['country'] ) ) ) );
+            $flags = $this->geo()->flags_url();
 
-            return '<img src="' . esc_url( $this->geo()->flags_url() . strtolower( $row['country'] ) . '.svg' ) . '" alt="" width="16" height="12" style="vertical-align:middle;margin-right:6px;border-radius:2px" loading="lazy" /> ' . esc_html( $place );
+            if ( '' === $flags ) {
+                return esc_html( $place );
+            }
+
+            return '<img src="' . esc_url( $flags . strtolower( $row['country'] ) . '.svg' ) . '" alt="" width="16" height="12" style="vertical-align:middle;margin-right:6px;border-radius:2px" loading="lazy" /> ' . esc_html( $place );
         }
 
         private static function rows_html()

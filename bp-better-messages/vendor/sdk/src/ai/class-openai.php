@@ -43,7 +43,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_OpenAI' ) ) {
         protected function fetch_models( array $options )
         {
             try {
-                $data   = json_decode( (string) $this->api()->request( 'GET', 'models' )->getBody(), true );
+                $data   = json_decode( (string) $this->api()->request( 'GET', 'models', WordPlus_SDK_AI_Http::probe() )->getBody(), true );
                 $models = array_values( array_filter( array_map( 'strval', array_column( isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array(), 'id' ) ) ) );
                 sort( $models );
 
@@ -116,7 +116,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_OpenAI' ) ) {
         public function check()
         {
             try {
-                $this->api()->request( 'GET', 'models' );
+                $this->api()->request( 'GET', 'models', WordPlus_SDK_AI_Http::probe() );
 
                 return true;
             } catch ( \Throwable $e ) {

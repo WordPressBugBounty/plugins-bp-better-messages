@@ -456,21 +456,16 @@ if ( !class_exists( 'Better_Messages_BuddyBoss' ) ) {
                     continue;
                 }
 
-                $url = Better_Messages()->functions->get_user_thread_url( $thread_id, $user_id );
-                $subject = sprintf( __('New message from %s', 'bp-better-messages'), Better_Messages()->functions->get_plain_name( $message->sender_id ) );
-                $content = sprintf( __('You have new message from %s', 'bp-better-messages'), Better_Messages()->functions->get_plain_name( $message->sender_id ) );
+                $url     = Better_Messages()->functions->get_user_thread_url( $thread_id, $user_id );
+                $content = Better_Messages()->push_content->for_provider( Better_Messages()->push_content->for_message( $message, $user_id, $url ) );
+                unset( $content['icon'] );
 
-                $notification = apply_filters( 'better_messages_push_notification', [
-                    'title' => $subject,
-                    'body'  => $content,
-                    'tag'   => 'bp-better-messages-thread-' . $thread_id,
-                    'data'  => [ 'url' => $url ]
-                ], $user_id, 'new_message', $thread_id, $message->id, $message->sender_id );
+                $notification = apply_filters( 'better_messages_push_notification', $content, $user_id, 'new_message', $thread_id, $message->id, $message->sender_id );
 
                 $args = [
                     'primary_text' => $notification['title'],
                     'secondary_text' => $notification['body'],
-                    'sent_as' => $message->sender_id,
+                    'sent_as' => Better_Messages()->push_content->shows( 'photo' ) && ! Better_Messages()->push_content->encrypts() ? $message->sender_id : 0,
                     'user_ids'  => [$user_id],
                     'data' => [
                         'link' => $notification['data']['url']

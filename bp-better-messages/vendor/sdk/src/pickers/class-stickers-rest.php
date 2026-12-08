@@ -28,7 +28,6 @@ if ( ! class_exists( 'WordPlus_SDK_Stickers_REST' ) ) {
 
         public function library_routes( $namespace, $packs, $catalog, $requester = '' )
         {
-            $admin     = array( $this, 'permission_admin' );
             $requester = (string) $requester;
             $handler   = function ( $method ) use ( $requester ) {
                 if ( '' === $requester ) {
@@ -53,94 +52,94 @@ if ( ! class_exists( 'WordPlus_SDK_Stickers_REST' ) ) {
                 array(
                     'methods'             => 'GET',
                     'callback'            => $handler( 'list_packs' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
                 array(
                     'methods'             => 'POST',
                     'callback'            => $handler( 'create_pack' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
             ) );
 
             register_rest_route( $namespace, $packs . '/reorder', array(
                 'methods'             => 'POST',
                 'callback'            => $handler( 'reorder_packs' ),
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)', array(
                 array(
                     'methods'             => 'POST',
                     'callback'            => $handler( 'update_pack' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
                 array(
                     'methods'             => 'DELETE',
                     'callback'            => $handler( 'delete_pack' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/stickers', array(
                 'methods'             => 'POST',
                 'callback'            => $handler( 'upload_sticker' ),
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/stickers/reorder', array(
                 'methods'             => 'POST',
                 'callback'            => $handler( 'reorder_stickers' ),
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/stickers/(?P<sticker_id>[A-Za-z0-9_-]+)', array(
                 'methods'             => 'DELETE',
                 'callback'            => $handler( 'delete_sticker' ),
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/stickers/(?P<sticker_id>[A-Za-z0-9_-]+)/translations/(?P<locale>[A-Za-z0-9_-]+)/image', array(
                 array(
                     'methods'             => 'POST',
                     'callback'            => $handler( 'upload_sticker_translation_image' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
                 array(
                     'methods'             => 'DELETE',
                     'callback'            => $handler( 'delete_sticker_translation_image' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/cover', array(
                 'methods'             => 'POST',
                 'callback'            => $handler( 'upload_pack_cover' ),
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/translations/(?P<locale>[A-Za-z0-9_-]+)/cover', array(
                 array(
                     'methods'             => 'POST',
                     'callback'            => $handler( 'upload_pack_translation_cover' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
                 array(
                     'methods'             => 'DELETE',
                     'callback'            => $handler( 'delete_pack_translation_cover' ),
-                    'permission_callback' => $admin,
+                    'permission_callback' => array( $this, 'permission_admin' ),
                 ),
             ) );
 
             register_rest_route( $namespace, $catalog, array(
                 'methods'             => 'GET',
                 'callback'            => $handler( 'get_catalog' ),
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $catalog . '/install', array(
                 'methods'             => 'POST',
                 'callback'            => $handler( 'install_catalog_pack' ),
-                'permission_callback' => $admin,
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
         }
 

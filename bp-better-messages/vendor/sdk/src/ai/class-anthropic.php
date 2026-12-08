@@ -48,7 +48,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Anthropic' ) ) {
 
             try {
                 for ( $page = 0; $page < 10; $page++ ) {
-                    $data = json_decode( (string) $this->api()->request( 'GET', 'models?limit=1000' . ( '' !== $after ? '&after_id=' . rawurlencode( $after ) : '' ) )->getBody(), true );
+                    $data = json_decode( (string) $this->api()->request( 'GET', 'models?limit=1000' . ( '' !== $after ? '&after_id=' . rawurlencode( $after ) : '' ), WordPlus_SDK_AI_Http::probe() )->getBody(), true );
 
                     foreach ( isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array() as $model ) {
                         if ( isset( $model['id'] ) ) {
@@ -83,7 +83,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Anthropic' ) ) {
         public function check()
         {
             try {
-                $this->api()->request( 'GET', 'models?limit=1' );
+                $this->api()->request( 'GET', 'models?limit=1', WordPlus_SDK_AI_Http::probe() );
 
                 return true;
             } catch ( \Throwable $e ) {

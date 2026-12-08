@@ -761,6 +761,9 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Files' ) ) {
             if ( ! is_file( $dir . '/.htaccess' ) ) {
                 file_put_contents( $dir . '/.htaccess', "Require all denied\n" );
             }
+            if ( ! is_file( $dir . '/web.config' ) ) {
+                file_put_contents( $dir . '/web.config', "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n<system.webServer>\n<security>\n<authorization>\n<remove users=\"*\" roles=\"\" verbs=\"\" />\n<add accessType=\"Deny\" users=\"*\" />\n</authorization>\n<requestFiltering>\n<fileExtensions allowUnlisted=\"false\" />\n</requestFiltering>\n</security>\n</system.webServer>\n</configuration>\n" );
+            }
         }
 
         public function uninstall(): void {

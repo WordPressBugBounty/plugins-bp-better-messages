@@ -52,30 +52,29 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Rest' ) ) {
         public function register()
         {
             $object = '/polls/(?P<object_id>\d+)';
-            $allow  = array( $this, 'authorize' );
 
             register_rest_route( $this->namespace, $object . '/vote', array(
                 'methods'             => 'POST',
                 'callback'            => array( $this, 'vote' ),
-                'permission_callback' => $allow,
+                'permission_callback' => array( $this, 'authorize' ),
             ) );
 
             register_rest_route( $this->namespace, $object . '/options', array(
                 'methods'             => 'POST',
                 'callback'            => array( $this, 'add_option' ),
-                'permission_callback' => $allow,
+                'permission_callback' => array( $this, 'authorize' ),
             ) );
 
             register_rest_route( $this->namespace, $object . '/end', array(
                 'methods'             => 'POST',
                 'callback'            => array( $this, 'end' ),
-                'permission_callback' => $allow,
+                'permission_callback' => array( $this, 'authorize' ),
             ) );
 
             register_rest_route( $this->namespace, $object . '/voters', array(
                 'methods'             => 'GET',
                 'callback'            => array( $this, 'voters' ),
-                'permission_callback' => $allow,
+                'permission_callback' => array( $this, 'authorize' ),
             ) );
         }
 

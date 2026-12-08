@@ -222,6 +222,7 @@ class Better_Messages_Options
             'widgetCoursesShowSearch'     => '1',
             'widgetAIBotsShowSearch'      => '1',
             'widgetChatRoomsShowSearch'   => '1',
+            'chatRoomsJoinOnClick'        => '1',
             'widgetUsersShowSearch'       => '1',
             'restrictMobilePopup'         => [],
             'videoCalls'                  => '0',
@@ -231,6 +232,11 @@ class Better_Messages_Options
             'combinedView'                => '1',
             'enablePushNotifications'     => '0',
             'pushNotificationsLogic'      => 'offline',
+            'pushShowName'                => '1',
+            'pushShowPhoto'               => '1',
+            'pushShowConversation'        => '0',
+            'pushShowText'                => '0',
+            'pushEncryption'              => '0',
             'colorGeneral'                => '#21759b',
             'encryptionEnabled'           => '1',
             'encryptionLocal'             => '0',
@@ -374,6 +380,7 @@ class Better_Messages_Options
             'groupCallsPreJoin'           => '1',
             'groupCallsMutedHint'         => '1',
             'groupCallsAutoPip'           => '0',
+            'groupCallsHandsForAll'       => '0',
             'allowUsersRestictNewThreads' => '0',
             'enableGroupsEmails'          => '1',
             'enableGroupsPushs'           => '0',
@@ -445,6 +452,7 @@ class Better_Messages_Options
             'emailBackgroundColor'          => '#f4f4f5',
             'emailContentBgColor'           => '#ffffff',
             'emailTextColor'                => '#18181b',
+            'emailSubject'                  => '',
             'emailHeaderText'               => '',
             'emailFooterText'               => '',
             'emailButtonText'               => '',
@@ -981,6 +989,29 @@ class Better_Messages_Options
 
     }
 
+    private function bp_unread_email_url() {
+        if ( ! function_exists( 'bp_get_email_post_type' ) || ! function_exists( 'bp_get_email_tax_type' ) || ( function_exists( 'bp_is_root_blog' ) && ! bp_is_root_blog() ) ) {
+            return '';
+        }
+
+        $ids = get_posts( array(
+            'post_type'        => bp_get_email_post_type(),
+            'post_status'      => 'publish',
+            'posts_per_page'   => 1,
+            'fields'           => 'ids',
+            'suppress_filters' => true,
+            'tax_query'        => array( array(
+                'taxonomy' => bp_get_email_tax_type(),
+                'field'    => 'slug',
+                'terms'    => 'messages-unread-group',
+            ) ),
+        ) );
+
+        $url = empty( $ids ) ? '' : get_edit_post_link( (int) $ids[0], 'raw' );
+
+        return is_string( $url ) ? $url : '';
+    }
+
     public function settings_page_new_html()
     {
         wp_enqueue_media();
@@ -1234,6 +1265,7 @@ class Better_Messages_Options
             'design'             => Better_Messages_Design::instance()->get_init_data(),
             'isSsl'              => is_ssl() || defined('BM_DEV'),
             'hasBuddyPress'      => $has_buddypress,
+            'bpUnreadEmailUrl'   => $has_buddypress ? $this->bp_unread_email_url() : '',
             'hasBuddyBoss'       => $has_buddyboss,
             'hasBuddyBossTheme'  => $has_buddyboss_theme,
             'hasReadyLaunch'     => $has_readylaunch,
@@ -1322,6 +1354,13 @@ class Better_Messages_Options
             'hasBuddyBossApp'    => $has_buddyboss_app,
             'siteIconUrl'        => (string) get_site_icon_url( 64 ),
             'siteTitle'          => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
+            'pushPreview'        => array(
+                'name'     => Better_Messages()->functions->get_plain_name( get_current_user_id() ),
+                'avatar'   => htmlspecialchars_decode( Better_Messages()->functions->get_rest_avatar( get_current_user_id() ) ),
+                'siteIcon' => Better_Messages()->push_content->site_icon(),
+                'host'     => (string) wp_parse_url( home_url(), PHP_URL_HOST ),
+            ),
+            'pushEncryption'     => Better_Messages()->push_content->rest_encryption(),
             'hasOneSignal'       => defined('ONESIGNAL_PLUGIN_URL') || defined('ONESIGNAL_VERSION_V3') || class_exists('OneSignal'),
             'hasProgressify'     => class_exists('DaftPlug\Progressify\Plugin') || defined('PROGRESSIFY_VERSION'),
             'hasFluentNotify'    => class_exists( 'Better_Messages_Fluent_Notify' ) && Better_Messages_Fluent_Notify::is_configured(),
@@ -1483,6 +1522,9 @@ class Better_Messages_Options
             'liveStream'           => $live_stream,
             'guestChat'            => Better_Messages()->guests->guest_access_enabled(),
             'presenceLeaveDelay'   => Better_Messages_System_Messages()->presence_leave_grace(),
+            'pages'                => array_map( function ( $page ) {
+                return array( 'id' => (int) $page->ID, 'title' => $page->post_title !== '' ? $page->post_title : '#' . $page->ID );
+            }, (array) get_pages( array( 'sort_column' => 'post_title', 'sort_order' => 'ASC' ) ) ),
         );
 
         ?>
@@ -2247,7 +2289,7 @@ class Better_Messages_Options
         foreach ( array(
             'widgetFriendsShowSearch', 'widgetGroupsShowSearch',
             'widgetAIBotsShowSearch', 'widgetChatRoomsShowSearch',
-            'widgetUsersShowSearch',
+            'widgetUsersShowSearch', 'chatRoomsJoinOnClick',
         ) as $bm_show_search_key ) {
             if ( ! isset( $settings[ $bm_show_search_key ] ) ) {
                 $settings[ $bm_show_search_key ] = '1';
@@ -2672,6 +2714,10 @@ class Better_Messages_Options
 
         if( ! isset( $settings['groupCallsAutoPip'] ) ){
             $settings['groupCallsAutoPip'] = '0';
+        }
+
+        if( ! isset( $settings['groupCallsHandsForAll'] ) ){
+            $settings['groupCallsHandsForAll'] = '0';
         }
 
         if( ! isset( $settings['allowUsersRestictNewThreads'] ) ){
@@ -3235,6 +3281,9 @@ class Better_Messages_Options
             $settings['aiDisclosureText'] = mb_substr( $settings['aiDisclosureText'], 0, 120 );
         }
 
+        $settings['emailSubject'] = isset( $settings['emailSubject'] ) ? trim( sanitize_text_field( wp_unslash( (string) $settings['emailSubject'] ) ) ) : '';
+        $settings['emailSubject'] = function_exists( 'mb_substr' ) ? mb_substr( $settings['emailSubject'], 0, 200 ) : substr( $settings['emailSubject'], 0, 200 );
+
         if( ! isset( $settings['aiFailureEmailsTo'] ) ){
             $settings['aiFailureEmailsTo'] = '';
         }
@@ -3328,6 +3377,10 @@ class Better_Messages_Options
 
         if( ! isset( $settings['pushNotificationsLogic'] ) || ! in_array( $settings['pushNotificationsLogic'], ['offline', 'unread'], true ) ) {
             $settings['pushNotificationsLogic'] = 'offline';
+        }
+
+        foreach( array( 'pushShowName', 'pushShowPhoto', 'pushShowConversation', 'pushShowText', 'pushEncryption' ) as $push_item ) {
+            $settings[ $push_item ] = isset( $settings[ $push_item ] ) ? ( '1' === (string) $settings[ $push_item ] ? '1' : '0' ) : $this->defaults[ $push_item ];
         }
 
         if( ! isset( $settings['modernLayout'] ) || ! in_array( $settings['modernLayout'], ['left', 'right', 'leftAll'], true ) ) {

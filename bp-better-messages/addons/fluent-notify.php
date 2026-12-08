@@ -58,7 +58,9 @@ if ( ! class_exists( 'Better_Messages_Fluent_Notify' ) ) {
 
                         client.showInAppNotification = function( notification ){
                             try {
-                                if( notification && notification.link && new URL( notification.link, window.location.href ).searchParams.has( 'bm-redirect-to-messages' ) ) return;
+                                // The messenger's pushes link to the Messages page, or to a chat room's own link (3.3.3).
+                                var params = notification && notification.link ? new URL( notification.link, window.location.href ).searchParams : null;
+                                if( params && ( params.has( 'bm-redirect-to-messages' ) || params.has( 'bm-chat-room' ) ) ) return;
                             } catch ( e ) {}
 
                             return showInAppNotification.apply( this, arguments );

@@ -653,6 +653,35 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             }
 
             $bot_user_ids = null;
+            $presence     = array();
+
+            foreach ( $rooms as $room ) {
+                if ( is_array( $room ) && ! empty( $room['ephemeral'] ) && ! empty( $room['showOnline'] ) && ! empty( $room['thread_id'] ) ) {
+                    $presence[] = (int) $room['thread_id'];
+                }
+            }
+
+            $presence_bots = array();
+
+            if ( ! empty( $presence ) ) {
+                $bot_user_ids = array_keys( $this->bot_users() );
+
+                if ( ! empty( $bot_user_ids ) ) {
+                    global $wpdb;
+
+                    $threads = implode( ',', array_map( 'intval', $presence ) );
+                    $bots    = implode( ',', array_map( 'intval', $bot_user_ids ) );
+
+                    $rows = $wpdb->get_results(
+                        "SELECT `thread_id`, `user_id` FROM `" . bm_get_table( 'recipients' ) . "`
+                         WHERE `thread_id` IN ({$threads}) AND `user_id` IN ({$bots})"
+                    );
+
+                    foreach ( $rows as $row ) {
+                        $presence_bots[ (int) $row->thread_id ][] = (int) $row->user_id;
+                    }
+                }
+            }
 
             foreach ( $rooms as &$room ) {
                 if ( ! is_array( $room ) ) {
@@ -660,6 +689,16 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 }
 
                 $room['bots'] = array();
+
+                if ( ! empty( $room['ephemeral'] ) ) {
+                    $thread_id = isset( $room['thread_id'] ) ? (int) $room['thread_id'] : 0;
+
+                    if ( isset( $presence_bots[ $thread_id ] ) ) {
+                        $room['bots'] = array_values( array_unique( $presence_bots[ $thread_id ] ) );
+                    }
+
+                    continue;
+                }
 
                 if ( empty( $room['participants'] ) || ! is_array( $room['participants'] ) ) {
                     continue;
@@ -3290,6 +3329,8 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 }
             }
 
+            $room_link = Better_Messages()->chats->thread_room_link( $thread_id );
+
             foreach ( Better_Messages()->notification_levels->get_notify_recipients( $message, 'push' ) as $recipient_id ) {
                 if ( $recipient_id === 0 || $recipient_id === $sender_id ) {
                     continue;
@@ -3299,14 +3340,8 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                     continue;
                 }
 
-                $url = Better_Messages()->functions->get_user_thread_url( $thread_id, $recipient_id );
-                $notification = array(
-                    'title' => sprintf( __( 'New message from %s', 'bp-better-messages' ), Better_Messages()->functions->get_plain_name( $sender_id ) ),
-                    'body'  => sprintf( __( 'You have new message from %s', 'bp-better-messages' ), Better_Messages()->functions->get_plain_name( $sender_id ) ),
-                    'icon'  => htmlspecialchars_decode( Better_Messages_Functions()->get_rest_avatar( $sender_id ) ),
-                    'tag'   => 'bp-better-messages-thread-' . $thread_id,
-                    'data'  => array( 'url' => $url ),
-                );
+                $url          = $room_link !== '' ? $room_link : Better_Messages()->functions->get_user_thread_url( $thread_id, $recipient_id );
+                $notification = Better_Messages()->push_content->for_message( $message, $recipient_id, $url );
 
                 Better_Messages()->websocket->send_push_notification( $recipient_id, $notification, 'new_message', $thread_id, $message->id, $sender_id );
             }

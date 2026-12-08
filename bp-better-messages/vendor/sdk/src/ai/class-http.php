@@ -20,6 +20,8 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Http' ) ) {
     {
         const KINDS = array( 'key', 'quota', 'rate', 'down', 'model', 'request', 'refused', 'empty' );
 
+        const PROBE = 'wordplus_probe';
+
         const TRANSIENT = array( 'high demand', 'rate limit', 'rate_limit', 'too many requests', 'overloaded', 'capacity', 'temporarily unavailable',
             'server error', 'internal error', 'service unavailable', 'timeout', 'timed out', 'connection reset', 'connection refused',
             '529', '503', '502', '500', '429' );
@@ -78,17 +80,24 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Http' ) ) {
             return new \WordPlusSDK\GuzzleHttp\Client( $options );
         }
 
+        public static function probe( array $options = array() )
+        {
+            return array_merge( $options, array( self::PROBE => true ) );
+        }
+
         private static function noted( $provider )
         {
             return function ( callable $handler ) use ( $provider ) {
                 return function ( $request, array $options ) use ( $handler, $provider ) {
-                    return $handler( $request, $options )->then( function ( $response ) use ( $provider ) {
-                        self::heard( $provider, is_object( $response ) && method_exists( $response, 'getStatusCode' ) ? (int) $response->getStatusCode() : 200, '' );
+                    $probe = ! empty( $options[ self::PROBE ] );
+
+                    return $handler( $request, $options )->then( function ( $response ) use ( $provider, $probe ) {
+                        self::heard( $provider, is_object( $response ) && method_exists( $response, 'getStatusCode' ) ? (int) $response->getStatusCode() : 200, '', false, $probe );
 
                         return $response;
-                    }, function ( $reason ) use ( $provider ) {
+                    }, function ( $reason ) use ( $provider, $probe ) {
                         if ( ! $reason instanceof WordPlus_SDK_AI_Refused ) {
-                            self::heard( $provider, self::status( $reason ), self::message( $reason ), self::unanswered( $reason ) );
+                            self::heard( $provider, self::status( $reason ), self::message( $reason ), self::unanswered( $reason ), $probe );
                         }
 
                         return \WordPlusSDK\GuzzleHttp\Promise\Create::rejectionFor( $reason );
@@ -97,7 +106,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Http' ) ) {
             };
         }
 
-        private static function heard( $provider, $status, $message, $unanswered = false )
+        private static function heard( $provider, $status, $message, $unanswered = false, $probe = false )
         {
             if ( ! method_exists( 'WordPlus_SDK', 'service_log' ) || ! method_exists( WordPlus_SDK::service_log( 'wordplus_ai_log' ), 'heard' ) ) {
                 return;
@@ -108,6 +117,10 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Http' ) ) {
 
             if ( $status >= 200 && $status < 400 ) {
                 $log->ok( $which );
+                return;
+            }
+
+            if ( $probe ) {
                 return;
             }
 

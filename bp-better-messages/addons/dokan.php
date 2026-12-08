@@ -187,7 +187,9 @@ if ( ! class_exists( 'Better_Messages_Dokan' ) ) {
                 $store_user    = dokan()->vendor->get( $user_id );
 
                 $item['url'] = esc_url( $store_user->get_shop_url() );
-                $item['avatar'] = esc_url( $store_user->get_avatar() );
+                if( ! method_exists( $store_user, 'get_avatar_id' ) || $store_user->get_avatar_id() ) {
+                    $item['avatar'] = esc_url( $store_user->get_avatar() );
+                }
                 $item['name'] = esc_attr( $store_user->get_shop_name() );
             }
 

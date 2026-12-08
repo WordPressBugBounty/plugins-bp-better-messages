@@ -19,6 +19,24 @@ if ( ! class_exists( 'Better_Messages_Location' ) ) {
             add_filter( 'better_messages_style_dependencies', array( $this, 'style_dependencies' ), 10, 1 );
             add_filter( 'better_messages_mobile_app_style_handles', array( $this, 'mobile_app_style_handles' ), 10, 1 );
             add_action( 'better_messages_before_message_send', array( $this, 'before_message_send' ), 10, 2 );
+            add_filter( 'better_messages_client_message_meta_keys', array( $this, 'client_meta_keys' ) );
+        }
+
+        const SEALED_KEY = 'e2eLocation';
+
+        const SEALED_MAX = 8192;
+
+        public function client_meta_keys( $keys ) {
+            $keys[] = self::SEALED_KEY;
+
+            return $keys;
+        }
+
+        public function is_sealed_location( $value ) {
+            return is_string( $value )
+                && strlen( $value ) <= self::SEALED_MAX
+                && class_exists( 'Better_Messages_E2E_Encryption' )
+                && Better_Messages_E2E_Encryption::is_valid_e2e_ciphertext( $value );
         }
 
         public function is_enabled() {
@@ -37,6 +55,10 @@ if ( ! class_exists( 'Better_Messages_Location' ) ) {
             $allowed = Better_Messages()->functions->role_list_allows( 'locationRestrictRoles', $user_id );
 
             return apply_filters( 'better_messages_user_can_share_location', $allowed, $user_id );
+        }
+
+        public function is_e2e_thread( $thread_id ) {
+            return class_exists( 'Better_Messages_E2E_Encryption' ) && Better_Messages_E2E_Encryption::is_e2e_thread( (int) $thread_id );
         }
 
         public function mobile_app_style_handles( $handles ) {
@@ -105,6 +127,7 @@ if ( ! class_exists( 'Better_Messages_Location' ) ) {
                 'bubbleMap'    => $settings['locationBubbleMap'] === '1',
                 'bubbleZoom'   => (int) $settings['locationBubbleZoom'],
                 'openIn'       => $settings['locationOpenIn'],
+                'precision'    => $this->get_precision(),
             );
 
             return $vars;
@@ -115,14 +138,39 @@ if ( ! class_exists( 'Better_Messages_Location' ) ) {
                 return;
             }
 
-            if ( ! isset( $args['meta_data']['location'] ) ) {
+            $has_plain  = isset( $args['meta_data']['location'] );
+            $has_sealed = isset( $args['meta_data'][ self::SEALED_KEY ] );
+
+            if ( ! $has_plain && ! $has_sealed ) {
+                return;
+            }
+
+            $thread_id = isset( $args['thread_id'] ) ? (int) $args['thread_id'] : 0;
+            $encrypted = $thread_id > 0 && $this->is_e2e_thread( $thread_id );
+
+            if ( $encrypted && $has_plain ) {
+                unset( $args['meta_data']['location'], $args['meta_data'][ self::SEALED_KEY ] );
+                $errors['location'] = _x( 'Locations cannot be shared in encrypted conversations', 'Location', 'bp-better-messages' );
+                return;
+            }
+
+            if ( $has_sealed && ( ! $encrypted || ! $this->is_sealed_location( $args['meta_data'][ self::SEALED_KEY ] ) ) ) {
+                unset( $args['meta_data'][ self::SEALED_KEY ] );
+                $has_sealed = false;
+            }
+
+            if ( ! $has_plain && ! $has_sealed ) {
                 return;
             }
 
             $sender_id = isset( $args['sender_id'] ) ? $args['sender_id'] : null;
 
             if ( ! $this->user_can_share( $sender_id ) ) {
-                unset( $args['meta_data']['location'] );
+                unset( $args['meta_data']['location'], $args['meta_data'][ self::SEALED_KEY ] );
+                return;
+            }
+
+            if ( $has_sealed ) {
                 return;
             }
 
@@ -174,6 +222,11 @@ if ( ! class_exists( 'Better_Messages_Location' ) ) {
         public function location_message_meta( $meta, $message_id, $thread_id, $content ) {
             if ( ! $this->is_enabled() ) {
                 return $meta;
+            }
+
+            $sealed = Better_Messages()->functions->get_message_meta( $message_id, self::SEALED_KEY, true );
+            if ( $this->is_sealed_location( $sealed ) ) {
+                $meta[ self::SEALED_KEY ] = $sealed;
             }
 
             $location = Better_Messages()->functions->get_message_meta( $message_id, 'location', true );

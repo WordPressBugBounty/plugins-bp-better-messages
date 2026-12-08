@@ -7,7 +7,7 @@ if ( ! class_exists( 'WordPlus_SDK_Owners' ) ) {
         const VERSIONS = array(
             'pwa'         => '0.8.2',
             'progressify' => '1.6.1',
-            'superpwa'    => '2.2.49',
+            'superpwa'    => '2.2.50',
             'pwa-for-wp'  => '1.7.88.2',
             'onesignal'   => '3.9.4',
         );

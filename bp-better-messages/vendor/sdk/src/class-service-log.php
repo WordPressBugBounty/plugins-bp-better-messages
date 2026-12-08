@@ -111,6 +111,24 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Log' ) ) {
             }
         }
 
+        public function forget( $which )
+        {
+            $log   = $this->stored();
+            $which = (string) $which;
+
+            if ( isset( $log['spells'][ $which ] ) ) {
+                unset( $log['spells'][ $which ] );
+                $log['failing_since'] = self::since_of( $log['spells'] );
+                update_option( $this->option, $log, false );
+            }
+
+            $alerts = self::alerts();
+
+            if ( $alerts ) {
+                $alerts->working( $this->option, $which, $log, false );
+            }
+        }
+
         public function failed( $code, $text, array $more = array() )
         {
             $log   = $this->stored();

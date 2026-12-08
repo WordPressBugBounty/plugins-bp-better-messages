@@ -219,6 +219,10 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         private $i18n = null;
 
+        private $on_request = array();
+
+        private $plugin_data = array();
+
         private $visitors = null;
 
         private $visitor_emails = null;
@@ -293,6 +297,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             }
 
             add_action( 'rest_api_init', array( $sdk, 'rest_api_init' ), 0 );
+            add_action( 'wordplus_sdk_on_request_fetched', array( $sdk, 'on_request_fetched' ), 10, 3 );
 
             add_action( 'admin_init', array( __CLASS__, 'make_site_identity' ), 0 );
             add_action( 'rest_api_init', array( __CLASS__, 'make_site_identity' ), -1 );
@@ -323,6 +328,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             add_filter( 'pwaforwp_sw_js_template', array( $sdk, 'push_join_worker' ) );
             add_action( 'wp_front_service_worker', array( $sdk, 'push_join_service_worker' ) );
             add_filter( 'site_status_tests', array( $sdk, 'site_status_tests' ) );
+            add_action( 'admin_init', array( $sdk, 'push_refresh_host_file' ) );
 
             add_filter( 'determine_current_user', array( $sdk, 'app_user' ), 30 );
             add_filter( 'query_vars', array( $sdk, 'app_query_vars' ) );
@@ -1556,8 +1562,120 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         public function load_text_domain()
         {
-            if ( ! is_textdomain_loaded( 'wordplus-sdk' ) ) {
-                load_textdomain( 'wordplus-sdk', $this->path( 'languages/wordplus-sdk-' . determine_locale() . '.mo' ) );
+            static $none = array();
+
+            $locale = determine_locale();
+
+            if ( ! is_textdomain_loaded( 'wordplus-sdk' ) && ! isset( $none[ $locale ] ) ) {
+                $file = $this->data_path( 'languages/wordplus-sdk-' . $locale . '.mo' );
+
+                if ( '' === $file ) {
+                    $none[ $locale ] = true;
+                } else {
+                    load_textdomain( 'wordplus-sdk', $file );
+                }
+            }
+        }
+
+        public function data_path( $relative )
+        {
+            $found = $this->data_find( $relative );
+
+            return null === $found ? '' : $found['path'];
+        }
+
+        public function data_url( $relative )
+        {
+            $found = $this->data_find( $relative );
+
+            return null === $found ? '' : $found['url'];
+        }
+
+        private function data_find( $relative )
+        {
+            $relative = trim( (string) $relative, '/' );
+            $copy     = $this->copy_for( $relative );
+            $data     = $this->on_request( $copy );
+
+            if ( null !== $data->item_of( $relative ) ) {
+                return $data->find( $relative );
+            }
+
+            return file_exists( $copy . '/' . $relative ) ? array( 'path' => $copy . '/' . $relative, 'url' => plugins_url( $relative, $copy . '/start.php' ) ) : null;
+        }
+
+        public function on_request( $folder = null, $name = 'sdk' )
+        {
+            $folder = untrailingslashit( null === $folder ? $this->path : (string) $folder );
+
+            if ( ! isset( $this->on_request[ $folder ] ) ) {
+                require_once __DIR__ . '/class-on-request.php';
+                $this->on_request[ $folder ] = new WordPlus_SDK_On_Request( $name, $folder, 'sdk' === $name ? array( $this, 'locate' ) : null );
+            }
+
+            return $this->on_request[ $folder ];
+        }
+
+        public function plugin_on_request( $slug, $folder )
+        {
+            $slug = sanitize_key( (string) $slug );
+
+            $this->plugin_data[ $slug ] = untrailingslashit( (string) $folder );
+
+            return $this->on_request( $folder, $slug );
+        }
+
+        public function on_request_routes()
+        {
+            register_rest_route( 'wordplus/v1', '/on-request/(?P<name>[a-z0-9_-]+)', array(
+                array(
+                    'methods'             => 'GET',
+                    'callback'            => array( $this, 'rest_on_request' ),
+                    'permission_callback' => array( $this, 'can_fetch_data' ),
+                ),
+                array(
+                    'methods'             => 'POST',
+                    'callback'            => array( $this, 'rest_on_request' ),
+                    'permission_callback' => array( $this, 'can_fetch_data' ),
+                    'args'                => array(
+                        'item' => array(
+                            'type'     => 'string',
+                            'required' => true,
+                            'pattern'  => '^[A-Za-z0-9][A-Za-z0-9_-]*$',
+                        ),
+                    ),
+                ),
+            ) );
+        }
+
+        public function can_fetch_data()
+        {
+            return current_user_can( 'manage_options' );
+        }
+
+        public function rest_on_request( WP_REST_Request $request )
+        {
+            $name = (string) $request->get_param( 'name' );
+
+            if ( 'sdk' !== $name && ! isset( $this->plugin_data[ $name ] ) ) {
+                return new WP_Error( 'rest_not_found', __( 'There is nothing to download by that name.', 'wordplus-sdk' ), array( 'status' => 404 ) );
+            }
+
+            $data = 'sdk' === $name ? $this->on_request() : $this->on_request( $this->plugin_data[ $name ], $name );
+
+            return 'POST' === $request->get_method() ? $data->rest_fetch( $request ) : $data->rest_status();
+        }
+
+        public function on_request_fetched( $name, $item, $paths )
+        {
+            if ( 'sdk' !== $name ) {
+                return;
+            }
+
+            foreach ( (array) $paths as $path ) {
+                if ( preg_match( '#^languages/wordplus-sdk-([A-Za-z0-9_@-]+)\.mo$#', (string) $path, $locale ) ) {
+                    $this->i18n()->forget( $locale[1] );
+                }
             }
         }
 
@@ -1662,6 +1780,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
             if ( ! empty( $this->products ) ) {
                 self::service_alerts()->routes();
+                $this->on_request_routes();
 
                 if ( $this->push() ) {
                     $this->push()->routes();
@@ -3259,7 +3378,9 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         public function asset_url( $file )
         {
-            return WordPlus_SDK_Assets::versioned( $this->url( $file ), $this->asset_version( $file ) );
+            $version = $this->asset_version( $file );
+
+            return WordPlus_SDK_Assets::versioned( $this->url( $file ), $version );
         }
 
         public function assets()
@@ -3351,6 +3472,30 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             $push = ! empty( $this->products ) ? $this->push() : null;
 
             return $push && method_exists( $push, 'join_worker' ) ? $push->join_worker( $source ) : $source;
+        }
+
+        public function push_refresh_host_file()
+        {
+            $superpwa = defined( 'SUPERPWA_VERSION' ) && function_exists( 'superpwa_get_settings' );
+            $pwaforwp = defined( 'PWAFORWP_PLUGIN_VERSION' ) && class_exists( 'PWAFORWP_File_Creation_Init' );
+
+            if ( ( ! $superpwa && ! $pwaforwp ) || empty( $this->products ) || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+                return;
+            }
+
+            if ( ! $pwaforwp ) {
+                $settings = superpwa_get_settings();
+
+                if ( ! is_array( $settings ) || empty( $settings['is_static_sw'] ) ) {
+                    return;
+                }
+            }
+
+            $push = $this->push();
+
+            if ( $push && method_exists( $push, 'refresh_host_file' ) ) {
+                $push->refresh_host_file();
+            }
         }
 
         public function push_join_service_worker( $scripts )

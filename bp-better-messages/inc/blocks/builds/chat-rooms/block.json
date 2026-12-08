@@ -1,0 +1,77 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "better-messages/chat-rooms",
+  "title": "Chat Rooms List",
+  "description": "A list of Better Messages chat rooms, with their members and who is online",
+  "version": "1.0",
+  "category": "better-messages",
+  "attributes": {
+    "ids": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "default": []
+    },
+    "orderby": {
+      "type": "string",
+      "default": ""
+    },
+    "order": {
+      "type": "string",
+      "default": ""
+    },
+    "perPage": {
+      "type": "integer",
+      "default": 20
+    },
+    "search": {
+      "type": "boolean",
+      "default": false
+    },
+    "layout": {
+      "type": "string",
+      "default": "list"
+    },
+    "columns": {
+      "type": "integer",
+      "default": 3
+    },
+    "show": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "image",
+        "description",
+        "members",
+        "online",
+        "activity"
+      ]
+    },
+    "open": {
+      "type": "string",
+      "default": "auto"
+    }
+  },
+  "supports": {
+    "html": false,
+    "align": [
+      "wide",
+      "full"
+    ]
+  },
+  "textdomain": "bp-better-messages",
+  "editorScript": "file:./index.js",
+  "editorStyle": "file:./index.css",
+  "render": "file:./render.php",
+  "keywords": [
+    "better",
+    "messages",
+    "chat",
+    "rooms",
+    "list"
+  ]
+}

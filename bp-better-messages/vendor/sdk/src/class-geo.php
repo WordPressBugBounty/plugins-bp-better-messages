@@ -92,7 +92,13 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
 
         public function flags_url()
         {
-            return $this->sdk->url( 'geo/flags/' );
+            if ( ! method_exists( $this->sdk, 'data_url' ) ) {
+                return $this->sdk->url( 'geo/flags/' );
+            }
+
+            $url = $this->sdk->data_url( 'geo/flags' );
+
+            return '' === $url ? '' : $url . '/';
         }
 
         public function save( array $fields )

@@ -33,6 +33,27 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Address' ) ) {
 
         public static $resolver = null;
 
+        public static $curl = null;
+
+        public static function can_pin( $scheme )
+        {
+            if ( null !== self::$curl ) {
+                return (bool) self::$curl;
+            }
+
+            if ( ! function_exists( 'curl_init' ) || ! function_exists( 'curl_exec' ) || ! defined( 'CURLOPT_RESOLVE' ) ) {
+                return false;
+            }
+
+            if ( 'https' !== strtolower( (string) $scheme ) ) {
+                return true;
+            }
+
+            $version = function_exists( 'curl_version' ) ? curl_version() : array();
+
+            return defined( 'CURL_VERSION_SSL' ) && is_array( $version ) && ( (int) ( isset( $version['features'] ) ? $version['features'] : 0 ) & CURL_VERSION_SSL );
+        }
+
         public static function read( $url, $network = '' )
         {
             $url   = trim( (string) $url );
@@ -97,6 +118,10 @@ if ( ! class_exists( 'WordPlus_SDK_AI_MCP_Address' ) ) {
 
             if ( $written !== $bare ) {
                 $pins[] = self::pin( $written, $port, $addresses[0] );
+            }
+
+            if ( ! empty( $pins ) && ! self::can_pin( $scheme ) ) {
+                return self::refused( 'unpinned', _x( 'This server cannot hold a request to the address it checked, as PHP here has no cURL with TLS, so the address is not called. Ask your host to turn on cURL for PHP.', 'MCP', 'wordplus-sdk' ) );
             }
 
             return array(

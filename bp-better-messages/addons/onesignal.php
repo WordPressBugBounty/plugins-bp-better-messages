@@ -164,7 +164,7 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
 
                 if ($onesignal_wp_settings['app_id'] === '' || $onesignal_wp_settings['app_rest_api_key'] === '') return $pushs;
 
-                $image = $notification['icon'];
+                $image = isset( $notification['icon'] ) ? (string) $notification['icon'] : '';
 
                 $fields = array(
                     'app_id' => $onesignal_wp_settings['app_id'],
@@ -176,6 +176,8 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
                     'contents' => ['en' => stripslashes_deep(wp_specialchars_decode($notification['body']))],
                 );
 
+                $fields = $this->without_empty( $fields );
+
                 $pushs = [
                     'onesignal_api_key' => $onesignal_wp_settings['app_rest_api_key'],
                     'user_ids' => array_map('strval', $all_recipients),
@@ -185,7 +187,7 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
                 $apiKey = get_option('OneSignalWPSetting')['app_rest_api_key'] ?? '';
                 if( $apiKey === '' ) return $pushs;
 
-                $image = $notification['icon'];
+                $image = isset( $notification['icon'] ) ? (string) $notification['icon'] : '';
 
                 $fields = array(
                     'app_id' => get_option('OneSignalWPSetting')['app_id'],
@@ -196,6 +198,8 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
                     'url' => $notification['data']['url'],
                     'contents' => ['en' => stripslashes_deep(wp_specialchars_decode($notification['body']))],
                 );
+
+                $fields = $this->without_empty( $fields );
 
                 $pushs = [
                     'onesignal_api_key' => $apiKey,
@@ -216,7 +220,7 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
 
                 $onesignal_auth_key = $onesignal_wp_settings['app_rest_api_key'];
 
-                $image = $notification['icon'];
+                $image = isset( $notification['icon'] ) ? (string) $notification['icon'] : '';
 
                 $fields = array(
                     'app_id' => $onesignal_wp_settings['app_id'],
@@ -228,6 +232,8 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
                     'contents' => ['en' => stripslashes_deep(wp_specialchars_decode($notification['body']))],
                 );
 
+                $fields = $this->without_empty( $fields );
+
                 return [
                     'onesignal_api_key' => $onesignal_auth_key,
                     'user_ids' => array_map('strval', [$user_id]),
@@ -238,7 +244,7 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
 
                 if( $apiKey === '' ) return $result;
 
-                $image = $notification['icon'];
+                $image = isset( $notification['icon'] ) ? (string) $notification['icon'] : '';
 
                 $fields = array(
                     'app_id'           => get_option('OneSignalWPSetting')['app_id'],
@@ -250,6 +256,8 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
                     'contents'         => ['en' => stripslashes_deep(wp_specialchars_decode($notification['body']))],
                 );
 
+                $fields = $this->without_empty( $fields );
+
                 return [
                     'onesignal_api_key' => $apiKey,
                     'user_ids' => array_map('strval', [$user_id]),
@@ -258,6 +266,10 @@ if ( ! class_exists( 'Better_Messages_OneSignal' ) ) {
             }
 
             return $result;
+        }
+
+        private function without_empty( $fields ){
+            return array_filter( $fields, function( $value ){ return $value !== ''; } );
         }
 
         public function push_message_in_settings( $message ){

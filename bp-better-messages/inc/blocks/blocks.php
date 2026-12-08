@@ -35,6 +35,10 @@ class Better_Messages_Blocks {
 
         register_block_type(__DIR__ . '/builds/user-inbox', $this->block_args( 'user-inbox' ));
         register_block_type(__DIR__ . '/builds/chat-room', $this->block_args( 'chat-room' ));
+
+        if ( file_exists( __DIR__ . '/builds/chat-rooms/block.json' ) ) {
+            register_block_type(__DIR__ . '/builds/chat-rooms', $this->block_args( 'chat-rooms' ));
+        }
     }
 
     public function register_jsx_runtime()

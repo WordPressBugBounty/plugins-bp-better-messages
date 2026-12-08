@@ -90,6 +90,28 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
             return is_array( $row ) ? array( 'name' => (string) $row['name'], 'photo' => (string) $row['photo'] ) : null;
         }
 
+        public function get_many( array $visitors )
+        {
+            global $wpdb;
+
+            $visitors = array_values( array_unique( array_filter( array_map( 'intval', $visitors ) ) ) );
+            $found    = array_fill_keys( $visitors, null );
+
+            if ( empty( $visitors ) || ! $this->exists() ) {
+                return $found;
+            }
+
+            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT person, name, photo FROM {$wpdb->prefix}wordplus_profiles WHERE person IN (" . implode( ',', array_fill( 0, count( $visitors ), '%d' ) ) . ')', ...$visitors ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+            foreach ( (array) $rows as $row ) {
+                if ( array_key_exists( (int) $row['person'], $found ) ) {
+                    $found[ (int) $row['person'] ] = array( 'name' => (string) $row['name'], 'photo' => (string) $row['photo'] );
+                }
+            }
+
+            return $found;
+        }
+
         public function put( $visitor, array $fields )
         {
             global $wpdb;
@@ -277,15 +299,54 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
                 return is_array( $meta ) && ! empty( $meta['base'] ) && ! empty( $meta['ext'] ) ? array( 'base' => (string) $meta['base'], 'ext' => (string) $meta['ext'] ) : null;
             }
 
-            $row = $id < 0 ? $this->store()->get( $id ) : null;
+            return self::kept_in( $id < 0 ? $this->store()->get( $id ) : null );
+        }
 
-            if ( ! $row || '' === $row['photo'] || false === strpos( $row['photo'], '.' ) ) {
+        private static function kept_in( $row )
+        {
+            if ( ! is_array( $row ) || '' === (string) $row['photo'] || false === strpos( (string) $row['photo'], '.' ) ) {
                 return null;
             }
 
-            list( $base, $ext ) = explode( '.', $row['photo'], 2 );
+            list( $base, $ext ) = explode( '.', (string) $row['photo'], 2 );
 
             return array( 'base' => $base, 'ext' => $ext );
+        }
+
+        public function photos( array $ids )
+        {
+            $ids   = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+            $users = array_values( array_filter( $ids, function ( $id ) {
+                return $id > 0;
+            } ) );
+            $guests = array_values( array_filter( $ids, function ( $id ) {
+                return $id < 0;
+            } ) );
+            $found = array_fill_keys( $ids, null );
+
+            if ( ! empty( $users ) && function_exists( 'update_meta_cache' ) ) {
+                update_meta_cache( 'user', $users );
+            }
+
+            $store = $this->store();
+            $rows  = ! empty( $guests ) && method_exists( $store, 'get_many' ) ? $store->get_many( $guests ) : array();
+            $base  = null;
+
+            foreach ( $ids as $id ) {
+                $kept = $id < 0 && array_key_exists( $id, $rows ) ? self::kept_in( $rows[ $id ] ) : $this->kept_photo( $id );
+
+                if ( null === $kept ) {
+                    continue;
+                }
+
+                $base         = null === $base ? $this->base_url() : $base;
+                $found[ $id ] = array(
+                    'small' => $base . $kept['base'] . '-128.' . $kept['ext'],
+                    'large' => $base . $kept['base'] . '-512.' . $kept['ext'],
+                );
+            }
+
+            return $found;
         }
 
         public function folder()

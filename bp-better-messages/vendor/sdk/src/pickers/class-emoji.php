@@ -49,7 +49,33 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
         {
             $set = (string) $this->pickers->settings()['emojiSet'];
 
-            return array_key_exists( $set, self::SETS ) ? $set : 'native';
+            return array_key_exists( $set, self::SETS ) && '' !== $this->dataset_file( $set ) ? $set : 'native';
+        }
+
+        private function dataset_file( $set )
+        {
+            $sdk      = class_exists( 'WordPlus_SDK' ) ? WordPlus_SDK::instance() : null;
+            $relative = 'pickers/data/emoji/' . $set . '.json';
+
+            if ( ! $sdk || ! method_exists( $sdk, 'data_path' ) ) {
+                return file_exists( $this->root . '/' . $relative ) ? $this->root . '/' . $relative : '';
+            }
+
+            return $sdk->data_path( $relative );
+        }
+
+        public function fetch_data( $set, $timeout = 60 )
+        {
+            $sdk = class_exists( 'WordPlus_SDK' ) ? WordPlus_SDK::instance() : null;
+
+            if ( ! array_key_exists( $set, self::SETS ) || ! $sdk || ! method_exists( $sdk, 'on_request' ) || '' !== $this->dataset_file( $set ) ) {
+                return true;
+            }
+
+            $data = $sdk->on_request( $this->root );
+            $item = $data->item_of( 'pickers/data/emoji/' . $set . '.json' );
+
+            return null === $item ? true : $data->fetch( $item, $timeout );
         }
 
         public function datasets_url()
@@ -133,7 +159,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
         private function data_hash( $set, $locale )
         {
-            $dataset     = $this->root . '/pickers/data/emoji/' . $set . '.json';
+            $dataset     = $this->dataset_file( $set );
             $annotations = $this->annotations_path( $locale );
 
             return substr( md5( implode( '|', array(
@@ -148,7 +174,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
         private function build( $set, $locale )
         {
-            $file    = $this->root . '/pickers/data/emoji/' . $set . '.json';
+            $file    = $this->dataset_file( $set );
             $dataset = file_exists( $file ) ? json_decode( (string) file_get_contents( $file ), true ) : null;
 
             if ( ! is_array( $dataset ) ) {
@@ -276,6 +302,12 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
                 return new WP_Error( 'invalid_set', __( 'There is no such emoji set.', 'wordplus-sdk' ) );
             }
 
+            $data = $this->fetch_data( $set );
+
+            if ( is_wp_error( $data ) ) {
+                return $data;
+            }
+
             $body = $this->download( self::DOWNLOADS . $set . '.png', fn ( $body ) => self::is_png( $body ) );
 
             if ( is_wp_error( $body ) ) {
@@ -395,7 +427,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
         private function cdn_index_file( $set )
         {
-            $dataset = $this->root . '/pickers/data/emoji/' . $set . '.json';
+            $dataset = $this->dataset_file( $set );
 
             if ( ! file_exists( $dataset ) ) {
                 return '';
@@ -449,7 +481,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
             $this->adopt();
 
-            $file    = $this->root . '/pickers/data/emoji/' . $set . '.json';
+            $file    = $this->dataset_file( $set );
             $dataset = file_exists( $file ) ? json_decode( (string) file_get_contents( $file ), true ) : null;
 
             if ( ! file_exists( $this->sprite_path( $set ) ) || ! is_array( $dataset ) || empty( $dataset['sheet']['cols'] ) || empty( $dataset['emojis'] ) ) {

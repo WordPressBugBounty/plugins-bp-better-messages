@@ -133,15 +133,33 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Compatible' ) ) {
                 $options
             );
 
-            if ( ! empty( $where['pin'] ) && defined( 'CURLOPT_RESOLVE' ) ) {
-                $options['curl'] = array( CURLOPT_RESOLVE => $where['pin'] );
-            }
-
             try {
-                return $this->client( $where['url'], $this->headers() )->request( $method, $path, $options );
+                $client = $this->client( $where['url'], $this->headers() );
+
+                if ( ! empty( $where['pin'] ) && defined( 'CURLOPT_RESOLVE' ) ) {
+                    $options['curl'] = array( CURLOPT_RESOLVE => $where['pin'] );
+
+                    if ( ! empty( $options['stream'] ) && ( 'https' !== $where['scheme'] || ! self::verified( $client, $options ) ) ) {
+                        unset( $options['stream'] );
+                    }
+                }
+
+                return $client->request( $method, $path, $options );
             } catch ( \Throwable $e ) {
                 return $this->failure( $e );
             }
+        }
+
+        private static function verified( $client, array $options )
+        {
+            $verify = array_key_exists( 'verify', $options ) ? $options['verify'] : ( method_exists( $client, 'getConfig' ) ? $client->getConfig( 'verify' ) : true );
+            $ssl    = isset( $options['stream_context']['ssl'] ) && is_array( $options['stream_context']['ssl'] ) ? $options['stream_context']['ssl'] : array();
+
+            if ( ( isset( $ssl['verify_peer'] ) && ! $ssl['verify_peer'] ) || ( isset( $ssl['verify_peer_name'] ) && ! $ssl['verify_peer_name'] ) || ! empty( $ssl['allow_self_signed'] ) ) {
+                return false;
+            }
+
+            return true === $verify || ( is_string( $verify ) && '' !== $verify );
         }
 
         protected function failure( $e )
@@ -186,7 +204,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Compatible' ) ) {
 
         protected function fetch_models( array $options )
         {
-            $response = $this->send( 'GET', 'models' );
+            $response = $this->send( 'GET', 'models', WordPlus_SDK_AI_Http::probe() );
             if ( is_wp_error( $response ) ) {
                 return $response;
             }
@@ -246,7 +264,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Compatible' ) ) {
             $caps = array();
 
             foreach ( array_slice( $ids, 0, self::MAX_SHOW ) as $id ) {
-                $response = $this->send( 'POST', 'api/show', array( 'json' => array( 'model' => $id ), 'timeout' => 15 ), $root );
+                $response = $this->send( 'POST', 'api/show', WordPlus_SDK_AI_Http::probe( array( 'json' => array( 'model' => $id ), 'timeout' => 15 ) ), $root );
 
                 if ( is_wp_error( $response ) ) {
                     continue;
@@ -355,11 +373,11 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Compatible' ) ) {
                 $body['tool_choice'] = 'required';
             }
 
-            $response = $this->send( 'POST', 'chat/completions', array( 'json' => $body, 'timeout' => $this->timeout( 60 ) ) );
+            $response = $this->send( 'POST', 'chat/completions', WordPlus_SDK_AI_Http::probe( array( 'json' => $body, 'timeout' => $this->timeout( 60 ) ) ) );
 
             if ( is_wp_error( $response ) && isset( $body['tool_choice'] ) && self::about_choice( $response->get_error_message() ) ) {
                 unset( $body['tool_choice'] );
-                $response = $this->send( 'POST', 'chat/completions', array( 'json' => $body, 'timeout' => $this->timeout( 60 ) ) );
+                $response = $this->send( 'POST', 'chat/completions', WordPlus_SDK_AI_Http::probe( array( 'json' => $body, 'timeout' => $this->timeout( 60 ) ) ) );
             }
 
             if ( is_wp_error( $response ) ) {

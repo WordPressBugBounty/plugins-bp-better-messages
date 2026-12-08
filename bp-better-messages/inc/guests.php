@@ -12,6 +12,8 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
 
         private $handed_guest = 0;
 
+        private $link_back = '';
+
         const HANDOVER_VAR = 'bm-guest-handover';
 
         const HANDOVER_LIFETIME = 5 * MINUTE_IN_SECONDS;
@@ -924,7 +926,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             return array( 'visitor' => $guest, 'email' => $guest < 0 && $user ? (string) $user->user_email : '' );
         }
 
-        public function rest_mail_move_link(){
+        public function rest_mail_move_link( WP_REST_Request $request ){
             $user_id  = get_current_user_id();
             $guest_id = $this->guest_of_member( $user_id );
             $guest    = $guest_id < 0 ? $this->get_guest_user( $guest_id ) : null;
@@ -944,6 +946,16 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
 
             $this->write_meta( (int) $guest->id, array( 'email_sent' => $sent ) );
 
+            $page = $this->back_url( $request->get_param( 'pageUrl' ) );
+
+            if( '' === $page ){
+                $page = (string) Better_Messages()->functions->get_link( $user_id );
+            }
+
+            if( '' === $page ){
+                $page = home_url( '/' );
+            }
+
             $token  = wordplus_visitor_move()->link( $guest_id, $user_id );
             $mailed = $this->mail(
                 (string) $guest->email,
@@ -951,7 +963,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 sprintf( _x( 'Move your guest conversations to your account on %s', 'Guest email', 'bp-better-messages' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) ),
                 _x( 'You chatted on this site as a guest with this email address, and you are now signed in to an account with the same email. Open this link while signed in to move your guest conversations to your account or to forget the guest. The link works once and expires in 24 hours. If you did not request it, you can ignore this email.', 'Guest email', 'bp-better-messages' ),
                 _x( 'Move my conversations', 'Guest email', 'bp-better-messages' ),
-                add_query_arg( self::LINK_RESULT_VAR, 'move-' . $token, $this->messages_page_url() )
+                add_query_arg( self::LINK_RESULT_VAR, 'move-' . $token, $page )
             );
 
             return array( 'sent' => (bool) $mailed );
@@ -1037,7 +1049,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             }
 
             if( $send_confirm ){
-                $this->send_confirmation( absint( $user_id ) );
+                $this->send_confirmation( absint( $user_id ), $this->back_url( $request->get_param( 'pageUrl' ) ) );
                 $guest_user = $this->get_guest_user( $user_id );
             }
 
@@ -1206,7 +1218,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 do_action( 'better_messages_guest_registered', $guest_id );
 
                 if( '' !== $email ){
-                    $this->send_confirmation( $guest_id );
+                    $this->send_confirmation( $guest_id, $this->back_url( $request->get_param( 'pageUrl' ) ) );
                 }
 
                 return $this->registration_answer( $guest_id, $secret, $name, $email );
@@ -1354,15 +1366,56 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
         }
 
         public function messages_page_url(){
-            foreach ( array( 'chatPage', 'guestChatPage' ) as $setting ) {
-                $page = Better_Messages()->settings[ $setting ] ?? 0;
+            $pages = array( $this->chat_page_is_public_wp_page() ? (int) Better_Messages()->settings['chatPage'] : 0, $this->guest_chat_page_id() );
 
-                if ( is_numeric( $page ) && (int) $page > 0 && 'publish' === get_post_status( (int) $page ) ) {
-                    return (string) get_permalink( (int) $page );
+            foreach ( $pages as $page ) {
+                if ( $page > 0 && 'publish' === get_post_status( $page ) ) {
+                    return (string) get_permalink( $page );
                 }
             }
 
-            return home_url( '/' );
+            return '';
+        }
+
+        public function back_url( $url ){
+            if( ! is_string( $url ) || '' === trim( $url ) || strlen( $url ) > 2000 ){
+                return '';
+            }
+
+            $url   = (string) strtok( trim( $url ), '#' );
+            $parts = wp_parse_url( $url );
+            $home  = wp_parse_url( home_url( '/' ) );
+
+            if( ! is_array( $parts ) || ! is_array( $home ) || empty( $parts['host'] ) || ! in_array( strtolower( $parts['scheme'] ?? '' ), array( 'http', 'https' ), true ) ){
+                return '';
+            }
+
+            if( strtolower( $parts['host'] ) !== strtolower( (string) ( $home['host'] ?? '' ) ) || (int) ( $parts['port'] ?? 0 ) !== (int) ( $home['port'] ?? 0 ) ){
+                return '';
+            }
+
+            $path = '/' . ltrim( (string) ( $parts['path'] ?? '' ), '/' );
+            $root = untrailingslashit( (string) ( $home['path'] ?? '' ) );
+
+            if( '' !== $root && $path !== $root && 0 !== strpos( $path, $root . '/' ) ){
+                return '';
+            }
+
+            foreach ( array( admin_url( '/' ), wp_login_url(), site_url( 'wp-login.php' ), rest_url( '/' ) ) as $closed ) {
+                $closed = untrailingslashit( (string) wp_parse_url( $closed, PHP_URL_PATH ) );
+
+                if( '' !== $closed && ( $path === $closed || 0 === strpos( $path, $closed . '/' ) ) ){
+                    return '';
+                }
+            }
+
+            parse_str( (string) ( $parts['query'] ?? '' ), $query );
+
+            if( isset( $query['rest_route'] ) ){
+                return '';
+            }
+
+            return esc_url_raw( remove_query_arg( array( self::LINK_QUERY_VAR, self::LINK_RESULT_VAR, self::HANDOVER_VAR ), $url ) );
         }
 
         private function link_url( int $guest_id, string $token ){
@@ -1392,7 +1445,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             return $sent;
         }
 
-        public function send_confirmation( int $guest_id ){
+        public function send_confirmation( int $guest_id, string $back = '' ){
             $guest = $this->get_guest_user( $guest_id );
 
             if( ! $guest || '' === (string) $guest->email || 'typed' !== $this->email_from( $guest ) ){
@@ -1410,7 +1463,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             $token = bin2hex( random_bytes( 16 ) );
 
             $this->write_meta( (int) $guest->id, array(
-                'email_link' => array( 'hash' => hash( 'sha256', $token ), 'kind' => 'confirm', 'email' => strtolower( (string) $guest->email ), 'expires' => time() + DAY_IN_SECONDS ),
+                'email_link' => array( 'hash' => hash( 'sha256', $token ), 'kind' => 'confirm', 'email' => strtolower( (string) $guest->email ), 'expires' => time() + DAY_IN_SECONDS, 'back' => $back ),
                 'email_sent' => $sent,
             ) );
 
@@ -1424,7 +1477,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             );
         }
 
-        public function send_sign_in_link( string $email ){
+        public function send_sign_in_link( string $email, string $back = '' ){
             global $wpdb;
 
             $email = strtolower( trim( $email ) );
@@ -1455,7 +1508,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 $token = bin2hex( random_bytes( 16 ) );
 
                 $this->write_meta( (int) $guest->id, array(
-                    'sign_in_link' => array( 'hash' => hash( 'sha256', $token ), 'expires' => time() + 30 * MINUTE_IN_SECONDS ),
+                    'sign_in_link' => array( 'hash' => hash( 'sha256', $token ), 'expires' => time() + 30 * MINUTE_IN_SECONDS, 'back' => $back ),
                     'email_sent'   => $sent,
                 ) );
 
@@ -1532,13 +1585,24 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             nocache_headers();
 
             $raw    = sanitize_text_field( wp_unslash( $_GET[ self::LINK_QUERY_VAR ] ) );
-            $page   = $this->messages_page_url();
             $parts  = explode( '.', $raw );
             $result = 'expired';
+
+            $this->link_back = '';
 
             if( count( $parts ) === 2 && ctype_digit( $parts[0] ) && 1 === preg_match( '/^[a-f0-9]{32}$/', $parts[1] ) ){
                 $guest  = $this->get_guest_user( (int) $parts[0] );
                 $result = $guest ? $this->take_link( $guest, $parts[1] ) : 'expired';
+            }
+
+            $page = $this->back_url( $this->link_back );
+
+            if( '' === $page ){
+                $page = $this->messages_page_url();
+            }
+
+            if( '' === $page ){
+                $page = home_url( '/' );
             }
 
             $url = add_query_arg( self::LINK_RESULT_VAR, $result, $page );
@@ -1557,6 +1621,8 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             $confirm = $meta['email_link'] ?? null;
 
             if( is_array( $confirm ) && hash_equals( (string) $confirm['hash'], $hash ) ){
+                $this->link_back = (string) ( $confirm['back'] ?? '' );
+
                 if( (int) $confirm['expires'] < time() || strtolower( (string) $guest->email ) !== (string) $confirm['email'] ){
                     return 'expired';
                 }
@@ -1594,6 +1660,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             $sign_in = $meta['sign_in_link'] ?? null;
 
             if( is_array( $sign_in ) && hash_equals( (string) $sign_in['hash'], $hash ) ){
+                $this->link_back = (string) ( $sign_in['back'] ?? '' );
                 $this->write_meta( (int) $guest->id, array( 'sign_in_link' => null ) );
 
                 if( (int) $sign_in['expires'] < time() ){
@@ -1614,14 +1681,14 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             return 'expired';
         }
 
-        public function rest_resend_confirmation(){
+        public function rest_resend_confirmation( WP_REST_Request $request ){
             $user_id = Better_Messages()->functions->get_current_user_id();
 
             if( $user_id >= 0 ){
                 return new WP_Error( 'rest_forbidden', _x( 'Sorry, you are not allowed to do that', 'Rest API Error', 'bp-better-messages' ), array( 'status' => rest_authorization_required_code() ) );
             }
 
-            $sent = $this->send_confirmation( $user_id );
+            $sent = $this->send_confirmation( abs( $user_id ), $this->back_url( $request->get_param( 'pageUrl' ) ) );
 
             if( is_wp_error( $sent ) ){
                 return $sent;
@@ -1639,7 +1706,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 }
             }
 
-            $this->send_sign_in_link( (string) $request->get_param( 'email' ) );
+            $this->send_sign_in_link( (string) $request->get_param( 'email' ), $this->back_url( $request->get_param( 'pageUrl' ) ) );
 
             return array( 'sent' => true );
         }

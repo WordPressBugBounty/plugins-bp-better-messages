@@ -4,7 +4,7 @@
     Plugin Name: Better Messages
     Plugin URI: https://www.wordplus.org
     Description: Realtime private messaging system for WordPress
-    Version: 3.3.2
+    Version: 3.3.3
     Author: WordPlus
     Author URI: https://www.wordplus.org
     Requires PHP: 7.4
@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 if ( ! class_exists( 'Better_Messages' ) ) {
     class Better_Messages
     {
-        public  $version = '3.3.2';
+        public  $version = '3.3.3';
 
         public  $db_version = '3.0.0';
 
@@ -59,6 +59,8 @@ if ( ! class_exists( 'Better_Messages' ) ) {
         public  $notifications ;
 
         public  $notification_levels ;
+
+        public  $push_content ;
 
         public  $tab ;
 
@@ -195,6 +197,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             require_once __DIR__ . '/inc/options.php';
             require_once __DIR__ . '/inc/notifications.php';
             require_once __DIR__ . '/inc/notification-levels.php';
+            require_once __DIR__ . '/inc/push-content.php';
             require_once __DIR__ . '/inc/chats.php';
             require_once __DIR__ . '/inc/mini-list.php';
             require_once __DIR__ . '/inc/navigation.php';
@@ -265,6 +268,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
 
             $this->notifications = Better_Messages_Notifications();
             $this->notification_levels = Better_Messages_Notification_Levels();
+            $this->push_content = Better_Messages_Push_Content();
             $this->chats = Better_Messages_Chats();
             $this->mini_list = Better_Messages_Mini_List();
             $this->navigation = Better_Messages_Navigation();
@@ -605,6 +609,10 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 $dependencies,
                 $version
             );
+
+            if ( $current_screen->id === 'toplevel_page_better-messages' && $this->websocket && $this->websocket->sdk_push() ) {
+                wp_scripts()->registered['better-messages-admin']->deps[] = $this->websocket->sdk_push()->script();
+            }
 
             $i18n_url = Better_Messages_Translations()->get_php_translation_file_url( 'better-messages-admin' );
             if ( $i18n_url ) {
@@ -1154,6 +1162,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'widgetAIBotsShowSearch'    => ( ( $this->settings['widgetAIBotsShowSearch']    ?? '1' ) === '1' ? '1' : '0' ),
                 'widgetChatRoomsShowSearch' => ( ( $this->settings['widgetChatRoomsShowSearch'] ?? '1' ) === '1' ? '1' : '0' ),
                 'widgetUsersShowSearch'     => ( ( $this->settings['widgetUsersShowSearch']     ?? '1' ) === '1' ? '1' : '0' ),
+                'chatRoomsJoinOnClick'      => ( ( $this->settings['chatRoomsJoinOnClick']      ?? '1' ) === '1' ? '1' : '0' ),
                 'combinedChats'          => ( $this->realtime && $this->settings['combinedChatsEnable'] == '1' ? '1' : '0' ),
                 'miniWidgetsStyle'       => ( $this->settings['miniWidgetsStyle'] ?? 'classic' ),
                 'widgetsPosition'        => Better_Messages_Design::instance()->get_design_option( 'widgetsPosition', 'right' ),
@@ -1425,6 +1434,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                     $script_variables['callRecordingNotice']  = ( get_current_user_id() > 0 && get_user_meta( get_current_user_id(), 'bm_call_recording_notice', true ) === 'no' ) ? '0' : '1';
                     $script_variables['groupCallsMutedHint']  = ( ( $this->settings['groupCallsMutedHint'] ?? '1' ) === '1' ? '1' : '0' );
                     $script_variables['groupCallsAutoPip']    = ( ( $this->settings['groupCallsAutoPip'] ?? '0' ) === '1' ? '1' : '0' );
+                    $script_variables['groupCallsHandsForAll'] = ( ( $this->settings['groupCallsHandsForAll'] ?? '0' ) === '1' ? '1' : '0' );
                     $script_variables['fast']                 = apply_filters('bp_better_messages_fast', '1');
 
                     if ( $this->settings['enablePushNotifications'] === '1' ) {

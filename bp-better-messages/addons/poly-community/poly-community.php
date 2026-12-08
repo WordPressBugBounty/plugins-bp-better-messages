@@ -47,7 +47,6 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             add_action( 'admin_init', array( $this, 'admin_init' ) );
             add_filter( 'bp_better_messages_script_variable', array( $this, 'script_variables' ) );
             add_filter( 'better_messages_rest_thread_item', array( $this, 'thread_item' ), 20 );
-            add_filter( 'poly_community_shell_pages', array( $this, 'shell_pages' ) );
             add_filter( 'better_messages_design_overrides', array( $this, 'design_overrides' ) );
             add_filter( 'better_messages_design_dark_mode', array( $this, 'dark_mode' ) );
 
@@ -85,7 +84,8 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             add_filter( 'poly_community_messaging_message_button', array( $this, 'seam_message_button' ), 10, 3 );
             add_filter( 'poly_community_messaging_call_urls', array( $this, 'seam_call_urls' ), 10, 2 );
             add_filter( 'poly_community_messaging_call_button', array( $this, 'seam_call_button' ), 10, 4 );
-            add_filter( 'poly_community_messaging_messenger', array( $this, 'messenger_html' ) );
+            add_filter( 'poly_community_messaging_messenger', array( $this, 'messenger_html' ), 10, 2 );
+            add_filter( 'poly_community_messaging_messenger_in_file', array( $this, 'messenger_in_file' ) );
             add_filter( 'poly_community_messaging_conversations', array( $this, 'conversations_html' ) );
             add_filter( 'poly_community_messaging_private_conversations', array( $this, 'seam_private_conversations' ), 10, 3 );
 
@@ -395,7 +395,7 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE( SUM( `unread_count` ), 0 ) FROM %i WHERE `user_id` = %d AND `is_deleted` = 0', bm_get_table( 'recipients' ), $user_id ) );
         }
 
-        public function messenger_html()
+        public function messenger_html( $html = '', $in_file = false )
 
         {
             if ( ! $this->active() || ! is_user_logged_in() ) {
@@ -403,10 +403,16 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             }
 
             $shell = $this->on_messages() ? ' data-poly-shell' : '';
+            $key   = $in_file ? 'poly-messenger' : 'poly-messenger-' . Poly_Community()->functions->random_key( 10 );
 
-            return '<div class="poly-messenger" data-wp-ignore data-poly-cache="no"' . $shell . ' data-wp-key="poly-messenger-' . esc_attr( Poly_Community()->functions->random_key( 10 ) ) . '">'
+            return '<div class="poly-messenger" data-wp-ignore data-poly-cache="no"' . $shell . ' data-wp-key="' . esc_attr( $key ) . '">'
                 . Better_Messages()->functions->get_page( array( 'host_sized' => true ) )
                 . '</div>';
+        }
+
+        public function messenger_in_file( $in_file )
+        {
+            return $this->messages_here() ? true : $in_file;
         }
 
         private function on_messages()
@@ -414,25 +420,6 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             $route = Poly_Community()->routes->current();
 
             return $this->messages_here() && 'messages' === ( $route['view'] ?? '' ) && empty( $route['profile'] ) && empty( $route['space'] );
-        }
-
-        public function shell_pages( $pages )
-        {
-            if ( ! $this->in_theme() || ! $this->messages_here() || ! is_user_logged_in() || is_admin() ) {
-                return $pages;
-            }
-
-            $leads = Better_Messages()->functions->is_onsite_notification_enabled( get_current_user_id() );
-            foreach ( array( 'miniChatsEnable', 'miniThreadsEnable', 'miniUsersEnable', 'miniFriendsEnable', 'miniChatRoomsEnable', 'miniAIBotsEnable', 'mobilePopup' ) as $key ) {
-                $leads = $leads || '1' === (string) ( Better_Messages()->settings[ $key ] ?? '0' );
-            }
-
-            if ( $leads ) {
-                $pages   = (array) $pages;
-                $pages[] = Poly_Community()->routes->view_url( 'messages' );
-            }
-
-            return $pages;
         }
 
         public function conversations_html()

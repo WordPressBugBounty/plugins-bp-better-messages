@@ -124,6 +124,10 @@ if ( ! class_exists( 'WordPlus_SDK_Web_Reader' ) ) {
                 $data = $where->get_error_data();
                 $why  = is_array( $data ) && isset( $data['why'] ) ? (string) $data['why'] : '';
 
+                if ( 'unpinned' === $why ) {
+                    return self::refused( 'unpinned', $where->get_error_message() );
+                }
+
                 return 'unknown' === $why
                     ? self::refused( 'unknown', _x( 'No site was found at this address.', 'Web reader', 'wordplus-sdk' ) )
                     : self::refused( 'private', _x( 'This address is not on the internet, so it is not read.', 'Web reader', 'wordplus-sdk' ) );
@@ -133,7 +137,13 @@ if ( ! class_exists( 'WordPlus_SDK_Web_Reader' ) ) {
                 return self::refused( 'private', _x( 'This address is not on the internet, so it is not read.', 'Web reader', 'wordplus-sdk' ) );
             }
 
-            return isset( $where['pin'] ) ? (array) $where['pin'] : array();
+            $pin = isset( $where['pin'] ) ? (array) $where['pin'] : array();
+
+            if ( ! empty( $pin ) && ! method_exists( $address, 'can_pin' ) && ! ( function_exists( 'curl_exec' ) && defined( 'CURLOPT_RESOLVE' ) && defined( 'CURL_VERSION_SSL' ) && function_exists( 'curl_version' ) && ( (int) ( curl_version()['features'] ?? 0 ) & CURL_VERSION_SSL ) ) ) {
+                return self::refused( 'unpinned', _x( 'This server cannot hold a request to the address it checked, as PHP here has no cURL with TLS, so the address is not called. Ask your host to turn on cURL for PHP.', 'MCP', 'wordplus-sdk' ) );
+            }
+
+            return $pin;
         }
 
         private function address_class()
