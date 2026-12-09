@@ -11,6 +11,21 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
 
         private $self_update = null;
 
+        private $editing = null;
+
+        private $changed = 0;
+
+        const SEALED_KEY      = 'e2ePoll';
+        const SEALED_NOTE_KEY = 'e2ePollNote';
+
+        const SEALED_META      = 'e2e_poll';
+        const SEALED_NOTE_META = 'e2e_poll_note';
+
+        const SEALED_MAX      = 262144;
+        const SEALED_NOTE_MAX = 4096;
+
+        const SEALED_QUESTION = 'Encrypted poll';
+
         public static function instance() {
             static $instance = null;
 
@@ -28,6 +43,7 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             add_action( 'better_messages_message_pending', array( $this, 'message_sent' ), 5, 1 );
             add_action( 'better_messages_before_message_delete', array( $this, 'before_message_delete' ), 10, 3 );
             add_filter( 'rest_request_before_callbacks', array( $this, 'refuse_edit' ), 10, 3 );
+            add_action( 'better_messages_before_message_edit', array( $this, 'before_message_edit' ), 1000, 2 );
             add_filter( 'bp_better_messages_pre_format_message', array( $this, 'label_text' ), 5, 2 );
 
             add_filter( 'better_messages_rest_message_meta', array( $this, 'message_meta' ), 10, 4 );
@@ -38,7 +54,7 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             add_filter( 'better_messages_style_dependencies', array( $this, 'style_dependencies' ), 10, 1 );
             add_filter( 'better_messages_mobile_app_style_handles', array( $this, 'mobile_app_style_handles' ), 10, 1 );
 
-            add_action( 'wordplus_poll_changed', array( $this, 'poll_changed' ), 10, 3 );
+            add_action( 'wordplus_poll_changed', array( $this, 'poll_changed' ), 10, 4 );
             add_filter( 'better_messages_system_message_text', array( $this, 'system_message_text' ), 10, 3 );
             add_action( 'rest_api_init', array( $this, 'routes' ) );
 
@@ -53,6 +69,8 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
 
         public function client_meta_keys( $keys ) {
             $keys[] = 'poll';
+            $keys[] = self::SEALED_KEY;
+            $keys[] = self::SEALED_NOTE_KEY;
 
             return $keys;
         }
@@ -90,13 +108,59 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             return class_exists( 'Better_Messages_E2E_Encryption' ) && Better_Messages_E2E_Encryption::is_e2e_thread( (int) $thread_id );
         }
 
+        public function is_sealed( $value, $max = self::SEALED_MAX ) {
+            return is_string( $value )
+                && strlen( $value ) <= $max
+                && class_exists( 'Better_Messages_E2E_Encryption' )
+                && Better_Messages_E2E_Encryption::is_valid_e2e_ciphertext( $value );
+        }
+
+        public function sealed_of( $message_id ) {
+            $sealed = Better_Messages()->functions->get_message_meta( (int) $message_id, self::SEALED_META, true );
+
+            return $this->is_sealed( $sealed ) ? $sealed : null;
+        }
+
+        private function sealed_note_of( $message_id ) {
+            $note = Better_Messages()->functions->get_message_meta( (int) $message_id, self::SEALED_NOTE_META, true );
+
+            return $this->is_sealed( $note, self::SEALED_NOTE_MAX ) ? $note : null;
+        }
+
+        public function placeholders( $definition ) {
+            if ( ! is_array( $definition ) ) {
+                return $definition;
+            }
+
+            $options = isset( $definition['options'] ) && is_array( $definition['options'] ) ? array_values( $definition['options'] ) : array();
+
+            foreach ( $options as $i => $option ) {
+                $kept = array( 'text' => (string) ( $i + 1 ) );
+
+                if ( is_array( $option ) && isset( $option['id'] ) ) {
+                    $kept['id'] = $option['id'];
+                }
+
+                $options[ $i ] = $kept;
+            }
+
+            $definition['question']   = self::SEALED_QUESTION;
+            $definition['options']    = $options;
+            $definition['addOptions'] = false;
+
+            if ( isset( $definition['quiz'] ) && is_array( $definition['quiz'] ) ) {
+                $definition['quiz']['explanation'] = '';
+            }
+
+            return $definition;
+        }
+
         public function can_create( $thread_id, $user_id ) {
             $allowed = $this->is_enabled()
                 && (int) $user_id !== 0
                 && (int) $thread_id > 0
                 && $this->type_allowed( $thread_id )
-                && $this->role_allowed( $user_id )
-                && ! $this->is_e2e_thread( $thread_id );
+                && $this->role_allowed( $user_id );
 
             return (bool) apply_filters( 'better_messages_user_can_create_poll', $allowed, (int) $user_id, (int) $thread_id );
         }
@@ -115,6 +179,10 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
         public function script_vars( $vars ) {
             if ( $this->is_enabled() ) {
                 $vars['polls'] = '1';
+
+                if ( wordplus_polls()->api() < 5 ) {
+                    $vars['pollsNoPicksLimit'] = '1';
+                }
             }
 
             return $vars;
@@ -155,21 +223,32 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             }
 
             $definition = $args['meta_data']['poll'];
-            unset( $args['meta_data']['poll'] );
+            $sealed     = isset( $args['meta_data'][ self::SEALED_KEY ] ) ? $args['meta_data'][ self::SEALED_KEY ] : null;
+            $note       = isset( $args['meta_data'][ self::SEALED_NOTE_KEY ] ) ? $args['meta_data'][ self::SEALED_NOTE_KEY ] : null;
+            unset( $args['meta_data']['poll'], $args['meta_data'][ self::SEALED_KEY ], $args['meta_data'][ self::SEALED_NOTE_KEY ] );
 
             $this->pending = null;
 
             $thread_id = isset( $args['thread_id'] ) ? (int) $args['thread_id'] : 0;
             $sender_id = isset( $args['sender_id'] ) ? (int) $args['sender_id'] : (int) Better_Messages()->functions->get_current_user_id();
-
-            if ( $thread_id > 0 && $this->is_e2e_thread( $thread_id ) ) {
-                $errors['poll'] = _x( 'Polls cannot be created in encrypted conversations', 'Polls', 'bp-better-messages' );
-                return;
-            }
+            $encrypted = $thread_id > 0 && $this->is_e2e_thread( $thread_id );
 
             if ( ! $this->can_create( $thread_id, $sender_id ) ) {
                 $errors['poll'] = _x( 'You cannot create a poll in this conversation', 'Polls', 'bp-better-messages' );
                 return;
+            }
+
+            if ( $encrypted ) {
+                if ( ! $this->is_sealed( $sealed ) ) {
+                    $errors['poll'] = _x( 'Polls in encrypted conversations must be encrypted. Please reload the page and try again.', 'Polls', 'bp-better-messages' );
+                    return;
+                }
+
+                $definition = $this->placeholders( $definition );
+                $note       = $this->is_sealed( $note, self::SEALED_NOTE_MAX ) && ! empty( $definition['quiz'] ) ? $note : null;
+            } else {
+                $sealed = null;
+                $note   = null;
             }
 
             $checked = wordplus_polls()->check( $definition );
@@ -179,12 +258,16 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
                 return;
             }
 
-            $args['content'] = WordPlus_SDK_Polls::label( $checked['question'] );
+            if ( ! $encrypted ) {
+                $args['content'] = WordPlus_SDK_Polls::label( $checked['question'] );
+            }
 
             $this->pending = array(
                 'thread_id'  => $thread_id,
                 'sender_id'  => $sender_id,
                 'definition' => $checked,
+                'sealed'     => $sealed,
+                'note'       => $note,
             );
         }
 
@@ -201,6 +284,14 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             $this->pending = null;
 
             wordplus_polls()->delete( self::CONTEXT, array( (int) $message->id ) );
+
+            if ( null !== $pending['sealed'] ) {
+                Better_Messages()->functions->update_message_meta( (int) $message->id, self::SEALED_META, $pending['sealed'] );
+
+                if ( null !== $pending['note'] ) {
+                    Better_Messages()->functions->update_message_meta( (int) $message->id, self::SEALED_NOTE_META, $pending['note'] );
+                }
+            }
 
             $poll = wordplus_polls()->create( self::CONTEXT, (int) $message->id, (int) $message->thread_id, (int) $message->sender_id, $pending['definition'] );
 
@@ -239,13 +330,184 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
                 return $response;
             }
 
-            $message_id = (int) $request->get_param( 'message_id' );
+            $this->editing = null;
+            $message_id    = (int) $request->get_param( 'message_id' );
 
-            if ( $message_id > 0 && Better_Messages()->functions->get_message_meta( $message_id, 'poll_id', true ) ) {
+            if ( $message_id <= 0 || ! Better_Messages()->functions->get_message_meta( $message_id, 'poll_id', true ) ) {
+                return $response;
+            }
+
+            $definition = $request->get_param( 'poll' );
+
+            if ( ! $this->is_enabled() || ! is_array( $definition ) ) {
                 return new WP_Error( 'rest_forbidden', _x( 'A poll cannot be edited', 'Polls', 'bp-better-messages' ), array( 'status' => 403 ) );
             }
 
+            $this->editing = array(
+                'message_id' => $message_id,
+                'definition' => $definition,
+                'sealed'     => $request->get_param( self::SEALED_KEY ),
+                'note'       => $request->get_param( self::SEALED_NOTE_KEY ),
+            );
+
             return $response;
+        }
+
+        public function words_only( array $poll ) {
+            $results = isset( $poll['results']['voters'] ) ? $poll['results'] : wordplus_polls()->store()->results( $poll );
+
+            if ( null !== $poll['closedAt'] || (int) $results['voters'] > 0 ) {
+                return true;
+            }
+
+            foreach ( $poll['options'] as $option ) {
+                if ( isset( $option['by'] ) ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public function before_message_edit( &$args, &$errors ) {
+            $message_id = isset( $args['message_id'] ) ? (int) $args['message_id'] : 0;
+
+            if ( $message_id <= 0 || ! Better_Messages()->functions->get_message_meta( $message_id, 'poll_id', true ) ) {
+                return;
+            }
+
+            $editing       = $this->editing;
+            $this->editing = null;
+
+            if ( null === $editing || $editing['message_id'] !== $message_id ) {
+                $errors['poll'] = _x( 'A poll cannot be edited', 'Polls', 'bp-better-messages' );
+                return;
+            }
+
+            if ( ! empty( $errors ) ) {
+                return;
+            }
+
+            $poll = $this->poll_of( $message_id );
+
+            if ( null === $poll ) {
+                $errors['poll'] = _x( 'A poll cannot be edited', 'Polls', 'bp-better-messages' );
+                return;
+            }
+
+            $words_only = $this->words_only( $poll );
+
+            if ( $words_only && wordplus_polls()->api() < 4 ) {
+                $errors['poll'] = _x( 'People have voted in this poll, so it cannot be edited', 'Polls', 'bp-better-messages' );
+                return;
+            }
+
+            $sealed = null !== $this->sealed_of( $message_id ) || $this->is_e2e_thread( (int) $poll['scope_id'] );
+            $kept   = null;
+
+            if ( $sealed ) {
+                if ( ! $this->is_sealed( $editing['sealed'] ) ) {
+                    $errors['poll'] = _x( 'Polls in encrypted conversations must be encrypted. Please reload the page and try again.', 'Polls', 'bp-better-messages' );
+                    return;
+                }
+
+                $editing['definition'] = $this->placeholders( $editing['definition'] );
+                $note                  = ! empty( $editing['definition']['quiz'] ) && $this->is_sealed( $editing['note'], self::SEALED_NOTE_MAX ) ? $editing['note'] : null;
+                $kept                  = array( $this->sealed_of( $message_id ), $this->sealed_note_of( $message_id ) );
+
+                $this->keep_sealed( $message_id, $editing['sealed'], $note );
+            }
+
+            $this->changed = 0;
+
+            if ( $words_only ) {
+                $result = wordplus_polls()->reword( $poll, (int) $args['sender_id'], $editing['definition'] );
+            } else {
+                $result = wordplus_polls()->replace( $poll, $editing['definition'] );
+            }
+
+            if ( is_wp_error( $result ) ) {
+                if ( null !== $kept ) {
+                    $this->keep_sealed( $message_id, $kept[0], $kept[1] );
+                }
+
+                $errors['poll'] = 'wordplus_poll_voted' === $result->get_error_code()
+                    ? _x( 'Someone voted in this poll meanwhile, so only its words can change now. Open it again to change them.', 'Polls', 'bp-better-messages' )
+                    : $result->get_error_message();
+                return;
+            }
+
+            if ( ! $sealed ) {
+                $args['content'] = WordPlus_SDK_Polls::label( $result['question'] );
+                return;
+            }
+
+            if ( $this->changed !== $message_id ) {
+                $fresh = $this->poll_of( $message_id );
+
+                if ( null !== $fresh ) {
+                    Better_Messages()->functions->update_message_update_time( $message_id );
+                    do_action( 'better_messages_message_meta_updated', (int) $fresh['scope_id'], $message_id, 'poll', $this->state_of( $fresh ) );
+                }
+            }
+        }
+
+        private function keep_sealed( $message_id, $sealed, $note ) {
+            if ( null === $sealed ) {
+                Better_Messages()->functions->delete_message_meta( (int) $message_id, self::SEALED_META );
+            } else {
+                Better_Messages()->functions->update_message_meta( (int) $message_id, self::SEALED_META, $sealed );
+            }
+
+            if ( null === $note ) {
+                Better_Messages()->functions->delete_message_meta( (int) $message_id, self::SEALED_NOTE_META );
+            } else {
+                Better_Messages()->functions->update_message_meta( (int) $message_id, self::SEALED_NOTE_META, $note );
+            }
+        }
+
+        public function edit_route( WP_REST_Request $request ) {
+            $user_id    = (int) Better_Messages()->functions->get_current_user_id();
+            $message_id = (int) $request->get_param( 'id' );
+            $message    = Better_Messages()->functions->get_message( $message_id );
+            $poll       = $this->poll_of( $message_id );
+            $forbidden  = new WP_Error( 'rest_forbidden', _x( 'A poll cannot be edited', 'Polls', 'bp-better-messages' ), array( 'status' => 403 ) );
+
+            if ( ! $message || null === $poll || $user_id === 0 || (int) $message->sender_id !== $user_id || (int) $poll['scope_id'] !== (int) $message->thread_id ) {
+                return $forbidden;
+            }
+
+            if ( Better_Messages()->settings['allowEditMessages'] !== '1' || ! Better_Messages()->functions->check_access( (int) $message->thread_id, $user_id ) ) {
+                return $forbidden;
+            }
+
+            $edit_time_limit = (int) Better_Messages()->settings['editMessageTimeLimit'];
+
+            if ( $edit_time_limit > 0 && ! current_user_can( 'bm_can_administrate' ) ) {
+                $threshold = Better_Messages()->functions->to_microtime( time() - $edit_time_limit * MINUTE_IN_SECONDS );
+
+                if ( (int) $message->created_at < $threshold ) {
+                    return new WP_Error( 'rest_forbidden', _x( 'The edit time limit for this message has expired.', 'Rest API Error', 'bp-better-messages' ), array( 'status' => 403 ) );
+                }
+            }
+
+            $answer = array(
+                'poll'        => WordPlus_SDK_Polls::definition_of( $poll ),
+                'wordingOnly' => $this->words_only( $poll ),
+            );
+
+            $sealed = $this->sealed_of( $message_id );
+
+            if ( null !== $sealed ) {
+                $answer['sealed'] = $sealed;
+                $note             = $this->sealed_note_of( $message_id );
+
+                if ( null !== $note ) {
+                    $answer['sealedNote'] = $note;
+                }
+            }
+
+            return $answer;
         }
 
         public function label_text( $message, $message_id = 0 ) {
@@ -271,9 +533,42 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
                 $meta = (array) $meta;
             }
 
-            $meta['poll'] = array_merge( wordplus_polls()->state( $poll ), array( 'at' => $this->stamp( $message_id ) ) );
+            $meta['poll'] = $this->state_of( $poll );
 
             return $meta;
+        }
+
+        private function state_of( array $poll ) {
+            $message_id = (int) $poll['object_id'];
+            $state      = array_merge( wordplus_polls()->state( $poll ), array( 'at' => $this->stamp( $message_id ) ) );
+            $sealed     = $this->sealed_of( $message_id );
+
+            if ( null !== $sealed ) {
+                $state['sealed'] = $sealed;
+
+                $note = isset( $state['answer'] ) ? $this->sealed_note_of( $message_id ) : null;
+
+                if ( null !== $note ) {
+                    $state['sealedNote'] = $note;
+                }
+            }
+
+            return $state;
+        }
+
+        private function member_of( array $poll, $user_id ) {
+            $message_id = (int) $poll['object_id'];
+            $member     = array_merge( wordplus_polls()->member( $poll, (int) $user_id ), array( 'at' => $this->stamp( $message_id ) ) );
+
+            if ( isset( $member['answer'] ) ) {
+                $note = $this->sealed_note_of( $message_id );
+
+                if ( null !== $note ) {
+                    $member['sealedNote'] = $note;
+                }
+            }
+
+            return $member;
         }
 
         private function stamp( $message_id ) {
@@ -292,43 +587,51 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             $poll = $this->poll_of( $message_id );
 
             if ( null !== $poll ) {
-                $fields['pollMe'] = array_merge( wordplus_polls()->member( $poll, (int) $user_id ), array( 'at' => $this->stamp( $message_id ) ) );
+                $fields['pollMe'] = $this->member_of( $poll, (int) $user_id );
             }
 
             return $fields;
         }
 
-        public function poll_changed( $context, $object_id, $poll ) {
+        public function poll_changed( $context, $object_id, $poll, $change = array() ) {
             if ( self::CONTEXT !== $context || ! is_array( $poll ) ) {
                 return;
             }
 
-            $message_id = (int) $object_id;
-            $thread_id  = (int) $poll['scope_id'];
+            $message_id    = (int) $object_id;
+            $thread_id     = (int) $poll['scope_id'];
+            $this->changed = $message_id;
 
             Better_Messages()->functions->update_message_update_time( $message_id );
 
-            do_action( 'better_messages_message_meta_updated', $thread_id, $message_id, 'poll', wordplus_polls()->state( $poll ) );
+            do_action( 'better_messages_message_meta_updated', $thread_id, $message_id, 'poll', $this->state_of( $poll ) );
 
-            if ( null !== $poll['closedAt'] ) {
-                $this->announce_end( $poll );
-            }
-        }
-
-        private function announce_end( array $poll ) {
-            $message_id = (int) $poll['object_id'];
-            $thread_id  = (int) $poll['scope_id'];
-
-            if ( $thread_id <= 0 || Better_Messages()->functions->get_message_meta( $message_id, 'poll_ended', true ) ) {
+            if ( null === $poll['closedAt'] ) {
                 return;
             }
 
-            Better_Messages()->functions->update_message_meta( $message_id, 'poll_ended', 1 );
+            if ( is_array( $change ) && isset( $change['type'] ) && 'reword' === $change['type'] ) {
+                $this->reword_end_line( $poll );
+                return;
+            }
 
-            $state   = wordplus_polls()->state( $poll );
-            $texts   = array_column( $state['options'], 'text', 'id' );
-            $data    = array(
-                'message_id' => $message_id,
+            $this->announce_end( $poll );
+        }
+
+        private function end_data( array $poll ) {
+            if ( null !== $this->sealed_of( (int) $poll['object_id'] ) ) {
+                return array(
+                    'message_id' => (int) $poll['object_id'],
+                    'e2e'        => true,
+                    'quiz'       => ! empty( $poll['quiz'] ),
+                    'voters'     => (int) wordplus_polls()->state( $poll )['voters'],
+                );
+            }
+
+            $state = wordplus_polls()->state( $poll );
+            $texts = array_column( $state['options'], 'text', 'id' );
+            $data  = array(
+                'message_id' => (int) $poll['object_id'],
                 'question'   => (string) $state['question'],
                 'quiz'       => ! empty( $poll['quiz'] ),
                 'voters'     => (int) $state['voters'],
@@ -344,27 +647,96 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
                 }
             }
 
+            return $data;
+        }
+
+        private function reword_end_line( array $poll ) {
+            global $wpdb;
+
+            $message_id = (int) $poll['object_id'];
+            $thread_id  = (int) $poll['scope_id'];
+
+            if ( ! Better_Messages()->functions->get_message_meta( $message_id, 'poll_ended', true ) ) {
+                return;
+            }
+
+            $line = (int) Better_Messages()->functions->get_message_meta( $message_id, 'poll_ended_line', true );
+
+            if ( $line <= 0 ) {
+                $ids = $wpdb->get_col( $wpdb->prepare(
+                    'SELECT `m`.`id` FROM `' . bm_get_table( 'messages' ) . '` `m`
+                    INNER JOIN `' . bm_get_table( 'meta' ) . "` `mm` ON `mm`.`bm_message_id` = `m`.`id` AND `mm`.`meta_key` = 'system_data'
+                    WHERE `m`.`thread_id` = %d AND `m`.`sender_id` = 0 AND `m`.`id` > %d
+                    ORDER BY `m`.`id` ASC LIMIT 500",
+                    $thread_id, $message_id
+                ) );
+
+                foreach ( $ids as $id ) {
+                    $data = Better_Messages()->functions->get_message_meta( (int) $id, 'system_data', true );
+
+                    if ( is_array( $data ) && isset( $data['message_id'] ) && (int) $data['message_id'] === $message_id ) {
+                        $line = (int) $id;
+                        Better_Messages()->functions->update_message_meta( $message_id, 'poll_ended_line', $line );
+                        break;
+                    }
+                }
+            }
+
+            if ( $line <= 0 ) {
+                return;
+            }
+
+            $data = $this->end_data( $poll );
+
+            Better_Messages()->functions->update_message_meta( $line, 'system_data', $data );
+            Better_Messages()->functions->update_message_update_time( $line );
+            do_action( 'better_messages_message_meta_updated', $thread_id, $line, 'system_data', $data );
+        }
+
+        private function announce_end( array $poll ) {
+            $message_id = (int) $poll['object_id'];
+            $thread_id  = (int) $poll['scope_id'];
+
+            if ( $thread_id <= 0 || Better_Messages()->functions->get_message_meta( $message_id, 'poll_ended', true ) ) {
+                return;
+            }
+
+            Better_Messages()->functions->update_message_meta( $message_id, 'poll_ended', 1 );
+
+            $state   = wordplus_polls()->state( $poll );
+            $data    = $this->end_data( $poll );
+
             $creator    = (int) $poll['creator_id'];
             $recipients = Better_Messages()->functions->get_recipients_ids( $thread_id );
             $notify     = in_array( $creator, $recipients, true ) && ( null === $poll['closed_by'] || (int) $poll['closed_by'] !== $creator );
             $others     = array_values( array_diff( $recipients, array( $creator ) ) );
 
-            Better_Messages()->functions->send_system_message( $thread_id, 'poll_ended', $data, array(
+            $line = Better_Messages()->functions->send_system_message( $thread_id, 'poll_ended', $data, array(
                 'count_unread'   => $notify,
                 'show_on_site'   => $notify,
                 'send_push'      => $notify,
                 'mobile_push'    => $notify,
                 'notification'   => $notify ? array(
-                    'title' => (string) $state['question'],
-                    'body'  => $this->end_text( $data ),
+                    'title' => empty( $data['e2e'] ) ? (string) $state['question'] : $this->end_text( $data ),
+                    'body'  => empty( $data['e2e'] ) ? $this->end_text( $data ) : _x( 'See its results in the conversation', 'Polls (system message)', 'bp-better-messages' ),
                     'type'  => 'poll_ended',
                 ) : false,
                 'unread_exclude' => $others,
                 'notify_exclude' => $others,
             ) );
+
+            if ( is_numeric( $line ) && (int) $line > 0 ) {
+                Better_Messages()->functions->update_message_meta( $message_id, 'poll_ended_line', (int) $line );
+            }
         }
 
         private function end_text( array $data ) {
+            if ( ! empty( $data['e2e'] ) ) {
+                return ! empty( $data['quiz'] )
+                    ? _x( 'A quiz ended', 'Polls (system message)', 'bp-better-messages' )
+                    : _x( 'A poll ended', 'Polls (system message)', 'bp-better-messages' );
+            }
+
             $question = isset( $data['question'] ) ? (string) $data['question'] : '';
 
             if ( ! empty( $data['quiz'] ) ) {
@@ -403,6 +775,12 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             if ( ! $this->is_enabled() ) {
                 return;
             }
+
+            register_rest_route( 'better-messages/v1', '/polls/(?P<id>\d+)/edit', array(
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'edit_route' ),
+                'permission_callback' => array( $this, 'authorize' ),
+            ) );
 
             wordplus_polls()->routes( 'better-messages/v1', self::CONTEXT, array(
                 'authorize' => array( $this, 'authorize' ),
@@ -493,7 +871,7 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
                     'thread_id'  => $thread_id,
                     'user_id'    => (int) $user_id,
                     'message_id' => $message_id,
-                    'member'     => array_merge( wordplus_polls()->member( $poll, (int) $user_id ), array( 'at' => $this->stamp( $message_id ) ) ),
+                    'member'     => $this->member_of( $poll, (int) $user_id ),
                 );
 
                 do_action( 'better_messages_thread_self_update', $thread_id, (int) $user_id );

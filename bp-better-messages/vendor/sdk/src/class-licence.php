@@ -1007,9 +1007,14 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         public function maybe_migrate()
         {
-            $data = $this->get();
+            $data     = $this->get();
+            $freemius = $this->freemius();
 
-            if ( ! empty( $data['key'] ) || ! empty( $data['migration_checked'] ) || $this->unchecked() ) {
+            if ( ! empty( $data['key'] ) || $this->unchecked() || null === $freemius ) {
+                return;
+            }
+
+            if ( ! empty( $data['migration_checked'] ) && ( ! empty( $data['had_license'] ) || isset( $data['migration_product'] ) ) ) {
                 return;
             }
 
@@ -1024,6 +1029,7 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             }
 
             $data['migration_checked'] = time();
+            $data['migration_product'] = (string) $freemius['product'];
 
             if ( null !== $migrated && $this->per_site_addresses() ) {
                 $own                     = $this->freemius_site_install( $migrated['key'] );

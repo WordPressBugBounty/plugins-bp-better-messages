@@ -4,7 +4,7 @@
     Plugin Name: Better Messages
     Plugin URI: https://www.wordplus.org
     Description: Realtime private messaging system for WordPress
-    Version: 3.3.3
+    Version: 3.3.4
     Author: WordPlus
     Author URI: https://www.wordplus.org
     Requires PHP: 7.4
@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 if ( ! class_exists( 'Better_Messages' ) ) {
     class Better_Messages
     {
-        public  $version = '3.3.3';
+        public  $version = '3.3.4';
 
         public  $db_version = '3.0.0';
 
@@ -775,7 +775,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
         }
 
         private function shared_worker_boot_js( array $vars ) {
-            if ( ! empty( $vars['designPreview'] ) || ! empty( $vars['assistantMode'] ) ) {
+            if ( ! empty( $vars['designPreview'] ) || ! empty( $vars['assistantMode'] ) || ! empty( $vars['watchCall'] ) ) {
                 return '';
             }
 

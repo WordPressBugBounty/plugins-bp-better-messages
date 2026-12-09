@@ -9,6 +9,9 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
         const PER_PAGE = 20;
         const PEOPLE   = 1000;
 
+        const CHECKED       = 'bm_group_calls_checked';
+        const CHECK_EVERY_S = 30;
+
         private $ready = null;
         private $rooms = array();
         private $credits_ready = null;
@@ -157,6 +160,24 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             }
 
             $this->count_credits( $open );
+
+            set_transient( self::CHECKED, time(), self::CHECK_EVERY_S );
+        }
+
+        public function close_ended_soon() {
+            if ( false === get_transient( self::CHECKED ) ) {
+                $this->close_ended();
+            }
+        }
+
+        public function running_count() {
+            global $wpdb;
+
+            if ( ! $this->ready() ) {
+                return 0;
+            }
+
+            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$this->table()}` WHERE `ended_at` = 0 AND `blog_id` = %d", (int) get_current_blog_id() ) );
         }
 
         private function counts_credits() {
@@ -282,6 +303,18 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 'permission_callback' => array( $this, 'can_view' ),
             ) );
 
+            register_rest_route( 'better-messages/v1/admin', '/groupCalls/running', array(
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_running' ),
+                'permission_callback' => array( $this, 'can_view' ),
+            ) );
+
+            register_rest_route( 'better-messages/v1/admin', '/groupCalls/count', array(
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_count' ),
+                'permission_callback' => array( $this, 'can_view' ),
+            ) );
+
             register_rest_route( 'better-messages/v1/admin', '/groupCalls/(?P<id>\d+)', array(
                 'methods'             => 'GET',
                 'callback'            => array( $this, 'rest_one' ),
@@ -310,7 +343,7 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             );
         }
 
-        private function title_of( $thread_id ) {
+        public function title_of( $thread_id ) {
             $chat_id = (int) Better_Messages()->functions->get_thread_meta( (int) $thread_id, 'chat_id' );
 
             if ( $chat_id > 0 && get_post_type( $chat_id ) === 'bpbm-chat' ) {
@@ -366,6 +399,7 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 'inCallNow' => $count,
                 'credits'   => isset( $row->credits ) && null !== $this->unmetered() ? round( (float) $row->credits, 2 ) : null,
                 'recording' => (int) $row->recording_id > 0,
+                'watchLink' => (int) $row->ended_at === 0 && function_exists( 'Better_Messages_Calls_Group' ) ? Better_Messages_Calls_Group()->watch_screen_url( (int) $row->thread_id, (string) $row->type ) : '',
             );
         }
 
@@ -378,11 +412,16 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 return $empty;
             }
 
-            $this->close_ended();
+            $with_running = ! in_array( (string) $request->get_param( 'running' ), array( '0', 'false' ), true );
+
+            if ( $with_running ) {
+                $this->close_ended();
+            } else {
+                $this->close_ended_soon();
+            }
 
             $blog    = (int) get_current_blog_id();
             $page    = max( 1, (int) $request->get_param( 'page' ) );
-            $running = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$this->table()}` WHERE `ended_at` = 0 AND `blog_id` = %d ORDER BY `id` DESC LIMIT 50", $blog ) );
             $total   = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$this->table()}` WHERE `ended_at` > 0 AND `blog_id` = %d", $blog ) );
             $rows    = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$this->table()}` WHERE `ended_at` > 0 AND `blog_id` = %d ORDER BY `id` DESC LIMIT %d, %d", $blog, ( $page - 1 ) * self::PER_PAGE, self::PER_PAGE ) );
 
@@ -391,8 +430,8 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             $out['page']  = $page;
             $out['pages'] = (int) ceil( $total / self::PER_PAGE );
 
-            foreach ( (array) $running as $row ) {
-                $out['running'][] = $this->rest_row( $row, true );
+            if ( $with_running ) {
+                $out['running'] = $this->running_rows();
             }
 
             foreach ( (array) $rows as $row ) {
@@ -400,6 +439,35 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             }
 
             return $out;
+        }
+
+        private function running_rows() {
+            global $wpdb;
+
+            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$this->table()}` WHERE `ended_at` = 0 AND `blog_id` = %d ORDER BY `id` DESC LIMIT 50", (int) get_current_blog_id() ) );
+            $out  = array();
+
+            foreach ( (array) $rows as $row ) {
+                $out[] = $this->rest_row( $row, true );
+            }
+
+            return $out;
+        }
+
+        public function rest_running( WP_REST_Request $request ) {
+            if ( ! $this->ready() ) {
+                return array( 'running' => array() );
+            }
+
+            $this->close_ended();
+
+            return array( 'running' => $this->running_rows() );
+        }
+
+        public function rest_count( WP_REST_Request $request ) {
+            $this->close_ended_soon();
+
+            return array( 'running' => $this->running_count() );
         }
 
         public function rest_one( WP_REST_Request $request ) {

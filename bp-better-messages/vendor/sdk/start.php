@@ -5,13 +5,13 @@ if ( ! isset( $GLOBALS['wordplus_sdk_copies'] ) || ! is_array( $GLOBALS['wordplu
     $GLOBALS['wordplus_sdk_copies'] = array();
 }
 
-$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.5';
+$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.7';
 
 if ( ! isset( $GLOBALS['wordplus_sdk_stamps'] ) || ! is_array( $GLOBALS['wordplus_sdk_stamps'] ) ) {
     $GLOBALS['wordplus_sdk_stamps'] = array();
 }
 
-$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1796649887;
+$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1796833009;
 
 if ( ! isset( $GLOBALS['wordplus_sdk_knows'] ) || ! is_array( $GLOBALS['wordplus_sdk_knows'] ) ) {
     $GLOBALS['wordplus_sdk_knows'] = array();

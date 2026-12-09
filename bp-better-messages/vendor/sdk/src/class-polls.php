@@ -45,7 +45,7 @@ if ( ! interface_exists( 'WordPlus_SDK_Polls_Store' ) ) {
 if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
     final class WordPlus_SDK_Polls
     {
-        const API = 3;
+        const API = 5;
 
         const LOADER = 'wordplus-polls-loader';
 
@@ -67,7 +67,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
 
         const MIN_OPTIONS = 2;
 
-        const MAX_OPTIONS = 12;
+        const MAX_OPTIONS = 255;
 
         const RECENT = 3;
 
@@ -392,7 +392,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 $checked = self::check_vote( $locked, $before, $option_ids, $now );
 
                 if ( ! $checked['ok'] ) {
-                    return self::refusal( $checked['error'] );
+                    return 'too_many' === $checked['error'] ? self::past_limit( (int) $locked['maxPicks'] ) : self::refusal( $checked['error'] );
                 }
 
                 if ( $before === $checked['value'] ) {
@@ -486,7 +486,12 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                     return new WP_Error( 'wordplus_poll_voted', __( 'People have voted in this poll', 'wordplus-sdk' ), array( 'status' => 409 ) );
                 }
 
-                $locked            = array_merge( $locked, $definition, array( 'closedAt' => null, 'closed_by' => null ) );
+                $locked = array_merge( $locked, $definition, array( 'closedAt' => null, 'closed_by' => null ) );
+
+                if ( ! isset( $definition['maxPicks'] ) ) {
+                    unset( $locked['maxPicks'] );
+                }
+
                 $locked['results'] = self::count_votes( $locked, array() );
                 $store->redefine( $locked['id'], $definition, $locked['results'] );
 
@@ -504,6 +509,119 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             return $result;
         }
 
+        public function reword( array $poll, $user_id, $wording, $now = null )
+        {
+            $now     = self::now( $now );
+            $store   = $this->store();
+            $changed = false;
+
+            if ( ! $store->install() ) {
+                return new WP_Error( 'wordplus_poll_table', __( 'The poll could not be saved', 'wordplus-sdk' ), array( 'status' => 500 ) );
+            }
+
+            $result = $store->transaction( function () use ( $store, $poll, $wording, $now, &$changed ) {
+                $locked = $store->lock( (int) $poll['id'] );
+
+                if ( null === $locked ) {
+                    return self::missing();
+                }
+
+                $checked = self::check_wording( $locked, $wording, $now );
+
+                if ( ! $checked['ok'] ) {
+                    $first = $checked['errors'][0];
+
+                    return new WP_Error( 'wordplus_poll_invalid', __( 'The poll is not complete', 'wordplus-sdk' ), array_merge(
+                        array( 'status' => 400, 'field' => $first['field'] ),
+                        isset( $first['index'] ) ? array( 'index' => $first['index'] ) : array(),
+                        array( 'errors' => $checked['errors'] )
+                    ) );
+                }
+
+                $next = $checked['value'];
+
+                if ( $next['question'] === $locked['question'] && $next['options'] === $locked['options'] && $next['quiz'] === $locked['quiz'] ) {
+                    return $locked;
+                }
+
+                if ( ! isset( $locked['results']['voters'] ) ) {
+                    $next['results'] = $store->results( $locked );
+                }
+
+                $definition = array(
+                    'question'    => $next['question'],
+                    'options'     => $next['options'],
+                    'multiple'    => ! empty( $next['multiple'] ),
+                    'anonymous'   => ! empty( $next['anonymous'] ),
+                    'quiz'        => $next['quiz'],
+                    'closesAt'    => isset( $next['closesAt'] ) ? (int) $next['closesAt'] : null,
+                    'addOptions'  => ! empty( $next['addOptions'] ),
+                    'hideResults' => ! empty( $next['hideResults'] ),
+                );
+
+                if ( ! empty( $next['multiple'] ) && ! empty( $next['maxPicks'] ) ) {
+                    $definition['maxPicks'] = (int) $next['maxPicks'];
+                }
+
+                $store->redefine( $locked['id'], $definition, $next['results'] );
+
+                if ( isset( $locked['closedAt'] ) && null !== $locked['closedAt'] ) {
+                    $store->update( $locked['id'], array( 'closed_at' => $locked['closedAt'], 'closed_by' => $locked['closed_by'] ) );
+                }
+
+                $changed = true;
+
+                return $next;
+            } );
+
+            return $this->settled( $result, $changed, array( 'type' => 'reword', 'user_id' => (int) $user_id ) );
+        }
+
+        private static function check_wording( array $poll, $wording, $now )
+        {
+            $raw   = is_object( $wording ) ? get_object_vars( $wording ) : ( is_array( $wording ) ? $wording : array() );
+            $given = isset( $raw['options'] ) && self::is_list( $raw['options'] ) ? $raw['options'] : array();
+
+            if ( count( $given ) !== count( $poll['options'] ) ) {
+                return array( 'ok' => false, 'errors' => array( array( 'field' => 'options', 'code' => 'changed' ) ) );
+            }
+
+            $quiz = null;
+
+            if ( ! empty( $poll['quiz'] ) ) {
+                $q    = isset( $raw['quiz'] ) ? ( is_object( $raw['quiz'] ) ? get_object_vars( $raw['quiz'] ) : $raw['quiz'] ) : null;
+                $quiz = array(
+                    'answer'      => (int) $poll['quiz']['answer'],
+                    'explanation' => is_array( $q ) && array_key_exists( 'explanation', $q ) ? $q['explanation'] : $poll['quiz']['explanation'],
+                );
+            }
+
+            $checked = self::check_definition( array(
+                'question' => isset( $raw['question'] ) ? $raw['question'] : null,
+                'options'  => $given,
+                'quiz'     => $quiz,
+            ), $now );
+
+            if ( ! $checked['ok'] ) {
+                return $checked;
+            }
+
+            $next             = $poll;
+            $next['question'] = $checked['value']['question'];
+
+            foreach ( array_values( $poll['options'] ) as $i => $option ) {
+                $next['options'][ $i ]['text'] = $checked['value']['options'][ $i ]['text'];
+            }
+
+            $next['options'] = array_values( $next['options'] );
+
+            if ( null !== $quiz ) {
+                $next['quiz'] = array( 'answer' => (int) $poll['quiz']['answer'], 'explanation' => $checked['value']['quiz']['explanation'] );
+            }
+
+            return array( 'ok' => true, 'value' => $next );
+        }
+
         public static function same_definition( array $a, array $b )
         {
             $plain = function ( array $poll ) {
@@ -516,6 +634,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                     isset( $poll['closesAt'] ) ? (int) $poll['closesAt'] : null,
                     ! empty( $poll['addOptions'] ),
                     ! empty( $poll['hideResults'] ),
+                    ! empty( $poll['multiple'] ) && ! empty( $poll['maxPicks'] ) ? (int) $poll['maxPicks'] : null,
                 );
             };
 
@@ -530,7 +649,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 $options[] = array( 'id' => (int) $option['id'], 'text' => (string) $option['text'] );
             }
 
-            return array(
+            $definition = array(
                 'question'    => (string) $poll['question'],
                 'options'     => $options,
                 'multiple'    => ! empty( $poll['multiple'] ),
@@ -540,6 +659,12 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 'addOptions'  => ! empty( $poll['addOptions'] ) && empty( $poll['quiz'] ),
                 'hideResults' => ! empty( $poll['hideResults'] ),
             );
+
+            if ( ! empty( $poll['multiple'] ) && ! empty( $poll['maxPicks'] ) ) {
+                $definition['maxPicks'] = (int) $poll['maxPicks'];
+            }
+
+            return $definition;
         }
 
         public function add_option( array $poll, $user_id, $text, $now = null )
@@ -797,6 +922,14 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
             return new WP_Error( 'wordplus_poll_' . $code, $message[0], array( 'status' => $message[1] ) );
         }
 
+        private static function past_limit( $most )
+        {
+            /* translators: %d: how many options one person may choose in the poll */
+            $message = sprintf( _n( 'You can choose up to %d option in this poll', 'You can choose up to %d options in this poll', $most, 'wordplus-sdk' ), $most );
+
+            return new WP_Error( 'wordplus_poll_too_many_picks', $message, array( 'status' => 400, 'most' => $most ) );
+        }
+
         public static function length( $text )
         {
             return mb_strlen( (string) $text, 'UTF-8' );
@@ -946,23 +1079,42 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
                 }
             }
 
+            $multiple    = null === $quiz ? self::truthy( isset( $raw['multiple'] ) ? $raw['multiple'] : null, false ) : false;
+            $add_options = null === $quiz ? self::truthy( isset( $raw['addOptions'] ) ? $raw['addOptions'] : null, false ) : false;
+
+            $max_picks = null;
+            $given_max = array_key_exists( 'maxPicks', $raw ) ? $raw['maxPicks'] : null;
+
+            if ( $multiple && ! in_array( $given_max, array( null, '', 0, '0', false ), true ) && 0.0 !== $given_max ) {
+                $max_picks = self::whole_number( $given_max );
+
+                if ( null === $max_picks || $max_picks < 2 ) {
+                    $errors[] = array( 'field' => 'maxPicks', 'code' => 'invalid' );
+                } elseif ( $max_picks >= ( $add_options ? self::MAX_OPTIONS : count( $options ) ) ) {
+                    $max_picks = null;
+                }
+            }
+
             if ( ! empty( $errors ) ) {
                 return array( 'ok' => false, 'errors' => $errors );
             }
 
-            return array(
-                'ok'    => true,
-                'value' => array(
-                    'question'    => $question,
-                    'options'     => $options,
-                    'multiple'    => null === $quiz ? self::truthy( isset( $raw['multiple'] ) ? $raw['multiple'] : null, false ) : false,
-                    'anonymous'   => self::truthy( isset( $raw['anonymous'] ) ? $raw['anonymous'] : null, true ),
-                    'quiz'        => $quiz,
-                    'closesAt'    => $closes_at,
-                    'addOptions'  => null === $quiz ? self::truthy( isset( $raw['addOptions'] ) ? $raw['addOptions'] : null, false ) : false,
-                    'hideResults' => self::truthy( isset( $raw['hideResults'] ) ? $raw['hideResults'] : null, false ),
-                ),
+            $value = array(
+                'question'    => $question,
+                'options'     => $options,
+                'multiple'    => $multiple,
+                'anonymous'   => self::truthy( isset( $raw['anonymous'] ) ? $raw['anonymous'] : null, true ),
+                'quiz'        => $quiz,
+                'closesAt'    => $closes_at,
+                'addOptions'  => $add_options,
+                'hideResults' => self::truthy( isset( $raw['hideResults'] ) ? $raw['hideResults'] : null, false ),
             );
+
+            if ( null !== $max_picks ) {
+                $value['maxPicks'] = $max_picks;
+            }
+
+            return array( 'ok' => true, 'value' => $value );
         }
 
         public static function check_option( array $poll, $text, $user, $now )
@@ -1089,6 +1241,10 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
 
             if ( count( $ids ) > 1 && empty( $poll['multiple'] ) ) {
                 return array( 'ok' => false, 'error' => 'one_only' );
+            }
+
+            if ( ! empty( $poll['multiple'] ) && ! empty( $poll['maxPicks'] ) && count( $ids ) > (int) $poll['maxPicks'] ) {
+                return array( 'ok' => false, 'error' => 'too_many' );
             }
 
             sort( $before );
@@ -1218,6 +1374,10 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
 
             if ( ! $hidden && empty( $poll['anonymous'] ) && isset( $results['recent'] ) ) {
                 $state['recent'] = $results['recent'];
+            }
+
+            if ( ! empty( $poll['multiple'] ) && ! empty( $poll['maxPicks'] ) ) {
+                $state['maxPicks'] = (int) $poll['maxPicks'];
             }
 
             if ( $closed && ! empty( $poll['quiz'] ) ) {

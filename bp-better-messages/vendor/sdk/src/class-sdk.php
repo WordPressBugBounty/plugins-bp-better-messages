@@ -66,6 +66,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         const EMOJI_CUT = 'wordplus_pickers_cut_emoji';
 
+        const PICKERS_MEET = 'wordplus_pickers_meet';
+
         private $storage = null;
 
         private $antispam = null;
@@ -375,6 +377,10 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             add_filter( 'site_status_tests', array( $sdk, 'encryption_health' ) );
 
             add_action( self::EMOJI_CUT, array( $sdk, 'run_emoji_cut' ) );
+
+            add_action( 'activated_plugin', array( $sdk, 'schedule_pickers_meet' ) );
+            add_action( 'upgrader_process_complete', array( $sdk, 'schedule_pickers_meet' ) );
+            add_action( self::PICKERS_MEET, array( $sdk, 'run_pickers_meet' ) );
 
             add_action( self::VIDEO_EFFECTS_UPDATE, array( $sdk, 'run_video_effects_update' ) );
 
@@ -3416,6 +3422,20 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
         {
             if ( $this->pickers() ) {
                 $this->pickers()->emoji()->cut_images( (string) $set );
+            }
+        }
+
+        public function schedule_pickers_meet()
+        {
+            if ( ! wp_next_scheduled( self::PICKERS_MEET ) ) {
+                wp_schedule_single_event( time(), self::PICKERS_MEET );
+            }
+        }
+
+        public function run_pickers_meet()
+        {
+            if ( $this->pickers() && method_exists( $this->pickers(), 'meet' ) ) {
+                $this->pickers()->meet();
             }
         }
 

@@ -89,7 +89,7 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
                 . '<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">'
                 . '<meta name="color-scheme" content="' . $schemes . '"><meta name="supported-color-schemes" content="' . $schemes . '">'
                 . '<title>' . esc_html( $title ) . '</title>'
-                . '<style>' . $this->styles( $dark ) . ( $dark && ! empty( $email['inside'] ) ? '@media (prefers-color-scheme:dark){.wplus-email-rule{border-top-color:' . self::DARK['border'] . ' !important;}}' : '' ) . '</style>'
+                . '<style>' . $this->styles( $dark ) . ( $dark && ! empty( $email['inside'] ) ? '@media (prefers-color-scheme:dark){.wplus-email-rule{border-top-color:' . self::DARK['border'] . ' !important;}}' : '' ) . $this->line_styles( $dark, $card ) . '</style>'
                 . '<!--[if mso]><style>table,td,div,a,span{font-family:Arial,sans-serif !important;}</style><![endif]-->'
                 . '</head>'
                 . '<body class="wplus-email-page" style="' . ( $this->letter ? '' : 'margin:0;padding:0;' ) . 'width:100%;' . $ground( $colors['page'] ) . '-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">'
@@ -312,7 +312,7 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
 
             $text[] = $this->quoted( $words );
 
-            return $html . '<div class="wplus-email-bubble" style="margin:0 0 24px;padding:10px 14px;background:' . $colors['bubble'] . ';border-' . ( $rtl ? 'right' : 'left' ) . ':3px solid ' . $colors['edge'] . ';border-radius:4px;font-size:15px;line-height:22px;color:' . $colors['text'] . ';word-break:break-word;overflow-wrap:anywhere;">' . $this->lines( $words ) . '</div>';
+            return $html . '<div class="wplus-email-bubble' . ( $this->letter ? '' : ' wplus-email-edge' ) . '" style="margin:0 0 24px;padding:10px 14px;background:' . $colors['bubble'] . ';border-' . ( $rtl ? 'right' : 'left' ) . ':3px solid ' . $colors['edge'] . ';border-radius:4px;font-size:15px;line-height:22px;color:' . $colors['text'] . ';word-break:break-word;overflow-wrap:anywhere;">' . $this->lines( $words ) . '</div>';
         }
 
         private function sent( array $block, array $colors, $rtl, array &$text )
@@ -324,7 +324,7 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
             $text[] = ( '' === $label ? '' : $label . "\n" ) . $this->quoted( $words );
 
             return ( '' === $label ? '' : '<div class="wplus-email-muted" style="margin:0 0 ' . ( $this->letter ? '4px' : '12px' ) . ';font-size:13px;line-height:18px;color:' . $colors['muted'] . ';">' . esc_html( $label ) . '</div>' )
-                . '<div class="wplus-email-muted" style="margin:0 0 ' . ( $this->letter ? '16px' : '24px' ) . ';padding:2px 0;padding-' . $start . ':14px;border-' . $start . ':3px solid ' . $colors['border'] . ';font-size:14px;line-height:21px;color:' . $colors['muted'] . ';word-break:break-word;overflow-wrap:anywhere;">' . $this->lines( $words ) . '</div>';
+                . '<div class="wplus-email-muted wplus-email-line" style="margin:0 0 ' . ( $this->letter ? '16px' : '24px' ) . ';padding:2px 0;padding-' . $start . ':14px;border-' . $start . ':3px solid ' . $colors['border'] . ';font-size:14px;line-height:21px;color:' . $colors['muted'] . ';word-break:break-word;overflow-wrap:anywhere;">' . $this->lines( $words ) . '</div>';
         }
 
         private function fields( array $block, array $colors, $rtl, array &$text )
@@ -344,8 +344,9 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
                 $label   = isset( $row['label'] ) ? (string) $row['label'] : '';
                 $value   = isset( $row['value'] ) ? (string) $row['value'] : '';
                 $border  = 0 === $index ? '' : 'border-top:1px solid ' . $colors['rule'] . ';';
-                $cells  .= '<tr><td valign="top" class="wplus-email-muted" style="width:150px;padding:9px 14px;font-size:14px;line-height:20px;color:' . $colors['muted'] . ';text-align:' . $start . ';vertical-align:top;' . $border . '">' . esc_html( $label ) . '</td>'
-                    . '<td valign="top" class="wplus-email-text" style="padding:9px 14px;font-size:14px;line-height:20px;' . $this->ink( $colors ) . 'text-align:' . $start . ';vertical-align:top;word-break:break-word;overflow-wrap:anywhere;' . $border . '">' . $this->lines( $value ) . '</td></tr>';
+                $line    = 0 === $index ? '' : ' wplus-email-line';
+                $cells  .= '<tr><td valign="top" class="wplus-email-muted' . $line . '" style="width:150px;padding:9px 14px;font-size:14px;line-height:20px;color:' . $colors['muted'] . ';text-align:' . $start . ';vertical-align:top;' . $border . '">' . esc_html( $label ) . '</td>'
+                    . '<td valign="top" class="wplus-email-text' . $line . '" style="padding:9px 14px;font-size:14px;line-height:20px;' . $this->ink( $colors ) . 'text-align:' . $start . ';vertical-align:top;word-break:break-word;overflow-wrap:anywhere;' . $border . '">' . $this->lines( $value ) . '</td></tr>';
                 $lines[] = $label . ': ' . $value;
             }
 
@@ -353,13 +354,13 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
                 $text[] = $this->quoted( implode( "\n", $lines ) );
                 $cells  = str_replace( 'border-top:1px solid ' . $colors['rule'] . ';', '', str_replace( 'padding:9px 14px;', 'padding:3px 14px 3px 0;', $cells ) );
 
-                return $html . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 ' . ( $this->letter ? '16px' : '24px' ) . ';border-' . $start . ':3px solid ' . $colors['border'] . ';">'
+                return $html . '<table role="presentation" class="wplus-email-line" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 ' . ( $this->letter ? '16px' : '24px' ) . ';border-' . $start . ':3px solid ' . $colors['border'] . ';">'
                     . '<tr><td style="padding-' . $start . ':14px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">' . $cells . '</table></td></tr></table>';
             }
 
             $text[] = implode( "\n", $lines );
 
-            return $html . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px;border:1px solid ' . $colors['border'] . ';border-radius:8px;border-collapse:separate;">' . $cells . '</table>';
+            return $html . '<table role="presentation" class="wplus-email-line" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 24px;border:1px solid ' . $colors['border'] . ';border-radius:8px;border-collapse:separate;">' . $cells . '</table>';
         }
 
         private function badges( array $block, array $colors, $rtl, array &$text )
@@ -424,7 +425,7 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
 
             $text[] = str_replace( '{link}', '' === $url ? $label : $label . ' (' . $url . ')', $words );
 
-            return '<div class="wplus-email-muted" style="' . ( $this->letter ? 'margin:0 0 16px;' : 'margin:0 0 20px;padding:12px 0 0;border-top:1px solid ' . $colors['rule'] . ';' ) . 'font-size:13px;line-height:19px;color:' . $colors['muted'] . ';">' . str_replace( '{link}', $link, esc_html( $words ) ) . '</div>';
+            return '<div class="wplus-email-muted' . ( $this->letter ? '' : ' wplus-email-line' ) . '" style="' . ( $this->letter ? 'margin:0 0 16px;' : 'margin:0 0 20px;padding:12px 0 0;border-top:1px solid ' . $colors['rule'] . ';' ) . 'font-size:13px;line-height:19px;color:' . $colors['muted'] . ';">' . str_replace( '{link}', $link, esc_html( $words ) ) . '</div>';
         }
 
         private function signature( array $block, array $colors, array &$text )
@@ -732,6 +733,28 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
                 . '[data-ogsc] .wplus-email-muted,[data-ogsc] .wplus-email-footer{color:' . $d['muted'] . ' !important;}';
 
             return ':root{color-scheme:light dark;supported-color-schemes:light dark;}' . $css . '@media (prefers-color-scheme:dark){' . $rules . '}' . $outlook;
+        }
+
+        private function line_styles( $dark, $card )
+        {
+            if ( ! $dark && ! $this->letter ) {
+                return '';
+            }
+
+            $d     = self::DARK;
+            $lines = array(
+                'wplus-email-line' => $d['border'],
+                'wplus-email-edge' => $this->mix( $d['card'], $d['text'], 0.24 ),
+            );
+            $rules = '';
+
+            foreach ( $lines as $class => $color ) {
+                if ( false !== strpos( $card, $class ) ) {
+                    $rules .= '.' . $class . '{border-color:' . $color . ' !important;}';
+                }
+            }
+
+            return '' === $rules ? '' : '@media (prefers-color-scheme:dark){' . $rules . '}' . preg_replace( '/(^|\})\./', '$1[data-ogsb] .', $rules );
         }
 
         private function ink( array $colors )

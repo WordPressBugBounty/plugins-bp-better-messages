@@ -428,6 +428,10 @@ class Better_Messages_Privacy {
                 : __( 'The record of a group call is kept until its conversation is deleted.', 'bp-better-messages' );
         }
 
+        if ( class_exists( 'Better_Messages_Calls_Group' ) && better_messages_is_websocket_build() ) {
+            $calls_text[] = __( 'Site administrators can watch and listen to any group call without being shown in it, and can remove or ban people from it.', 'bp-better-messages' );
+        }
+
         if ( ! empty( $calls_text ) ) {
             $sections[] = sprintf( '<h4>%s</h4><p>%s</p>', __( 'Calls', 'bp-better-messages' ), implode( ' ', $calls_text ) );
         }

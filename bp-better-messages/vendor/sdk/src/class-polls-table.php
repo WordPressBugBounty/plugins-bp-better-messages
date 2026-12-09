@@ -8,6 +8,10 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
 
         const SCHEMA_OPTION = 'wordplus_polls_db';
 
+        const COLUMNS = 1;
+
+        const COLUMNS_OPTION = 'wordplus_polls_columns';
+
         const CHUNK = 500;
 
         public function __construct()
@@ -29,7 +33,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
 
             $version = (int) get_option( self::SCHEMA_OPTION, 0 );
 
-            if ( $version >= self::SCHEMA ) {
+            if ( $version >= self::SCHEMA && (int) get_option( self::COLUMNS_OPTION, 0 ) >= self::COLUMNS ) {
                 return true;
             }
 
@@ -53,6 +57,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
   anonymous tinyint(1) NOT NULL DEFAULT 1,
   add_options tinyint(1) NOT NULL DEFAULT 0,
   hide_results tinyint(1) NOT NULL DEFAULT 0,
+  max_picks tinyint(3) unsigned NULL,
   quiz_answer tinyint(3) unsigned NULL,
   explanation text NULL,
   closes_at bigint(20) NULL,
@@ -84,6 +89,12 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 }
             }
 
+            if ( 'max_picks' !== $wpdb->get_var( "SHOW COLUMNS FROM {$polls} LIKE 'max_picks'" ) ) {
+                return false;
+            }
+
+            update_option( self::COLUMNS_OPTION, self::COLUMNS, false );
+
             if ( 2 === $version ) {
                 require_once __DIR__ . '/class-polls-sets-table.php';
 
@@ -92,7 +103,9 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 return $sets->make();
             }
 
-            update_option( self::SCHEMA_OPTION, self::SCHEMA, false );
+            if ( $version < self::SCHEMA ) {
+                update_option( self::SCHEMA_OPTION, self::SCHEMA, false );
+            }
 
             return true;
         }
@@ -104,6 +117,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_poll_votes}" );
             $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_polls}" );
             delete_option( self::SCHEMA_OPTION );
+            delete_option( self::COLUMNS_OPTION );
         }
 
         public function insert( array $poll )
@@ -125,6 +139,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 'anonymous'    => $poll['anonymous'] ? 1 : 0,
                 'add_options'  => empty( $poll['addOptions'] ) ? 0 : 1,
                 'hide_results' => empty( $poll['hideResults'] ) ? 0 : 1,
+                'max_picks'    => empty( $poll['maxPicks'] ) ? null : (int) $poll['maxPicks'],
                 'quiz_answer'  => empty( $poll['quiz'] ) ? null : (int) $poll['quiz']['answer'],
                 'explanation' => empty( $poll['quiz'] ) ? null : (string) $poll['quiz']['explanation'],
                 'closes_at'   => null === $poll['closesAt'] ? null : (int) $poll['closesAt'],
@@ -360,9 +375,10 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 'closes_at'    => null === $definition['closesAt'] ? null : (int) $definition['closesAt'],
                 'add_options'  => empty( $definition['addOptions'] ) ? 0 : 1,
                 'hide_results' => empty( $definition['hideResults'] ) ? 0 : 1,
+                'max_picks'    => empty( $definition['maxPicks'] ) ? null : (int) $definition['maxPicks'],
             );
 
-            return false !== $wpdb->update( $wpdb->wordplus_polls, $row, array( 'id' => (int) $poll_id ), array( '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%s', '%d', '%d', '%d' ), array( '%d' ) );
+            return false !== $wpdb->update( $wpdb->wordplus_polls, $row, array( 'id' => (int) $poll_id ), array( '%s', '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%s', '%d', '%d', '%d', '%d' ), array( '%d' ) );
         }
 
         public function voters( $poll_id, $option_id, $offset, $limit )
@@ -528,7 +544,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             $options = json_decode( (string) $row['options'], true );
             $results = null === $row['results'] ? null : json_decode( (string) $row['results'], true );
 
-            return array(
+            $poll = array(
                 'id'         => (int) $row['id'],
                 'context'    => (string) $row['context'],
                 'object_id'  => (int) $row['object_id'],
@@ -547,6 +563,12 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 'hideResults' => ! empty( $row['hide_results'] ),
                 'results'    => is_array( $results ) ? $results : null,
             );
+
+            if ( ! empty( $row['max_picks'] ) ) {
+                $poll['maxPicks'] = (int) $row['max_picks'];
+            }
+
+            return $poll;
         }
     }
 }

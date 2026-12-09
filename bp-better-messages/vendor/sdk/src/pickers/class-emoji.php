@@ -369,6 +369,18 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             $set     = $current ? $this->set() : (string) $set;
 
             if ( 'native' !== $set && array_key_exists( $set, self::SETS ) ) {
+                $cdn   = null === $cdn ? $this->cdn_allowed() : (bool) $cdn;
+                $index = $cdn ? $this->cdn_index_file( $set ) : '';
+
+                if ( '' !== $index ) {
+                    return array(
+                        'set'     => $set,
+                        'images'  => sprintf( self::CDN_IMAGES, $set ),
+                        'version' => '',
+                        'index'   => $this->upload( 'baseurl' ) . '/wordplus/emoji-data/' . basename( $index ),
+                    );
+                }
+
                 $index = $this->images_dir( $set ) . 'index.json';
 
                 if ( file_exists( $index ) ) {
@@ -397,18 +409,6 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
                     if ( ! wp_next_scheduled( self::CUT_EVENT, array( $set ) ) ) {
                         wp_schedule_single_event( time(), self::CUT_EVENT, array( $set ) );
                     }
-                }
-
-                $cdn   = null === $cdn ? $this->cdn_allowed() : (bool) $cdn;
-                $index = $cdn ? $this->cdn_index_file( $set ) : '';
-
-                if ( '' !== $index ) {
-                    return array(
-                        'set'     => $set,
-                        'images'  => sprintf( self::CDN_IMAGES, $set ),
-                        'version' => '',
-                        'index'   => $this->upload( 'baseurl' ) . '/wordplus/emoji-data/' . basename( $index ),
-                    );
                 }
             }
 
@@ -562,10 +562,10 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
         public function images_index()
         {
             $set  = $this->set();
-            $file = 'native' === $set ? '' : $this->images_dir( $set ) . 'index.json';
+            $file = 'native' !== $set && $this->cdn_allowed() ? $this->cdn_index_file( $set ) : '';
 
-            if ( '' !== $file && ! file_exists( $file ) && $this->cdn_allowed() ) {
-                $file = $this->cdn_index_file( $set );
+            if ( '' === $file && 'native' !== $set ) {
+                $file = $this->images_dir( $set ) . 'index.json';
             }
 
             $data = '' !== $file && file_exists( $file ) ? json_decode( (string) file_get_contents( $file ), true ) : null;

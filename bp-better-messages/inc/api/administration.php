@@ -99,6 +99,18 @@ if ( ! class_exists( 'Better_Messages_Rest_Api_Administration' ) ) :
                 'permission_callback' => array( $this, 'can_view' ),
             ) );
 
+            register_rest_route( $ns, '/calls/running', array(
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'running_calls' ),
+                'permission_callback' => array( $this, 'can_view' ),
+            ) );
+
+            register_rest_route( $ns, '/calls/running/count', array(
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'running_calls_count' ),
+                'permission_callback' => array( $this, 'can_view' ),
+            ) );
+
             register_rest_route( $ns, '/members', array(
                 'methods'             => 'GET',
                 'callback'            => array( $this, 'members' ),
@@ -799,33 +811,7 @@ if ( ! class_exists( 'Better_Messages_Rest_Api_Administration' ) ) :
             $total  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$meta}` `calls` {$joins} WHERE {$sql}" );
             $offset = ( $page - 1 ) * self::PER_PAGE;
             $rows   = $wpdb->get_results( $wpdb->prepare( "SELECT `messages`.`id`, `messages`.`thread_id`, `messages`.`sender_id`, `messages`.`message`, `messages`.`created_at` FROM `{$meta}` `calls` {$joins} WHERE {$sql} ORDER BY `messages`.`id` DESC LIMIT %d, %d", $offset, self::PER_PAGE ) );
-            $calls  = array();
-
-            foreach ( (array) $rows as $row ) {
-                $message_id = (int) $row->id;
-                $thread_id  = (int) $row->thread_id;
-                $caller_id  = (int) $row->sender_id;
-                $body       = (string) Better_Messages()->encryption->open_message( (string) $row->message, $thread_id );
-                $others     = $wpdb->get_col( $wpdb->prepare( 'SELECT `user_id` FROM `' . bm_get_table( 'recipients' ) . '` WHERE `thread_id` = %d AND `user_id` != %d ORDER BY `id` ASC LIMIT 1', $thread_id, $caller_id ) );
-                $status     = preg_match( '/(?<![\w-])call-([a-z-]+)/', $body, $match ) ? $match[1] : '';
-                $mins       = (int) Better_Messages()->functions->get_message_meta( $message_id, 'mins', true );
-                $secs       = (int) Better_Messages()->functions->get_message_meta( $message_id, 'secs', true );
-
-                $calls[] = array(
-                    'id'       => $message_id,
-                    'threadId' => $thread_id,
-                    'viewLink' => $this->view_link( $thread_id ),
-                    'caller'   => $this->person( $caller_id ),
-                    'callee'   => ! empty( $others ) ? $this->person( (int) $others[0] ) : null,
-                    'video'    => strpos( $body, 'bm-call-video' ) !== false,
-                    'status'   => $status,
-                    'text'     => trim( wp_strip_all_tags( $body ) ),
-                    'missed'   => (string) Better_Messages()->functions->get_message_meta( $message_id, 'bpbm_missed_call', true ) === '1',
-                    'seconds'  => $mins * 60 + $secs,
-                    'points'   => ( $charged = Better_Messages()->functions->get_message_meta( $message_id, 'call_points_charged', true ) ) !== '' && $charged !== null && $charged !== false ? (float) $charged : null,
-                    'at'       => (int) floor( (float) $row->created_at / 10000 ),
-                );
-            }
+            $calls  = array_map( array( $this, 'call_row' ), (array) $rows );
 
             return array(
                 'total' => $total,
@@ -833,6 +819,81 @@ if ( ! class_exists( 'Better_Messages_Rest_Api_Administration' ) ) :
                 'pages' => (int) ceil( $total / self::PER_PAGE ),
                 'calls' => $calls,
                 'chargesPoints' => function_exists( 'Better_Messages_Points' ) && null !== Better_Messages_Points()->get_provider(),
+            );
+        }
+
+        private function call_row( $row ) {
+            global $wpdb;
+
+            $message_id = (int) $row->id;
+            $thread_id  = (int) $row->thread_id;
+            $caller_id  = (int) $row->sender_id;
+            $body       = (string) Better_Messages()->encryption->open_message( (string) $row->message, $thread_id );
+            $others     = $wpdb->get_col( $wpdb->prepare( 'SELECT `user_id` FROM `' . bm_get_table( 'recipients' ) . '` WHERE `thread_id` = %d AND `user_id` != %d ORDER BY `id` ASC LIMIT 1', $thread_id, $caller_id ) );
+            $status     = preg_match( '/(?<![\w-])call-([a-z-]+)/', $body, $match ) ? $match[1] : '';
+            $mins       = (int) Better_Messages()->functions->get_message_meta( $message_id, 'mins', true );
+            $secs       = (int) Better_Messages()->functions->get_message_meta( $message_id, 'secs', true );
+            $charged    = Better_Messages()->functions->get_message_meta( $message_id, 'call_points_charged', true );
+
+            return array(
+                'id'        => $message_id,
+                'threadId'  => $thread_id,
+                'viewLink'  => $this->view_link( $thread_id ),
+                'caller'    => $this->person( $caller_id ),
+                'callee'    => ! empty( $others ) ? $this->person( (int) $others[0] ) : null,
+                'video'     => strpos( $body, 'bm-call-video' ) !== false,
+                'status'    => $status,
+                'text'      => trim( wp_strip_all_tags( $body ) ),
+                'missed'    => (string) Better_Messages()->functions->get_message_meta( $message_id, 'bpbm_missed_call', true ) === '1',
+                'seconds'   => $mins * 60 + $secs,
+                'points'    => $charged !== '' && $charged !== null && $charged !== false ? (float) $charged : null,
+                'at'        => (int) floor( (float) $row->created_at / 10000 ),
+                'startedAt' => preg_match( '/(?<![\w-])bm-call-at-(\d+)/', $body, $at ) ? (int) $at[1] : 0,
+            );
+        }
+
+        private function running_one_to_one( $count = false ) {
+            global $wpdb;
+
+            $meta     = bm_get_table( 'meta' );
+            $messages = bm_get_table( 'messages' );
+            $horizon  = (int) apply_filters( 'better_messages_call_reconcile_horizon', 2 * DAY_IN_SECONDS );
+            $from     = $wpdb->prepare( "FROM `{$messages}` `messages`
+                INNER JOIN `{$meta}` `calls` ON `calls`.`bm_message_id` = `messages`.`id` AND `calls`.`meta_key` = 'bpbm_call'
+                WHERE `messages`.`created_at` >= %d
+                  AND `messages`.`message` LIKE %s
+                  AND NOT EXISTS ( SELECT 1 FROM `{$meta}` `settled` WHERE `settled`.`bm_message_id` = `messages`.`id` AND `settled`.`meta_key` = 'call_finalized' AND `settled`.`meta_value` NOT IN ( '', '0' ) )",
+                ( time() - $horizon ) * 10000,
+                '%' . $wpdb->esc_like( 'call-ongoing' ) . '%'
+            );
+
+            if ( $count ) {
+                return (int) $wpdb->get_var( "SELECT COUNT(*) {$from}" );
+            }
+
+            $rows = $wpdb->get_results( "SELECT `messages`.`id`, `messages`.`thread_id`, `messages`.`sender_id`, `messages`.`message`, `messages`.`created_at` {$from} ORDER BY `messages`.`id` DESC LIMIT 50" );
+
+            return array_map( array( $this, 'call_row' ), (array) $rows );
+        }
+
+        public function running_calls( WP_REST_Request $request ) {
+            return array( 'running' => $this->running_one_to_one() );
+        }
+
+        public function running_calls_count( WP_REST_Request $request ) {
+            $group = 0;
+
+            if ( function_exists( 'Better_Messages_Group_Calls_Log' ) ) {
+                Better_Messages_Group_Calls_Log()->close_ended_soon();
+                $group = Better_Messages_Group_Calls_Log()->running_count();
+            }
+
+            $one_to_one = $this->running_one_to_one( true );
+
+            return array(
+                'running'  => $group + $one_to_one,
+                'group'    => $group,
+                'oneToOne' => $one_to_one,
             );
         }
 

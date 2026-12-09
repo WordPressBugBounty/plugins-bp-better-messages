@@ -16,6 +16,8 @@ if ( ! class_exists( 'WordPlus_SDK_Poll_Sets' ) ) {
         const OPTION          = 200;
         const EXPLANATION     = 1000;
         const ACCEPTED_LENGTH = 100;
+
+        const MAX_OPTIONS = 12;
         const SHORT           = 200;
         const ESSAY           = 20000;
         const NOTE            = 2000;
@@ -1884,7 +1886,7 @@ if ( ! class_exists( 'WordPlus_SDK_Poll_Sets' ) ) {
                 return array( array(), array(), array( array( 'field' => 'options', 'code' => 'too_few' ) ) );
             }
 
-            if ( count( $given ) > WordPlus_SDK_Polls::MAX_OPTIONS ) {
+            if ( count( $given ) > self::MAX_OPTIONS ) {
                 return array( array(), array(), array( array( 'field' => 'options', 'code' => 'too_many' ) ) );
             }
 

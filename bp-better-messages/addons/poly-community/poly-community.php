@@ -88,6 +88,7 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             add_filter( 'poly_community_messaging_messenger_in_file', array( $this, 'messenger_in_file' ) );
             add_filter( 'poly_community_messaging_conversations', array( $this, 'conversations_html' ) );
             add_filter( 'poly_community_messaging_private_conversations', array( $this, 'seam_private_conversations' ), 10, 3 );
+            add_filter( 'poly_community_json_move_key', array( $this, 'move_key' ) );
 
             require_once __DIR__ . '/poly-community-spaces.php';
             require_once __DIR__ . '/poly-community-kits.php';
@@ -917,6 +918,25 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
         public function seam_call_button( $default, $profile, $kind = 'video', $size = '' )
         {
             return $this->call_button_html( $profile, $kind, $size );
+        }
+
+        public function move_key( $key )
+        {
+            if ( ! $this->active() ) {
+                return $key;
+            }
+
+            $settings = array();
+            foreach ( (array) Better_Messages()->settings as $name => $value ) {
+                if ( ! preg_match( '/key|secret|token|password/i', (string) $name ) ) {
+                    $settings[ $name ] = $value;
+                }
+            }
+            ksort( $settings );
+
+            $licensed = method_exists( Better_Messages()->functions, 'can_use_premium_code' ) && Better_Messages()->functions->can_use_premium_code();
+
+            return $key . '|better-messages:' . md5( (string) wp_json_encode( array( $settings, $licensed ) ) );
         }
 
         public function seam_private_conversations( $default, $user_id, $limit = 20 )

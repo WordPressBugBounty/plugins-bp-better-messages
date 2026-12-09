@@ -50,6 +50,8 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
 
         private $stickers = null;
 
+        private $emoji_admin = null;
+
         public function __construct( WordPlus_SDK $sdk )
         {
             $this->sdk = $sdk;
@@ -129,6 +131,98 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
             }
         }
 
+        public function copies()
+        {
+            $copies = apply_filters( 'wordplus_pickers_copies', array() );
+            $clean  = array();
+
+            foreach ( is_array( $copies ) ? $copies : array() as $slug => $copy ) {
+                if ( is_array( $copy ) && isset( $copy['name'] ) && '' !== (string) $copy['name'] ) {
+                    $clean[ (string) $slug ] = array(
+                        'name'    => (string) $copy['name'],
+                        'url'     => isset( $copy['url'] ) ? (string) $copy['url'] : '',
+                        'follows' => ! empty( $copy['follows'] ),
+                    );
+                }
+            }
+
+            return $clean;
+        }
+
+        public function held_by()
+        {
+            foreach ( $this->copies() as $copy ) {
+                if ( ! $copy['follows'] ) {
+                    return $copy;
+                }
+            }
+
+            return null;
+        }
+
+        public function meet()
+        {
+            if ( ! $this->copies() ) {
+                return array();
+            }
+
+            $stored = method_exists( 'WordPlus_SDK', 'stored_option' ) ? WordPlus_SDK::stored_option( self::OPTION, array() ) : get_option( self::OPTION, array() );
+
+            if ( is_wp_error( $stored ) ) {
+                return $stored;
+            }
+
+            $stored         = is_array( $stored ) ? $stored : array();
+            $this->settings = null;
+            $supplied       = $this->settings();
+            $values         = array();
+
+            foreach ( array_keys( self::DEFAULTS ) as $key ) {
+                if ( ! array_key_exists( $key, $stored ) ) {
+                    $values[ $key ] = $supplied[ $key ];
+                }
+            }
+
+            $pair   = array( 'emojiSet', 'emojiSpriteDelivery' );
+            $shared = array();
+            $copy   = array();
+
+            foreach ( $pair as $key ) {
+                $shared[ $key ] = (string) ( array_key_exists( $key, $stored ) ? $stored[ $key ] : $supplied[ $key ] );
+                $copy[ $key ]   = (string) $supplied[ $key ];
+            }
+
+            if ( $shared !== $copy ) {
+                $won = self::meeting( $shared, $copy, $this->emoji()->sprite_status() );
+
+                foreach ( $pair as $key ) {
+                    if ( $won[ $key ] !== $copy[ $key ] || ! array_key_exists( $key, $stored ) || $won[ $key ] !== (string) $stored[ $key ] ) {
+                        $values[ $key ] = $won[ $key ];
+                    }
+                }
+            }
+
+            if ( ! $values ) {
+                return array();
+            }
+
+            $saved = $this->update_settings( $values );
+
+            return is_wp_error( $saved ) ? $saved : $values;
+        }
+
+        public static function meeting( array $shared, array $copy, array $sheets )
+        {
+            $own        = static fn ( $choice ) => 'self-hosted' === $choice['emojiSpriteDelivery'];
+            $downloaded = static fn ( $choice ) => ! empty( $sheets[ $choice['emojiSet'] ]['downloaded'] );
+
+            if ( $own( $copy ) && ( ! $own( $shared ) || ( $downloaded( $copy ) && ! $downloaded( $shared ) ) ) ) {
+                return $copy;
+            }
+
+            return $shared;
+        }
+
         public function emoji()
         {
             if ( null === $this->emoji ) {
@@ -153,6 +247,17 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
             }
 
             return $this->stickers;
+        }
+
+        public function emoji_admin()
+        {
+            if ( null === $this->emoji_admin ) {
+                require_once __DIR__ . '/pickers/class-emoji.php';
+                require_once __DIR__ . '/pickers/class-emoji-admin.php';
+                $this->emoji_admin = new WordPlus_SDK_Emoji_Admin( $this, $this->sdk );
+            }
+
+            return $this->emoji_admin;
         }
 
         public function enqueue( array $args = array() )
@@ -183,7 +288,8 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
         {
             $args   = array_merge( array( 'cdn' => false, 'gifs' => true, 'direct' => true, 'stickers' => false, 'dark' => false ), $args );
             $emoji  = $this->emoji();
-            $images = $emoji->text_config( '', false );
+            $own    = ! $args['cdn'] || 'self-hosted' === (string) $this->settings()['emojiSpriteDelivery'];
+            $images = $own ? $emoji->text_config( '', false ) : array( 'set' => 'native' );
             $sprite = 'native' === $images['set'] ? $emoji->sprite_url( (bool) $args['cdn'] ) : '';
             $gifs   = $args['gifs'] ? $this->active_gif_provider() : null;
             $i18n   = $this->sdk->i18n();
@@ -413,6 +519,7 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
             ) );
 
             $this->stickers()->routes();
+            $this->emoji_admin()->routes();
         }
 
         public function rest_emoji_index()

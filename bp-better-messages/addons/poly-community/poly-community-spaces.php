@@ -50,6 +50,7 @@ if ( ! class_exists( 'Better_Messages_Poly_Community_Spaces' ) ) {
 
             add_filter( 'poly_community_messaging_space_chats', array( $this, 'space_chats' ) );
             add_filter( 'poly_community_messaging_space_chat', array( $this, 'seam_space_chat' ), 10, 2 );
+            add_filter( 'poly_community_messaging_space_chat_template', array( $this, 'seam_space_chat_template' ) );
             add_filter( 'poly_community_messaging_space_chat_button', array( $this, 'seam_space_chat_button' ), 10, 3 );
             add_filter( 'poly_community_messaging_space_of_thread', array( $this, 'seam_space_of_thread' ), 10, 2 );
             add_filter( 'poly_community_messaging_space_thread_id', array( $this, 'seam_space_thread_id' ), 10, 3 );
@@ -82,6 +83,21 @@ if ( ! class_exists( 'Better_Messages_Poly_Community_Spaces' ) ) {
         public function seam_space_chat( $default, $space )
         {
             return $this->space_chat_html( $space );
+        }
+
+        public function seam_space_chat_template( $default )
+        {
+            if ( ! $this->space_chats() ) {
+                return $default;
+            }
+
+            ob_start();
+            Better_Messages()->functions->messages_classes( 0, 'group' );
+            $classes = trim( str_replace( 'bm-not-logged-in', '', (string) ob_get_clean() ) );
+
+            return '<div class="bm-wrap-group bm-group-thread ' . esc_attr( $classes ) . '" data-thread-id="{{thread}}">'
+                . Better_Messages()->functions->container_placeholder( false, 'group' )
+                . '</div>';
         }
 
         public function seam_space_chat_button( $default, $space, $size = '' )

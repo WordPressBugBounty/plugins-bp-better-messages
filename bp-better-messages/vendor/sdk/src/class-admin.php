@@ -23,6 +23,8 @@ if ( ! class_exists( 'WordPlus_SDK_Admin' ) ) {
 
             add_action( 'admin_menu', array( $this, 'menu' ), 30 );
             add_action( 'network_admin_menu', array( $this, 'menu' ), 30 );
+            add_action( 'admin_menu', array( $this, 'last' ), PHP_INT_MAX );
+            add_action( 'network_admin_menu', array( $this, 'last' ), PHP_INT_MAX );
             add_action( 'admin_init', array( $this, 'maybe_welcome' ), 98 );
             $product->trial()->admin_hooks();
 
@@ -185,6 +187,24 @@ if ( ! class_exists( 'WordPlus_SDK_Admin' ) ) {
         public function state_meta()
         {
             return 'wordplus_sdk_state_' . str_replace( '-', '_', $this->product->slug() );
+        }
+
+        public function last()
+        {
+            $parent = (string) $this->product->get( 'menu.parent' );
+            $slug   = $this->product->page( 'pricing' );
+
+            if ( '' === $parent || '' === $slug ) {
+                return;
+            }
+
+            foreach ( array( $slug => array( $this, 'render' ), 'admin.php?page=' . $slug . '&trial=1' => '' ) as $entry => $callback ) {
+                $item = remove_submenu_page( $parent, $entry );
+
+                if ( is_array( $item ) ) {
+                    add_submenu_page( $parent, (string) $item[3], (string) $item[0], (string) $item[1], $entry, $callback );
+                }
+            }
         }
 
         public function menu()

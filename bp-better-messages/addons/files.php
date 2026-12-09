@@ -1995,7 +1995,7 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 return $result;
             }
 
-            if ( $method !== 'HEAD' && $method !== 'PATCH' ) {
+            if ( $method !== 'HEAD' && $method !== 'GET' && $method !== 'PATCH' ) {
                 return $result;
             }
 
@@ -2011,7 +2011,7 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             $request->set_param( 'thread_id', $matches[1] );
             $request->set_param( 'upload_id', $matches[2] );
 
-            if ( $method === 'HEAD' ) {
+            if ( $method === 'HEAD' || $method === 'GET' ) {
                 return $this->handle_tus_head( $request );
             }
 

@@ -39,6 +39,7 @@ if ( ! class_exists( 'WordPlus_SDK_Product' ) ) {
                 'paid_folder'      => '',
                 'installs'         => true,
                 'activate_in_free' => false,
+                'updates_without_licence' => false,
                 'addons'           => array(),
                 'equivalent_plans' => array(),
                 'menu'             => array(
