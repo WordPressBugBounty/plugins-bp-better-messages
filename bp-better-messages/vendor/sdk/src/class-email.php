@@ -167,13 +167,19 @@ if ( ! class_exists( 'WordPlus_SDK_Email' ) ) {
                 $inner = '<span class="wplus-email-brand" style="font-family:' . self::FONT . ';font-size:17px;line-height:24px;font-weight:700;' . $this->ink( $colors ) . '">' . esc_html( $name ) . '</span>';
             }
 
-            $linked = '' === $url ? $inner : '<a href="' . esc_url( $url ) . '" style="text-decoration:none;' . $this->ink( $colors ) . 'display:inline-block;">' . $inner . '</a>';
+            $middle = '' !== $logo && '' !== $tag ? 'vertical-align:middle;' : '';
+
+            if ( '' === $url ) {
+                $linked = '' === $middle ? $inner : '<span style="display:inline-block;' . $middle . '">' . $inner . '</span>';
+            } else {
+                $linked = '<a href="' . esc_url( $url ) . '" style="text-decoration:none;' . $this->ink( $colors ) . 'display:inline-block;' . $middle . '">' . $inner . '</a>';
+            }
 
             if ( '' === $tag ) {
                 return $linked;
             }
 
-            return $linked . '<span class="wplus-email-muted" style="font-family:' . self::FONT . ';font-size:13px;line-height:24px;font-weight:400;color:' . $colors['muted'] . ';margin-' . ( $rtl ? 'right' : 'left' ) . ':8px;">' . esc_html( $tag ) . '</span>';
+            return $linked . '<span class="wplus-email-muted" style="font-family:' . self::FONT . ';font-size:13px;line-height:24px;font-weight:400;color:' . $colors['muted'] . ';margin-' . ( $rtl ? 'right' : 'left' ) . ':8px;' . $middle . '">' . esc_html( $tag ) . '</span>';
         }
 
         private function intro( array $email, array $colors, array &$text )

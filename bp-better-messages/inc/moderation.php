@@ -1909,7 +1909,8 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
             $spam      = Better_Messages()->anti_spam;
 
             foreach ( $spam->message_rules( (int) $message->id ) as $rule ) {
-                $why[] = $spam->rule_words( $rule );
+                $word  = $rule === 'held_words' ? $spam->message_word( (int) $message->id ) : '';
+                $why[] = $spam->rule_words( $rule ) . ( $word !== '' ? ' (“' . $word . '”)' : '' );
             }
 
             if ( ! empty( $message->ai_moderation_result ) ) {

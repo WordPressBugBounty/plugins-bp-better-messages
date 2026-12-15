@@ -98,6 +98,24 @@ class Better_Messages_Privacy {
                 ) );
             }
 
+            $sent_from = function_exists( 'Better_Messages_Message_Addresses' ) ? Better_Messages_Message_Addresses()->of( (int) $message->id ) : null;
+
+            if ( $sent_from ) {
+                $data[] = array( 'name' => __( 'IP address', 'bp-better-messages' ), 'value' => $sent_from['ip'] );
+
+                if ( '' !== $sent_from['country'] ) {
+                    $data[] = array( 'name' => __( 'Country', 'bp-better-messages' ), 'value' => $sent_from['country'] );
+                }
+
+                if ( '' !== $sent_from['region'] ) {
+                    $data[] = array( 'name' => __( 'Region', 'bp-better-messages' ), 'value' => $sent_from['region'] );
+                }
+
+                if ( '' !== $sent_from['city'] ) {
+                    $data[] = array( 'name' => __( 'City', 'bp-better-messages' ), 'value' => $sent_from['city'] );
+                }
+            }
+
             $export_items[] = array(
                 'group_id'    => 'better-messages',
                 'group_label' => __( 'Messages', 'bp-better-messages' ),
@@ -434,6 +452,19 @@ class Better_Messages_Privacy {
 
         if ( ! empty( $calls_text ) ) {
             $sections[] = sprintf( '<h4>%s</h4><p>%s</p>', __( 'Calls', 'bp-better-messages' ), implode( ' ', $calls_text ) );
+        }
+
+        $refused = Better_Messages_Refused_Messages();
+
+        if ( $refused->keeps() && Better_Messages_Hooks()->bad_words_enabled() ) {
+            $sections[] = sprintf(
+                '<h4>%s</h4><p>%s</p>',
+                __( 'Refused messages', 'bp-better-messages' ),
+                sprintf(
+                    _n( 'This site refuses messages with certain words. A refused message is not delivered. Its text is kept for %d day, so a moderator can see why it was refused.', 'This site refuses messages with certain words. A refused message is not delivered. Its text is kept for %d days, so a moderator can see why it was refused.', $refused->keep_days(), 'bp-better-messages' ),
+                    $refused->keep_days()
+                )
+            );
         }
 
         $sections[] = sprintf(

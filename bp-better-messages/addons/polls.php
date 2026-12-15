@@ -67,6 +67,10 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             return Better_Messages()->settings['pollsEnable'] === '1' && function_exists( 'wordplus_polls' ) && null !== wordplus_polls();
         }
 
+        public static function message_label( $question ) {
+            return Better_Messages()->functions->filter_message_content( WordPlus_SDK_Polls::label( (string) $question ) );
+        }
+
         public function client_meta_keys( $keys ) {
             $keys[] = 'poll';
             $keys[] = self::SEALED_KEY;
@@ -259,7 +263,7 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             }
 
             if ( ! $encrypted ) {
-                $args['content'] = WordPlus_SDK_Polls::label( $checked['question'] );
+                $args['content'] = self::message_label( $checked['question'] );
             }
 
             $this->pending = array(
@@ -438,7 +442,7 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             }
 
             if ( ! $sealed ) {
-                $args['content'] = WordPlus_SDK_Polls::label( $result['question'] );
+                $args['content'] = self::message_label( $result['question'] );
                 return;
             }
 

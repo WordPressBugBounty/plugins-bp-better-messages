@@ -86,8 +86,8 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Admin' ) ):
                 echo ' <i>' . esc_html( $state['notes'] ) . '</i>';
             }
 
-            echo ' <a href="' . esc_url( $page_url ) . '">' . esc_html_x( 'Open the Mobile App page', 'Admin notice', 'bp-better-messages' ) . '</a>';
-            echo ' &middot; <a href="' . esc_url( $dismiss_url ) . '">' . esc_html_x( 'Dismiss for this version', 'Admin notice', 'bp-better-messages' ) . '</a>';
+            echo '</p><p class="wordplus-notice-actions"><a class="button button-primary" href="' . esc_url( $page_url ) . '">' . esc_html_x( 'Open the Mobile App page', 'Admin notice', 'bp-better-messages' ) . '</a>';
+            echo ' <a class="button" href="' . esc_url( $dismiss_url ) . '">' . esc_html_x( 'Dismiss for this version', 'Admin notice', 'bp-better-messages' ) . '</a>';
             echo '</p></div>';
         }
 

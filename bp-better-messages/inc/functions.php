@@ -3766,6 +3766,10 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                 }
             }
 
+            if ( function_exists( 'Better_Messages_Message_Addresses' ) ) {
+                Better_Messages_Message_Addresses()->record( (int) $message->id, (int) $message->sender_id );
+            }
+
             if ( ! empty( $r['temp_id'] ) && ! empty( $r['thread_id'] ) ) {
                 Better_Messages_Rest_Api()->release_temp_id_lock( (int) $r['thread_id'], (int) $r['sender_id'], $r['temp_id'] );
             }

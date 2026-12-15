@@ -691,7 +691,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                     echo ' ' . esc_html( $said );
                 }
 
-                echo '</p><p>';
+                echo '</p><p class="wordplus-notice-actions">';
 
                 if ( '' !== $alert['screen'] ) {
                     /* translators: %s: a service's name */

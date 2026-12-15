@@ -31,10 +31,22 @@ if ( ! class_exists( 'Better_Messages_Points_GamiPress' ) ) {
         }
 
         public function deduct_points( $user_id, $amount, $reference, $log_entry ) {
+            return $this->take_points( $user_id, $amount, $reference, $log_entry ) > 0;
+        }
+
+        public function take_points( $user_id, $amount, $reference, $log_entry ) {
+            if ( (int) $user_id <= 0 || $amount <= 0 ) return 0.0;
+
             $point_type = Better_Messages()->settings['GamiPressPointType'];
-            gamipress_deduct_points_to_user( $user_id, $amount, $point_type, [
+            $before     = (float) gamipress_get_user_points( (int) $user_id, $point_type );
+
+            $after = gamipress_deduct_points_to_user( (int) $user_id, $amount, $point_type, [
                 'reason' => $log_entry
             ] );
+
+            $after = is_numeric( $after ) ? (float) $after : (float) gamipress_get_user_points( (int) $user_id, $point_type );
+
+            return max( 0.0, min( (float) $amount, $before - $after ) );
         }
     }
 }

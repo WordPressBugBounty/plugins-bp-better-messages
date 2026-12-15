@@ -108,7 +108,7 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam_Admin' ) ):
                 echo esc_html( sprintf( _x( 'In Monitor only for %d days, it found nothing to stop. Choose a level that acts in Settings, Moderation when you are ready.', 'Spam Protection', 'bp-better-messages' ), $report['days'] ) );
             }
 
-            echo '</p><p><a class="button button-primary" href="' . esc_url( $tab ) . '">' . esc_html_x( 'Open Moderation', 'Spam Protection', 'bp-better-messages' ) . '</a> <a class="button-link" href="' . esc_url( $dismiss ) . '">' . esc_html_x( 'Dismiss', 'Spam Protection', 'bp-better-messages' ) . '</a></p></div>';
+            echo '</p><p class="wordplus-notice-actions"><a class="button button-primary" href="' . esc_url( $tab ) . '">' . esc_html_x( 'Open Moderation', 'Spam Protection', 'bp-better-messages' ) . '</a> <a class="button" href="' . esc_url( $dismiss ) . '">' . esc_html_x( 'Dismiss', 'Spam Protection', 'bp-better-messages' ) . '</a></p></div>';
         }
 
         public function dismiss_week_notice()

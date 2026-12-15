@@ -68,6 +68,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         const PICKERS_MEET = 'wordplus_pickers_meet';
 
+        const NOTICE_ACTIONS = 'wordplus-notice-actions';
+
         private $storage = null;
 
         private $antispam = null;
@@ -395,6 +397,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
             add_action( self::PAYMENTS_RECONCILE, array( $sdk, 'run_payments_reconcile' ) );
             add_action( 'delete_user', array( $sdk, 'payments_delete_user' ) );
+            add_action( 'parse_request', array( $sdk, 'payments_step' ), 1 );
 
             add_action( self::POLLS_ATTEMPTS, array( $sdk, 'run_polls_attempts' ) );
 
@@ -452,6 +455,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             }
 
             if ( is_admin() ) {
+                add_action( 'admin_enqueue_scripts', array( $sdk, 'notice_actions_style' ) );
                 add_action( 'init', array( $sdk, 'load_text_domain' ), 0 );
                 add_action( 'admin_init', array( $sdk, 'take_hand_overs' ) );
                 add_action( 'pre_uninstall_plugin', array( $sdk, 'tracking_uninstalling' ) );
@@ -3163,16 +3167,80 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         public function payments_pay()
         {
-            if ( $this->payments_in_use() && $this->payments() && method_exists( $this->payments()->billing(), 'choice_page' ) ) {
+            if ( $this->payments_in_use() && $this->payments() && method_exists( $this->payments()->billing(), 'choice_page' ) && ! $this->payments_moved( 'order' ) ) {
                 $this->payments()->billing()->choice_page();
             }
         }
 
         public function payments_method()
         {
-            if ( $this->payments_in_use() && $this->payments() && method_exists( $this->payments()->billing(), 'method_page' ) ) {
+            if ( $this->payments_in_use() && $this->payments() && method_exists( $this->payments()->billing(), 'method_page' ) && ! $this->payments_moved( 'subscription' ) ) {
                 $this->payments()->billing()->method_page();
             }
+        }
+
+        public function payments_step()
+        {
+            if ( $this->payments_step_drawn() ) {
+                exit;
+            }
+        }
+
+        public function payments_step_drawn()
+        {
+            // phpcs:disable WordPress.Security.NonceVerification.Recommended
+            $order = isset( $_GET['pay'] ) ? sanitize_key( wp_unslash( (string) $_GET['pay'] ) ) : '';
+            $card  = isset( $_GET['pay_card'] ) ? absint( wp_unslash( (string) $_GET['pay_card'] ) ) : 0;
+            $nonce = isset( $_GET['_wpnonce'] );
+            // phpcs:enable
+
+            if ( ! $nonce || ( 1 !== preg_match( '/^[a-z0-9]{22}$/', $order ) && $card <= 0 ) || ! $this->payments_in_use() || ! $this->payments() || ! defined( 'WordPlus_SDK_Payments::STEP' ) ) {
+                return false;
+            }
+
+            if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+                define( 'DONOTCACHEPAGE', true );
+            }
+
+            do_action( 'litespeed_control_set_nocache', 'payment step' );
+
+            if ( $card > 0 ) {
+                $this->payments()->billing()->method_page();
+            } else {
+                $this->payments()->billing()->choice_page();
+            }
+
+            return true;
+        }
+
+        private function payments_moved( $key )
+        {
+            $method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_key( wp_unslash( (string) $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
+
+            if ( 'GET' !== $method || ! defined( 'WordPlus_SDK_Payments::STEP' ) ) {
+                return false;
+            }
+
+            // phpcs:disable WordPress.Security.NonceVerification.Recommended
+            $args = array_filter( array(
+                'order' === $key ? 'pay' : 'pay_card' => isset( $_GET[ $key ] ) ? sanitize_key( wp_unslash( (string) $_GET[ $key ] ) ) : '',
+                'return'                              => isset( $_GET['return'] ) ? rawurlencode( esc_url_raw( wp_unslash( (string) $_GET['return'] ) ) ) : '',
+                'done'                                => isset( $_GET['done'] ) ? '1' : '',
+                '_wpnonce'                            => isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( (string) $_GET['_wpnonce'] ) ) : '',
+            ), 'strlen' );
+            // phpcs:enable
+
+            if ( empty( $args['_wpnonce'] ) || empty( $args[ 'order' === $key ? 'pay' : 'pay_card' ] ) ) {
+                return false;
+            }
+
+            nocache_headers();
+
+            if ( wp_safe_redirect( add_query_arg( $args, home_url( '/' ) ), 302 ) ) {
+                exit;
+            }
+
+            return false;
         }
 
         public function payments_seller()
@@ -3317,6 +3385,11 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             if ( $this->credits() ) {
                 $this->credits()->check();
             }
+        }
+
+        public function notice_actions_style()
+        {
+            wp_add_inline_style( 'common', '.' . self::NOTICE_ACTIONS . '{display:flex;flex-wrap:wrap;align-items:center;gap:8px}' );
         }
 
         public function credits_notice()

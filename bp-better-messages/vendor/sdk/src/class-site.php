@@ -1048,7 +1048,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
                     } );
                     ?>
                     <?php if ( ! empty( $typed ) ) : ?>
-                        <p>
+                        <p class="wordplus-notice-actions">
                             <select data-proof>
                                 <?php foreach ( $typed as $proof ) : ?>
                                     <option value="<?php echo esc_attr( $proof['id'] ); ?>"><?php echo esc_html( $proof['label'] ); ?></option>
@@ -1060,11 +1060,11 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
                     <?php endif; ?>
                     <?php foreach ( $summary['proofs'] as $proof ) : ?>
                         <?php if ( ! $proof['typed'] ) : ?>
-                            <p><button type="button" class="button" data-prove-without="<?php echo esc_attr( $proof['id'] ); ?>"><?php echo esc_html( $proof['label'] ); ?></button></p>
+                            <p class="wordplus-notice-actions"><button type="button" class="button" data-prove-without="<?php echo esc_attr( $proof['id'] ); ?>"><?php echo esc_html( $proof['label'] ); ?></button></p>
                         <?php endif; ?>
                     <?php endforeach; ?>
                     <p class="description"><?php esc_html_e( 'The move can also be finished with this address in WORDPLUS_SITE_ADDRESSES in wp-config.php, or with wp wordplus site declare move.', 'wordplus-sdk' ); ?></p>
-                    <p><button type="button" class="button" data-answer="staging"><?php esc_html_e( 'It is a staging copy after all', 'wordplus-sdk' ); ?></button></p>
+                    <p class="wordplus-notice-actions"><button type="button" class="button" data-answer="staging"><?php esc_html_e( 'It is a staging copy after all', 'wordplus-sdk' ); ?></button></p>
                 <?php else : ?>
                     <p><strong><?php
                     if ( '' !== $of ) {
@@ -1080,7 +1080,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
                         ? __( 'Until you answer, it works as a staging copy: no payment, file or member of the live site is touched, and the licence can’t keep it as a staging copy now, so the cloud is off here.', 'wordplus-sdk' )
                         : __( 'Until you answer, it works as a staging copy: no payment, file or member of the live site is touched from here.', 'wordplus-sdk' ) );
                     ?></p>
-                    <p>
+                    <p class="wordplus-notice-actions">
                         <button type="button" class="button button-primary" data-answer="staging"><?php esc_html_e( 'A staging copy', 'wordplus-sdk' ); ?></button>
                         <?php if ( ! $signal ) : ?>
                             <button type="button" class="button" data-answer="move"><?php esc_html_e( 'The site moved here', 'wordplus-sdk' ); ?></button>
@@ -1116,9 +1116,9 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
                 /* translators: %s: this site's address */
                 echo esc_html( sprintf( __( 'This site was recorded as the live site at %s. If it is a staging copy, say so: then no payment, file or member of the live site is touched from here.', 'wordplus-sdk' ), $state['here'] ) );
                 ?></p>
-                <p>
-                    <button type="button" class="button" data-answer="staging"><?php esc_html_e( 'This is a staging copy', 'wordplus-sdk' ); ?></button>
+                <p class="wordplus-notice-actions">
                     <button type="button" class="button button-primary" data-answer="live"><?php esc_html_e( 'It is the live site', 'wordplus-sdk' ); ?></button>
+                    <button type="button" class="button" data-answer="staging"><?php esc_html_e( 'This is a staging copy', 'wordplus-sdk' ); ?></button>
                 </p>
             </div>
             <?php

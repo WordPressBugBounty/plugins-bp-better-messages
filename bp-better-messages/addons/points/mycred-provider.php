@@ -40,7 +40,7 @@ if ( ! class_exists( 'Better_Messages_Points_MyCred' ) ) {
 
         public function deduct_points( $user_id, $amount, $reference, $log_entry ) {
             $type = $this->get_point_type();
-            mycred( $type )->add_creds( $reference, $user_id, 0 - $amount, $log_entry, '', '', $type );
+            return mycred( $type )->add_creds( $reference, $user_id, 0 - $amount, $log_entry, '', '', $type ) !== false;
         }
     }
 }

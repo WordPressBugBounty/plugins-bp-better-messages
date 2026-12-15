@@ -12,6 +12,7 @@ if ( ! function_exists( 'better_messages_assistant_context' ) ) {
             $key = (string) $key;
 
             if ( preg_match( '/(key|secret|token|password|passwd|pass|credential|salt)$/i', $key ) || preg_match( '/(api_?key|private_?key|licen[cs]e)/i', $key ) ) {
+                $allowed[ $key ] = better_messages_assistant_is_set( $value ) ? '[not sent: set]' : '';
                 continue;
             }
 
@@ -19,7 +20,8 @@ if ( ! function_exists( 'better_messages_assistant_context' ) ) {
                 continue;
             }
 
-            if ( strlen( (string) wp_json_encode( $value ) ) > 300 ) {
+            if ( strlen( (string) wp_json_encode( $value ) ) > ( is_array( $value ) ? 1000 : 300 ) ) {
+                $allowed[ $key ] = better_messages_assistant_withheld( $value );
                 continue;
             }
 
@@ -29,9 +31,48 @@ if ( ! function_exists( 'better_messages_assistant_context' ) ) {
         return $allowed;
     }
 
+    function better_messages_assistant_is_set( $value )
+    {
+        return is_array( $value ) ? ! empty( $value ) : trim( (string) $value ) !== '';
+    }
+
+    function better_messages_assistant_withheld( $value )
+    {
+        if ( is_array( $value ) ) {
+            return sprintf( '[not sent: a list of %d items]', count( $value ) );
+        }
+
+        $text  = (string) $value;
+        $lines = count( array_filter( preg_split( '/\r\n|\r|\n/', $text ), function ( $line ) {
+            return trim( $line ) !== '';
+        } ) );
+
+        return $lines > 1
+            ? sprintf( '[not sent: %d lines, %d characters]', $lines, mb_strlen( $text ) )
+            : sprintf( '[not sent: %d characters]', mb_strlen( $text ) );
+    }
+
+    function better_messages_assistant_env()
+    {
+        $env = array();
+
+        if ( class_exists( 'Better_Messages_Stickers_Manager' ) ) {
+            $stickers = Better_Messages_Stickers_Manager::instance();
+            $names    = array( 'builtin' => 'Built-in packs', 'stipop' => 'Stipop (Legacy)' );
+            $provider = $stickers->get_provider();
+
+            $env['stickers_in_use'] = $stickers->is_enabled() && isset( $names[ $provider ] )
+                ? $names[ $provider ]
+                : 'none, stickers are off';
+        }
+
+        return $env;
+    }
+
     function better_messages_assistant_context()
     {
         return array(
+            'env'      => better_messages_assistant_env(),
             'settings' => better_messages_assistant_allowed_settings( Better_Messages()->settings ),
             'defaults' => better_messages_assistant_allowed_settings( Better_Messages_Options::instance()->default_settings() ),
         );

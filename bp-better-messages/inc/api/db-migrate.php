@@ -4,7 +4,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
     class Better_Messages_Rest_Api_DB_Migrate
     {
 
-        private $db_version = 3.08;
+        private $db_version = 3.11;
 
         public static function instance()
         {
@@ -120,6 +120,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 bm_get_table('ai_failures'),
                 bm_get_table('files'),
                 bm_get_table('scheduled'),
+                bm_get_table('refused'),
                 bm_get_table('group_calls'),
             ];
         }
@@ -161,6 +162,26 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                     PRIMARY KEY (`id`),
                     KEY `bot_id_created_at` (`bot_id`, `created_at`),
                     KEY `created_at_index` (`created_at`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function refused_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('refused') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `sender_id` bigint(20) NOT NULL,
+                    `thread_id` bigint(20) NOT NULL DEFAULT 0,
+                    `kind` varchar(20) NOT NULL DEFAULT 'message',
+                    `word` varchar(190) NOT NULL DEFAULT '',
+                    `message` longtext NOT NULL,
+                    `same` varchar(64) NOT NULL DEFAULT '',
+                    `times` int(11) NOT NULL DEFAULT 1,
+                    `first_at` bigint(20) NOT NULL DEFAULT 0,
+                    `last_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    KEY `blog_last` (`blog_id`, `last_at`),
+                    KEY `sender_last` (`sender_id`, `last_at`),
+                    KEY `thread_id_index` (`thread_id`)
                 ) ENGINE=InnoDB;";
         }
 
@@ -390,6 +411,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 bm_get_table('ai_failures'),
                 bm_get_table('files'),
                 bm_get_table('scheduled'),
+                bm_get_table('refused'),
                 bm_get_table('group_calls'),
             ];
 
@@ -632,6 +654,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 $this->files_table_sql(),
 
                 $this->scheduled_table_sql(),
+
+                $this->refused_table_sql(),
 
                 $this->group_calls_table_sql(),
 
@@ -1370,6 +1394,16 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                     function (){
                         $this->ai_usage_costs();
                     }
+                ],
+                '3.09' => [
+                    array( $this, 'relabel_polls' )
+                ],
+                '3.11' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->refused_table_sql() ] );
+                    }
                 ]
             ];
 
@@ -1397,6 +1431,69 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
             }
 
             update_option( 'better_messages_2_db_version', $this->db_version, false );
+        }
+
+        public function relabel_polls(){
+            global $wpdb;
+
+            $ids = $wpdb->get_col( "SELECT DISTINCT `bm_message_id` FROM `" . bm_get_table( 'meta' ) . "` WHERE `meta_key` = 'poll_id'" );
+
+            if( empty( $ids ) ){
+                return;
+            }
+
+            $functions = Better_Messages()->functions;
+            $polls     = function_exists( 'wordplus_polls' ) && class_exists( 'WordPlus_SDK_Polls' ) ? wordplus_polls() : null;
+
+            foreach( $ids as $message_id ){
+                $message_id = (int) $message_id;
+                $row        = $wpdb->get_row( $wpdb->prepare( "SELECT `thread_id`, `message` FROM `" . bm_get_table( 'messages' ) . "` WHERE `id` = %d", $message_id ) );
+
+                if( ! $row ){
+                    continue;
+                }
+
+                $thread_id = (int) $row->thread_id;
+                $text      = Better_Messages()->encryption->open_or_null( (string) $row->message, $thread_id );
+
+                if( null === $text || 0 === strpos( $text, '<!--' ) ){
+                    continue;
+                }
+
+                if( class_exists( 'Better_Messages_E2E_Encryption' ) && Better_Messages_E2E_Encryption::is_valid_e2e_ciphertext( $text ) ){
+                    continue;
+                }
+
+                $poll = null !== $polls ? $polls->get( 'better-messages', $message_id ) : null;
+
+                if( is_array( $poll ) && isset( $poll['question'] ) ){
+                    $label = WordPlus_SDK_Polls::label( (string) $poll['question'] );
+                } else if( false !== strpos( $text, '<' ) || false !== stripos( $text, '&lt;' ) ){
+                    $label = strtr( $text, array( '&amp;' => '&', '&quot;' => '"', '&#039;' => "'", '&#39;' => "'", '&gt;' => '>' ) );
+                    $label = preg_replace_callback( '/&#x[0-9a-f]+;/i', function( $match ){
+                        return html_entity_decode( $match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+                    }, $label );
+                } else {
+                    continue;
+                }
+
+                $label = $functions->messages_filter_kses( $functions->filter_message_content( $label ) );
+
+                if( ! $wpdb->has_cap( 'utf8mb4' ) ){
+                    $label = wp_encode_emoji( $label );
+                }
+
+                if( '' === trim( $label ) || $label === $text ){
+                    continue;
+                }
+
+                $wpdb->update( bm_get_table( 'messages' ), array(
+                    'message' => Better_Messages()->encryption->seal_message( $label, $thread_id )
+                ), array( 'id' => $message_id ), array( '%s' ), array( '%d' ) );
+
+                Better_Messages()->encryption->index_edited_message( $message_id, $thread_id );
+                $functions->update_message_update_time( $message_id );
+            }
         }
 
         public function ai_usage_costs(){
@@ -2014,11 +2111,34 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                         'peak'         => "int(11) NOT NULL DEFAULT 0",
                         'people'       => "longtext NOT NULL",
                         'recording_id' => "bigint(20) NOT NULL DEFAULT 0",
+                        'credits'      => "decimal(14,4) NOT NULL DEFAULT 0",
+                        'sampled_at'   => "bigint(20) NOT NULL DEFAULT 0",
                     ],
                     'primary_key' => 'id',
                     'keys' => [
                         'blog_ended'  => 'blog_id, ended_at',
                         'thread_type' => 'thread_id, type, ended_at',
+                    ],
+                ],
+                'refused' => [
+                    'columns' => [
+                        'id'        => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'   => "bigint(20) NOT NULL DEFAULT 1",
+                        'sender_id' => "bigint(20) NOT NULL",
+                        'thread_id' => "bigint(20) NOT NULL DEFAULT 0",
+                        'kind'      => "varchar(20) NOT NULL DEFAULT 'message'",
+                        'word'      => "varchar(190) NOT NULL DEFAULT ''",
+                        'message'   => "longtext NOT NULL",
+                        'same'      => "varchar(64) NOT NULL DEFAULT ''",
+                        'times'     => "int(11) NOT NULL DEFAULT 1",
+                        'first_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'last_at'   => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'keys' => [
+                        'blog_last'       => 'blog_id, last_at',
+                        'sender_last'     => 'sender_id, last_at',
+                        'thread_id_index' => 'thread_id',
                     ],
                 ],
                 'scheduled' => [

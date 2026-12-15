@@ -402,6 +402,10 @@ if ( ! class_exists( 'WordPlus_SDK_Admin' ) ) {
                 'secretAt'      => null !== $site && ! empty( $data['activations'][ $url ]['secret_received_at'] ) ? (int) $data['activations'][ $url ]['secret_received_at'] : null,
                 'secretPending' => null !== $site && $site['effective_at'] > time(),
                 'secretRefused' => isset( $data['secret_refused'] ) ? (string) $data['secret_refused'] : null,
+                'intercepted'   => isset( $data['intercepted'] ) && is_array( $data['intercepted'] ) ? array(
+                    'by' => array_values( array_filter( isset( $data['intercepted']['by'] ) ? (array) $data['intercepted']['by'] : array(), 'is_string' ) ),
+                    'at' => isset( $data['intercepted']['at'] ) ? (int) $data['intercepted']['at'] : 0,
+                ) : null,
                 'hasKey'        => '' !== $key,
                 'keyHint'       => '' === $key ? '' : substr( $key, 0, 6 ) . '…' . substr( $key, -4 ),
                 'forced'        => $licence->is_forced(),
@@ -981,6 +985,12 @@ if ( ! class_exists( 'WordPlus_SDK_Admin' ) ) {
             $code     = $error->get_error_code();
             $data     = array( 'status' => 400 );
 
+            if ( 'intercepted' === $code ) {
+                $refusal = $error->get_error_data();
+
+                return new WP_Error( $code, self::intercepted_words( is_array( $refusal ) && isset( $refusal['by'] ) ? (array) $refusal['by'] : array() ), $data );
+            }
+
             if ( ! isset( $messages[ $code ] ) && ( 0 === strpos( (string) $code, 'http_' ) || $error->get_error_message() === $code ) ) {
                 $status = 0 === strpos( (string) $code, 'http_' ) ? (int) substr( (string) $code, 5 ) : 0;
 
@@ -1002,6 +1012,18 @@ if ( ! class_exists( 'WordPlus_SDK_Admin' ) ) {
             }
 
             return new WP_Error( $code, isset( $messages[ $code ] ) ? $messages[ $code ] : $error->get_error_message(), $data );
+        }
+
+        private static function intercepted_words( array $by )
+        {
+            $by = array_values( array_filter( $by, 'is_string' ) );
+
+            if ( $by ) {
+                /* translators: %s: the plugins and files by name, such as some-plugin, mu-plugins/fix.php. */
+                return sprintf( _x( 'Another plugin answered this site\'s licence check in place of WordPlus Cloud, so the licence could not be checked. These answer the site\'s requests themselves: %s. Deactivate the one that answers for WordPlus Cloud, then check the licence again.', 'Licence page', 'wordplus-sdk' ), implode( ', ', $by ) );
+            }
+
+            return _x( 'The licence check got an answer that did not come from WordPlus Cloud, so the licence could not be checked. A plugin or a proxy on this server answers the site\'s requests to WordPlus Cloud. Remove it, then check the licence again.', 'Licence page', 'wordplus-sdk' );
         }
 
         private function unexplained( $status, $answer )

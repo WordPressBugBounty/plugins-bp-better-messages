@@ -383,7 +383,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 'permission_callback' => '__return_true'
             ) );
 
-            if( ! empty( trim(Better_Messages()->settings['badWordsList']) ) ) {
+            if( Better_Messages()->hooks->bad_words_enabled() ) {
                 register_rest_route('better-messages/v1', '/getBlockList', array(
                     'methods' => 'GET',
                     'callback' => array($this, 'get_block_list'),
@@ -441,7 +441,20 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
         }
 
         public function get_block_list( WP_REST_Request $request ){
-            return array_map('trim', explode("\n", Better_Messages()->settings['badWordsList']));
+            $lines = function( $list ){
+                return array_values( array_filter( array_map( 'trim', explode( "\n", $list ) ), function( $line ){
+                    return $line !== '' && ! Better_Messages_Bad_Words::is_regex( $line );
+                } ) );
+            };
+
+            $refuse = $lines( Better_Messages()->settings['badWordsList'] );
+            $hold   = $lines( Better_Messages()->settings['badWordsHoldList'] );
+
+            if( ! empty( $request->get_param('lists') ) ){
+                return array( 'refuse' => $refuse, 'hold' => $hold );
+            }
+
+            return array_merge( $refuse, $hold );
         }
 
         public function is_user_authorized( WP_REST_Request $request ){

@@ -19,6 +19,10 @@ if ( ! class_exists( 'Better_Messages_Points_Provider' ) ) {
 
         abstract public function deduct_points( $user_id, $amount, $reference, $log_entry );
 
+        public function take_points( $user_id, $amount, $reference, $log_entry ) {
+            return false === $this->deduct_points( $user_id, $amount, $reference, $log_entry ) ? 0.0 : (float) $amount;
+        }
+
         public function get_user_charge_rate( $user_id, $setting_key ) {
             if ( $user_id < 0 ) return 0;
 

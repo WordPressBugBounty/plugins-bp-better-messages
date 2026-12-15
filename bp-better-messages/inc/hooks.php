@@ -6,9 +6,9 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
     class Better_Messages_Hooks
     {
 
-        private $bad_words_patterns = null;
+        private $held_word = '';
 
-        private $bad_words_list = null;
+        private $refused_word = null;
 
         public static function instance()
         {
@@ -184,11 +184,12 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 add_filter('bp_better_messages_after_format_message', array($this, 'reply_message_formatting'), 101, 4);
             }
 
-            if( ! empty( Better_Messages()->settings['badWordsList'] ) ){
+            if( $this->bad_words_enabled() ){
                 add_action( 'better_messages_before_new_thread',  array( $this, 'disable_new_thread_with_bad_word' ), 10, 2 );
                 add_action( 'better_messages_before_message_send', array( $this, 'disable_reply_with_bad_word' ), 10, 2 );
-                add_action( 'better_messages_before_message_edit', array( $this, 'disable_reply_with_bad_word' ), 10, 2 );
+                add_action( 'better_messages_before_message_edit', array( $this, 'disable_edit_with_bad_word' ), 10, 2 );
                 add_action( 'better_messages_before_subject_change', array( $this, 'disable_subject_with_bad_word' ), 10, 2 );
+                add_action( 'better_messages_message_pending', array( $this, 'mark_held_word' ), 6, 1 );
             }
 
             if( class_exists('WooCommerce') && Better_Messages()->settings['chatPage'] === 'woocommerce' ) {
@@ -1373,43 +1374,158 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
 
         }
 
+        public function bad_words_enabled(){
+            return trim( Better_Messages()->settings['badWordsList'] . Better_Messages()->settings['badWordsHoldList'] ) !== '';
+        }
+
         public function disable_new_thread_with_bad_word( &$args, &$errors ){
+            $this->held_word    = '';
+            $this->refused_word = null;
+
             if( $this->skips_bad_words() ){
                 return;
             }
 
-            $content = isset( $args['content'] ) ? $this->bad_words_text( $args['content'] ) : '';
-            $subject = isset( $args['subject'] ) ? $this->bad_words_text( $args['subject'] ) : '';
+            $content = $this->bad_words_text( isset( $args['content'] ) ? $args['content'] : '' );
+            $subject = $this->bad_words_text( isset( $args['subject'] ) ? $args['subject'] : '' );
+            $words   = $this->find_bad_words( $content );
 
-            if( $this->contains_bad_word( $content ) || $this->contains_bad_word( $subject ) ) {
-                $errors['restrictBadWord'] = Better_Messages()->settings['restrictBadWordsList'];
+            if( ! empty( $words ) ) {
+                $this->refuse_bad_word( $errors, $words[0], 'message', $content );
+                return;
             }
+
+            $words = $this->find_bad_words( $subject );
+
+            if( empty( $words ) ){
+                $words = $this->find_bad_words( $subject, Better_Messages()->settings['badWordsHoldList'] );
+            }
+
+            if( ! empty( $words ) ) {
+                $this->refuse_bad_word( $errors, $words[0], 'name', $subject );
+                return;
+            }
+
+            $this->hold_bad_word( $args, $content );
         }
 
         public function disable_reply_with_bad_word( &$args, &$errors ){
+            $this->held_word    = '';
+            $this->refused_word = null;
+
             if( $this->skips_bad_words() ){
                 return;
             }
 
-            $content = isset( $args['content'] ) ? $this->bad_words_text( $args['content'] ) : '';
+            $content = $this->bad_words_text( isset( $args['content'] ) ? $args['content'] : '' );
+            $words   = $this->find_bad_words( $content );
 
-            if( $this->contains_bad_word( $content ) ) {
-                $errors['restrictBadWord'] = Better_Messages()->settings['restrictBadWordsList'];
+            if( ! empty( $words ) ) {
+                $this->refuse_bad_word( $errors, $words[0], 'message', $content );
+                return;
+            }
+
+            $this->hold_bad_word( $args, $content );
+        }
+
+        public function disable_edit_with_bad_word( &$args, &$errors ){
+            $this->refused_word = null;
+
+            if( $this->skips_bad_words() ){
+                return;
+            }
+
+            $content = $this->bad_words_text( isset( $args['content'] ) ? $args['content'] : '' );
+            $words   = $this->find_bad_words( $content );
+
+            if( empty( $words ) ){
+                $words = $this->find_bad_words( $content, Better_Messages()->settings['badWordsHoldList'] );
+
+                if( ! empty( $words ) && ! empty( $args['message_id'] ) ){
+                    $message = Better_Messages()->functions->get_message( (int) $args['message_id'] );
+
+                    if( $message ){
+                        $words = array_values( array_diff( $words, $this->find_bad_words( $this->bad_words_text( $message->message ), Better_Messages()->settings['badWordsHoldList'] ) ) );
+                    }
+                }
+            }
+
+            if( ! empty( $words ) ) {
+                $this->refuse_bad_word( $errors, $words[0], 'edit', $content );
             }
         }
 
         public function disable_subject_with_bad_word( &$args, &$errors ){
-            if( $this->skips_bad_words() ){
+            $this->refused_word = null;
+
+            if( $this->skips_bad_words() || ! isset( $args['subject'] ) ){
                 return;
             }
 
-            if( isset( $args['subject'] ) && $this->contains_bad_word( $this->bad_words_text( $args['subject'] ) ) ) {
-                $errors['restrictBadWord'] = Better_Messages()->settings['restrictBadWordsList'];
+            $subject = $this->bad_words_text( $args['subject'] );
+            $words   = array_merge( $this->find_bad_words( $subject ), $this->find_bad_words( $subject, Better_Messages()->settings['badWordsHoldList'] ) );
+
+            if( ! empty( $words ) ) {
+                $this->refuse_bad_word( $errors, $words[0], 'name', $subject );
             }
         }
 
-        private function skips_bad_words(){
-            return Better_Messages()->settings['badWordsSkipAdmins'] === '1' && current_user_can('manage_options');
+        private function refuse_bad_word( &$errors, $word, $kind, $text ){
+            $errors['restrictBadWord'] = $this->bad_word_refusal( Better_Messages_Bad_Words::shown( $word, $text ) );
+            $this->refused_word        = array( 'word' => $word, 'kind' => $kind, 'text' => $text );
+        }
+
+        public function take_refused_word(){
+            $refused            = $this->refused_word;
+            $this->refused_word = null;
+
+            return $refused;
+        }
+
+        private function hold_bad_word( &$args, $content ){
+            $words = $this->find_bad_words( $content, Better_Messages()->settings['badWordsHoldList'] );
+
+            if( ! empty( $words ) ){
+                $args['is_pending'] = 1;
+                $this->held_word    = $words[0];
+            }
+        }
+
+        public function mark_held_word( $message ){
+            if( $this->held_word === '' || ! is_object( $message ) || empty( $message->id ) || (int) $message->sender_id !== (int) Better_Messages()->functions->get_current_user_id() ){
+                return;
+            }
+
+            $mark  = Better_Messages()->functions->get_message_meta( (int) $message->id, 'bm_spam', true );
+            $mark  = is_array( $mark ) ? $mark : array();
+            $rules = array_values( array_unique( array_merge( isset( $mark['rules'] ) ? (array) $mark['rules'] : array(), array( 'held_words' ) ) ) );
+
+            Better_Messages()->functions->update_message_meta( (int) $message->id, 'bm_spam', wp_slash( array(
+                'outcome' => 'hold',
+                'rules'   => $rules,
+                'word'    => $this->held_word,
+                'at'      => time(),
+            ) ) );
+
+            $this->held_word = '';
+
+            if( ! isset( $mark['outcome'] ) || $mark['outcome'] !== 'hold' ){
+                do_action( 'better_messages_message_held', $message, $rules );
+            }
+        }
+
+        public function skips_bad_words(){
+            if( Better_Messages()->settings['badWordsSkipAdmins'] === '1' && current_user_can('manage_options') ){
+                return true;
+            }
+
+            $roles = (array) Better_Messages()->settings['badWordsSkipRoles'];
+
+            return ! empty( $roles ) && array_intersect( $roles, Better_Messages()->functions->get_user_roles( Better_Messages()->functions->get_current_user_id() ) ) !== array();
+        }
+
+        private function bad_word_refusal( $word ){
+            return trim( Better_Messages()->settings['restrictBadWordsList'] . ( $word === '' ? '' : ' (“' . esc_html( $word ) . '”)' ) );
         }
 
         private function bad_words_text( $content ){
@@ -1419,88 +1535,21 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 return '';
             }
 
-            return html_entity_decode( wp_strip_all_tags( $content ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+            $lines = preg_replace( '/<(?:br|\/?(?:p|div|li|ul|ol|blockquote|pre|h[1-6]))\b[^>]*>/i', "\n$0", $content );
+
+            $text = html_entity_decode( wp_strip_all_tags( is_string( $lines ) ? $lines : $content ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+            $plain = preg_replace( '/<\/?[a-z][^>]*>/i', '', $text );
+
+            return html_entity_decode( is_string( $plain ) ? $plain : $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
         }
 
         public function contains_bad_word( $text ){
-            $text = $this->normalize_bad_words_text( (string) $text );
-
-            if( $text === '' ){
-                return false;
-            }
-
-            foreach( $this->bad_words_patterns() as $pattern ){
-                if( preg_match( $pattern, $text ) === 1 ){
-                    return true;
-                }
-            }
-
-            return false;
+            return ! empty( $this->find_bad_words( $text ) );
         }
 
-        private function normalize_bad_words_text( $text ){
-            if( class_exists( 'Normalizer' ) ){
-                $normalized = Normalizer::normalize( $text, Normalizer::FORM_KC );
-
-                if( is_string( $normalized ) ){
-                    $text = $normalized;
-                }
-            }
-
-            $stripped = preg_replace( '/[\x{00AD}\x{200B}-\x{200F}\x{2060}-\x{2064}\x{FEFF}]/u', '', $text );
-
-            if( is_string( $stripped ) ){
-                $text = $stripped;
-            }
-
-            $collapsed = preg_replace( '/\s+/u', ' ', $text );
-
-            return trim( is_string( $collapsed ) ? $collapsed : $text );
-        }
-
-        private function bad_words_patterns(){
-            $list = (string) Better_Messages()->settings['badWordsList'];
-
-            if( $this->bad_words_patterns !== null && $this->bad_words_list === $list ){
-                return $this->bad_words_patterns;
-            }
-
-            $letter   = '[\p{L}\p{N}_]';
-            $unspaced = '/^[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]$/u';
-            $pieces   = array();
-
-            foreach( explode( "\n", $list ) as $word ){
-                $word = $this->normalize_bad_words_text( $word );
-
-                if( $word === '' ){
-                    continue;
-                }
-
-                $piece = preg_quote( $word, '/' );
-                $first = mb_substr( $word, 0, 1 );
-                $last  = mb_substr( $word, -1 );
-
-                if( preg_match( '/^' . $letter . '$/u', $first ) === 1 && preg_match( $unspaced, $first ) !== 1 ){
-                    $piece = '(?<!' . $letter . ')' . $piece;
-                }
-
-                if( preg_match( '/^' . $letter . '$/u', $last ) === 1 && preg_match( $unspaced, $last ) !== 1 ){
-                    $piece .= '(?!' . $letter . ')';
-                }
-
-                $pieces[] = $piece;
-            }
-
-            $patterns = array();
-
-            foreach( array_chunk( $pieces, 200 ) as $chunk ){
-                $patterns[] = '/' . implode( '|', $chunk ) . '/iu';
-            }
-
-            $this->bad_words_list     = $list;
-            $this->bad_words_patterns = $patterns;
-
-            return $patterns;
+        public function find_bad_words( $text, $list = null ){
+            return Better_Messages_Bad_Words::find( $text, $list === null ? Better_Messages()->settings['badWordsList'] : $list );
         }
 
         public function disable_message_for_new_replies_rate_limited( $allowed, $user_id, $thread_id ){
@@ -2442,7 +2491,7 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
 
             echo '<div class="notice notice-warning" id="bm-messages-page-notice">';
             echo '<p><strong>Better Messages</strong> ' . esc_html_x( 'needs a page where members read and answer their messages.', 'Admin notice', 'bp-better-messages' ) . '</p>';
-            echo '<p><button type="button" class="button button-primary bm-create-messages-page">' . esc_html( $config['label'] ) . '</button> ';
+            echo '<p class="wordplus-notice-actions"><button type="button" class="button button-primary bm-create-messages-page">' . esc_html( $config['label'] ) . '</button> ';
             echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=better-messages#/general' ) ) . '">' . esc_html_x( 'Choose an existing page', 'Admin notice', 'bp-better-messages' ) . '</a></p>';
             echo '</div>';
 

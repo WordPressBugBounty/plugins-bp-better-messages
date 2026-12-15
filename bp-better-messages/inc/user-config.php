@@ -342,7 +342,11 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                     'label' => _x('Disable new message sound notification', 'User settings', 'bp-better-messages'),
                     'value' => 'yes',
                     'checked' => (Better_Messages()->functions->get_user_meta($user_id, 'bpbm_disable_sound_notification', true) === 'yes'),
-                    'desc' => _x('When enabled, you will not hear a sound when a new message is received.', 'User settings', 'bp-better-messages')
+                    'desc' => _x('When enabled, you will not hear a sound when a new message is received.', 'User settings', 'bp-better-messages'),
+                    'positive' => [
+                        'label' => _x('Play a sound when a new message arrives', 'User settings', 'bp-better-messages'),
+                        'desc'  => ''
+                    ]
                 ];
             }
 
@@ -352,7 +356,11 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                     'label' => _x('Disable sound when sending a message', 'User settings', 'bp-better-messages'),
                     'value' => 'yes',
                     'checked' => (Better_Messages()->functions->get_user_meta($user_id, 'bm_disable_sent_sound', true) === 'yes'),
-                    'desc' => _x('When enabled, you will not hear a sound when you send a message.', 'User settings', 'bp-better-messages')
+                    'desc' => _x('When enabled, you will not hear a sound when you send a message.', 'User settings', 'bp-better-messages'),
+                    'positive' => [
+                        'label' => _x('Play a sound when you send a message', 'User settings', 'bp-better-messages'),
+                        'desc'  => ''
+                    ]
                 ];
             }
 
@@ -360,7 +368,7 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                 $notifications_options[] = [
                     'id'    => 'push_notifications',
                     'label' => _x('Browser push notifications', 'User settings', 'bp-better-messages'),
-                    'desc'  => _x('When enabled, you will receive messages notifications even if browser is closed.', 'User settings', 'bp-better-messages')
+                    'desc'  => _x('Get notified about new messages even when the site is not open in your browser.', 'User settings', 'bp-better-messages')
                 ];
             }
 
@@ -523,7 +531,8 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
             do_action( 'better_messages_user_setting_saved', $option, $value, $user_id );
 
             return [
-                'message' => $message
+                'message' => $message,
+                'quiet'   => $message === _x('Saved successfully', 'User settings', 'bp-better-messages')
             ];
         }
     }

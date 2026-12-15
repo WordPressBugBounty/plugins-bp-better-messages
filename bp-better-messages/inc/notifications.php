@@ -669,10 +669,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                                     $author_name = apply_filters( 'better_messages_email_author_name', $bm_user['name'], $message, $user_id );
                                     $author  = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags(stripslashes(sprintf( __('%s wrote:', 'bp-better-messages'), $author_name ))) ) );
 
-                                    $_message = nl2br( Better_Messages()->functions->markdown_to_plain_text( stripslashes( $message->message ) ) );
-                                    $_message = str_replace(['<p>', '</p>'], ['<br>', ''], $_message );
-                                    $_message = Better_Messages()->functions->format_message( $_message, $message->id, 'email', $user_id );
-                                    $_message = htmlspecialchars_decode(Better_Messages()->functions->strip_all_tags(Better_Messages_Mentions::mentions_as_names($_message), '<br>'));
+                                    $_message = $this->email_message_text( $message->message, (int) $message->id, $user_id );
 
                                     if ($last_sender_id == 0 || $last_sender_id != $message->sender_id) {
                                         $messageHtml .= '<tr><td colspan="2"><b>' . $author . '</b></td></tr>';
@@ -965,7 +962,9 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                     'user_id' => array(
                         'required'          => true,
                         'type'              => 'integer',
-                        'sanitize_callback' => 'intval',
+                        'sanitize_callback' => function ( $value ) {
+                            return intval( $value );
+                        },
                     ),
                     'token' => array(
                         'required'          => true,
@@ -1723,6 +1722,17 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 'messages_html' => '<p style="margin:1rem 0;">' . esc_html( $line ) . '</p>',
                 'messages_raw'  => $line,
             ) );
+        }
+
+        public function email_message_text( $stored, $message_id, $user_id ) {
+            $functions = Better_Messages()->functions;
+
+            $text = nl2br( $functions->markdown_to_plain_text( stripslashes( (string) $stored ) ) );
+            $text = str_replace( array( '<p>', '</p>' ), array( '<br>', '' ), $text );
+            $text = $functions->format_message( $text, $message_id, 'email', $user_id );
+            $text = htmlspecialchars_decode( $functions->strip_all_tags( Better_Messages_Mentions::mentions_as_names( $text ), '<br>' ) );
+
+            return preg_replace( '#<br\b[^>]*>#i', '<br>', $functions->strip_all_tags( $text, '<br>' ) );
         }
 
         private function email_plain_text( $value ) {

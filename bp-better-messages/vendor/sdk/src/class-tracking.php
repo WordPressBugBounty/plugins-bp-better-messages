@@ -1213,7 +1213,7 @@ if ( ! class_exists( 'WordPlus_SDK_Tracking' ) ) {
 
                 if ( self::IN === $this->state( $product ) && isset( $entry['notice'] ) && 'freemius' === $entry['notice'] ) {
                     printf(
-                        '<div class="notice notice-info"><p>%1$s</p><p><a class="button button-primary" href="%2$s">%3$s</a> <a class="button" href="%4$s">%5$s</a> <a href="%6$s">%7$s</a></p></div>',
+                        '<div class="notice notice-info"><p>%1$s <a href="%6$s">%7$s</a></p><p class="wordplus-notice-actions"><a class="button button-primary" href="%2$s">%3$s</a> <a class="button" href="%4$s">%5$s</a></p></div>',
                         esc_html( $this->permissions( $product )['features'] && $this->offers_features( $product ) ? sprintf(
                             /* translators: %s: the plugin's name */
                             __( '%s now sends the usage data you agreed to share to WordPlus Cloud, which runs its licences and updates, instead of Freemius. It also says which of its features and settings are in use, so the most used ones get the most care. You can change what is shared or opt out at any time.', 'wordplus-sdk' ),
@@ -1232,7 +1232,7 @@ if ( ! class_exists( 'WordPlus_SDK_Tracking' ) ) {
                     );
                 } elseif ( self::IN === $this->state( $product ) && ! empty( $entry['confirm']['email'] ) && empty( $entry['confirm']['dismissed'] ) && $this->on_own_screen( $product ) && ! $this->on_screen( $product ) ) {
                     printf(
-                        '<div class="notice notice-info"><p><strong>%1$s</strong></p><p>%2$s</p><p><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
+                        '<div class="notice notice-info"><p><strong>%1$s</strong></p><p>%2$s</p><p class="wordplus-notice-actions"><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
                         esc_html( sprintf(
                             /* translators: %s: the plugin's name */
                             __( 'Confirm your email for %s', 'wordplus-sdk' ),
@@ -1252,7 +1252,7 @@ if ( ! class_exists( 'WordPlus_SDK_Tracking' ) ) {
 
                 if ( '' === $this->state( $product ) && ! $product->is_paid_build() && '' !== $this->page( $product ) && $this->on_own_screen( $product ) ) {
                     printf(
-                        '<div class="notice notice-info"><p><strong>%1$s</strong></p><p>%2$s</p><p><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
+                        '<div class="notice notice-info"><p><strong>%1$s</strong></p><p>%2$s</p><p class="wordplus-notice-actions"><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
                         esc_html( sprintf(
                             /* translators: %s: the plugin's name */
                             __( 'Never miss an important update of %s', 'wordplus-sdk' ),

@@ -262,6 +262,9 @@ class Better_Messages_Options
             'groupCallAlertsUserLimit'    => 3,
             'callsRevertIcons'            => '0',
             'callsMutedHint'              => '1',
+            'callsLocalRecord'            => '1',
+            'callsLocalScreenshot'        => '1',
+            'callsLocalCaptureTell'       => 'recording',
             'callRequestTimeLimit'        => '30',
             'callsLimitFriends'           => '0',
             'stopBPNotifications'         => '0',
@@ -369,7 +372,11 @@ class Better_Messages_Options
             'mobileButtonIcon'            => '',
             'mobileOnsiteLocation'        => 'auto',
             'badWordsList'                => '',
+            'badWordsHoldList'            => '',
+            'badWordsRule'                => Better_Messages_Bad_Words::RULE,
             'badWordsSkipAdmins'          => '0',
+            'badWordsSkipRoles'           => array(),
+            'badWordsKeepDays'            => 30,
             'groupCallsGroups'            => '0',
             'groupCallsThreads'           => '0',
             'groupCallsChats'             => '0',
@@ -380,7 +387,18 @@ class Better_Messages_Options
             'groupCallsPreJoin'           => '1',
             'groupCallsMutedHint'         => '1',
             'groupCallsAutoPip'           => '0',
+            'groupCallsLocalRecord'       => 'moderators',
+            'groupCallsLocalScreenshot'   => 'moderators',
+            'groupAudioCallsLocalRecord'  => 'moderators',
+            'groupAudioCallsLocalScreenshot' => 'moderators',
             'groupCallsHandsForAll'       => '0',
+            'callReactionsPrivate'        => '1',
+            'callReactionsGroupVideo'     => '1',
+            'callReactionsGroupAudio'     => '1',
+            'callReactionsPlacement'      => 'random',
+            'callReactionsFrequency'      => 'low',
+            'callReactionsList'           => self::default_call_reactions(),
+            'callReactionsAnyEmoji'       => '0',
             'allowUsersRestictNewThreads' => '0',
             'enableGroupsEmails'          => '1',
             'enableGroupsPushs'           => '0',
@@ -534,6 +552,13 @@ class Better_Messages_Options
             'FCmenuIcon'                    => '',
             'FCphoneIconPlace'              => 'bottom',
             'FCheaderIconPosition'          => 'end',
+
+            'POLYminiFriendsEnable'         => '0',
+            'POLYcombinedFriendsEnable'     => '0',
+            'POLYmobileFriendsEnable'       => '0',
+            'POLYminiGroupsEnable'          => '0',
+            'POLYcombinedGroupsEnable'      => '0',
+            'POLYmobileGroupsEnable'        => '0',
 
             'coursesShowInfoCard'           => '1',
             'enableCoursesEmails'           => '1',
@@ -817,10 +842,14 @@ class Better_Messages_Options
 
     private function parse_settings( $args )
     {
-        $settings = wp_parse_args( $args, $this->defaults );
+        $settings = wp_parse_args( Better_Messages_Bad_Words::upgrade_settings( $args ), $this->defaults );
 
         foreach ( array( 'miniWidgetsOrder', 'sidePanelTabsOrder', 'mobileTabsOrder' ) as $tabs_order_key ) {
             $settings[ $tabs_order_key ] = $this->with_conversations_tab( $settings[ $tabs_order_key ] );
+        }
+
+        if ( is_array( $settings['callReactionsList'] ) && ! empty( $settings['callReactionsList'] ) && empty( self::sanitize_call_reactions( $settings['callReactionsList'] ) ) ) {
+            $settings['callReactionsList'] = self::default_call_reactions();
         }
 
         $previous_email_colors = array(
@@ -1120,6 +1149,7 @@ class Better_Messages_Options
         $has_masterstudy = defined('STM_LMS_VERSION');
         $has_friends     = Better_Messages()->functions->is_friends_active();
         $has_peepso      = class_exists('PeepSo');
+        $poly_sources    = class_exists( 'Better_Messages_Poly_Community', false ) ? Better_Messages_Poly_Community::widget_sources() : null;
 
         $has_bp_friends  = function_exists('friends_check_friendship');
         $has_bp_groups   = function_exists('bm_bp_is_active') && bm_bp_is_active('groups');
@@ -1350,6 +1380,10 @@ class Better_Messages_Options
             'hasUmFollowers'     => $has_um_followers,
             'hasFcSpaces'        => $has_fluent_community,
             'hasFcCourses'       => $has_fluent_community && class_exists( 'FluentCommunity\\Modules\\Course\\Model\\Course' ),
+            'hasPolyCommunity'   => null !== $poly_sources,
+            'hasPolyFriends'     => ! empty( $poly_sources['friends'] ),
+            'hasPolySpaces'      => ! empty( $poly_sources['spaces'] ),
+            'polyFriendsLabel'   => isset( $poly_sources['friendsLabel'] ) ? (string) $poly_sources['friendsLabel'] : '',
             'chatRoomsUrl'       => admin_url( 'admin.php?page=better-messages-chat-rooms' ),
             'hasBuddyBossApp'    => $has_buddyboss_app,
             'siteIconUrl'        => (string) get_site_icon_url( 64 ),
@@ -1414,7 +1448,7 @@ class Better_Messages_Options
 
         ?>
         <script type="text/javascript">
-            window.BM_Settings_Data = <?php echo wp_json_encode( $settings_data ); ?>;
+            window.BM_Settings_Data = <?php echo wp_json_encode( $settings_data, JSON_HEX_TAG ); ?>;
         </script>
         <div id="bm-settings-new"></div>
         <?php
@@ -1623,6 +1657,7 @@ class Better_Messages_Options
 
         $data = array(
             'messagesEnabled'      => $messages_enabled,
+            'refusedEnabled'       => $messages_enabled && Better_Messages_Refused_Messages()->shown(),
             'reportsEnabled'       => $reports_enabled,
             'guestsEnabled'        => $can_administrate,
             'filesEnabled'         => $can_administrate,
@@ -1661,6 +1696,77 @@ class Better_Messages_Options
         }
 
         return $sanitized;
+    }
+
+    const CALL_REACTIONS_MAX = 12;
+
+    public static function default_call_reactions() {
+        return array(
+            '1f44d'     => '',
+            '2764-fe0f' => '',
+            '1f602'     => '',
+            '1f62e'     => '',
+            '1f44f'     => '',
+            '1f389'     => '',
+        );
+    }
+
+    public static function sanitize_call_reactions( $value ) {
+        $list = array();
+        if ( ! is_array( $value ) ) return $list;
+
+        foreach ( $value as $key => $name ) {
+            $key = strtolower( (string) $key );
+            if ( ! preg_match( '/^[0-9a-f]{1,6}(-[0-9a-f]{1,6}){0,9}$/', $key ) ) continue;
+            foreach ( explode( '-', $key ) as $code_point ) {
+                $code = hexdec( $code_point );
+                if ( $code < 0x20 || ( $code >= 0x7f && $code < 0xa0 ) || ( $code >= 0xd800 && $code <= 0xdfff ) || $code > 0x10ffff ) continue 2;
+            }
+            $list[ $key ] = '';
+            if ( count( $list ) >= self::CALL_REACTIONS_MAX ) break;
+        }
+
+        return $list;
+    }
+
+    public static function call_reactions( $settings ) {
+        $on = array(
+            'private'    => ( $settings['callReactionsPrivate'] ?? '1' ) === '1',
+            'groupVideo' => ( $settings['callReactionsGroupVideo'] ?? '1' ) === '1',
+            'groupAudio' => ( $settings['callReactionsGroupAudio'] ?? '1' ) === '1',
+        );
+
+        if ( ! in_array( true, $on, true ) ) return null;
+
+        $list    = $settings['callReactionsList'] ?? self::default_call_reactions();
+        $offered = array();
+
+        foreach ( self::sanitize_call_reactions( $list ) as $key => $name ) {
+            $emoji = '';
+            foreach ( explode( '-', $key ) as $code_point ) {
+                $emoji .= html_entity_decode( '&#x' . $code_point . ';', ENT_QUOTES, 'UTF-8' );
+            }
+            if ( $emoji !== '' && ! in_array( $emoji, $offered, true ) ) $offered[] = $emoji;
+        }
+
+        $any = ( $settings['callReactionsAnyEmoji'] ?? '0' ) === '1';
+
+        if ( empty( $offered ) && ! $any ) return null;
+
+        return array_merge( $on, array(
+            'placement' => self::call_reaction_placement( $settings['callReactionsPlacement'] ?? 'random' ),
+            'frequency' => self::call_reaction_frequency( $settings['callReactionsFrequency'] ?? 'low' ),
+            'offered'   => $offered,
+            'any'       => $any,
+        ) );
+    }
+
+    private static function call_reaction_placement( $value ) {
+        return in_array( $value, array( 'left', 'center', 'right' ), true ) ? $value : 'random';
+    }
+
+    private static function call_reaction_frequency( $value ) {
+        return in_array( $value, array( 'normal', 'high', 'unlimited' ), true ) ? $value : 'low';
     }
 
     public function sanitize_array_recursive( $arr ) {
@@ -2519,6 +2625,15 @@ class Better_Messages_Options
         if ( !isset( $settings['callsMutedHint'] ) ) {
             $settings['callsMutedHint'] = '1';
         }
+        if ( !isset( $settings['callsLocalRecord'] ) ) {
+            $settings['callsLocalRecord'] = '1';
+        }
+        if ( !isset( $settings['callsLocalScreenshot'] ) ) {
+            $settings['callsLocalScreenshot'] = '1';
+        }
+        if ( !isset( $settings['callsLocalCaptureTell'] ) ) {
+            $settings['callsLocalCaptureTell'] = 'recording';
+        }
         if ( !isset( $settings['callRequestTimeLimit'] ) ) {
             $settings['callRequestTimeLimit'] = '30';
         }
@@ -2714,6 +2829,12 @@ class Better_Messages_Options
 
         if( ! isset( $settings['groupCallsAutoPip'] ) ){
             $settings['groupCallsAutoPip'] = '0';
+        }
+
+        foreach ( array( 'groupCallsLocalRecord', 'groupCallsLocalScreenshot', 'groupAudioCallsLocalRecord', 'groupAudioCallsLocalScreenshot' ) as $local_key ) {
+            if( ! isset( $settings[ $local_key ] ) ){
+                $settings[ $local_key ] = 'moderators';
+            }
         }
 
         if( ! isset( $settings['groupCallsHandsForAll'] ) ){
@@ -3206,6 +3327,16 @@ class Better_Messages_Options
             $settings['mentionAllPermission'] = isset( $this->settings['mentionAllPermission'] ) && in_array( $this->settings['mentionAllPermission'], array( 'nobody', 'moderators', 'everyone' ), true ) ? $this->settings['mentionAllPermission'] : 'moderators';
         }
 
+        foreach ( array( 'groupCallsLocalRecord', 'groupCallsLocalScreenshot', 'groupAudioCallsLocalRecord', 'groupAudioCallsLocalScreenshot' ) as $local_key ) {
+            if( ! isset( $settings[ $local_key ] ) || ! in_array( $settings[ $local_key ], array( 'nobody', 'moderators', 'everyone' ), true ) ) {
+                $settings[ $local_key ] = isset( $this->settings[ $local_key ] ) && in_array( $this->settings[ $local_key ], array( 'nobody', 'moderators', 'everyone' ), true ) ? $this->settings[ $local_key ] : 'moderators';
+            }
+        }
+
+        if( ! isset( $settings['callsLocalCaptureTell'] ) || ! in_array( $settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all' ), true ) ) {
+            $settings['callsLocalCaptureTell'] = isset( $this->settings['callsLocalCaptureTell'] ) && in_array( $this->settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all' ), true ) ? $this->settings['callsLocalCaptureTell'] : 'recording';
+        }
+
         if( ! isset( $settings['groupCallAlerts'] ) ) {
             $settings['groupCallAlerts'] = '0';
         }
@@ -3527,7 +3658,9 @@ class Better_Messages_Options
             'guestConsentText'
         ];
 
-        $textareas = [ 'badWordsList', 'messagesModerationNotificationEmails', 'aiFailureEmailsTo','voiceTranscriptionPrompt', 'aiModerationCustomRules', 'aiModerationSiteContext', 'spamLinksAllowed' ];
+        $word_lists = [ 'badWordsList', 'badWordsHoldList' ];
+
+        $textareas = [ 'messagesModerationNotificationEmails', 'aiFailureEmailsTo','voiceTranscriptionPrompt', 'aiModerationCustomRules', 'aiModerationSiteContext', 'spamLinksAllowed' ];
 
         $html_fields = [ 'emailCustomHtml' ];
 
@@ -3583,6 +3716,7 @@ class Better_Messages_Options
             'videoMessagesMaxDuration'  => 0,
             'videoMessagesAutoDelete'   => 0,
             'deleteOldMessages'         => 0,
+            'badWordsKeepDays'          => 0,
             'emailLogoId'               => 0,
             'editMessageTimeLimit'      => 0,
             'maximumMessageLength'      => 0,
@@ -3639,6 +3773,12 @@ class Better_Messages_Options
                 $this->settings[$key] = $this->sanitize_role_list_modes( $value );
             } else if ( $key === 'aiAccountCaps' ) {
                 $this->settings[$key] = is_array( $value ) ? $value : array();
+            } else if ( $key === 'callReactionsPlacement' ) {
+                $this->settings[$key] = self::call_reaction_placement( $value );
+            } else if ( $key === 'callReactionsFrequency' ) {
+                $this->settings[$key] = self::call_reaction_frequency( $value );
+            } else if ( $key === 'callReactionsList' ) {
+                $this->settings[$key] = self::sanitize_call_reactions( $value );
             } else if( in_array( $key, $arrays ) ){
                 $this->settings[$key] = $this->sanitize_array_recursive( (array) $value );
             } else if ( is_array( $value ) ) {
@@ -3651,7 +3791,9 @@ class Better_Messages_Options
             } else if ( in_array( $key, $svg_icon_fields, true ) && is_string( $value ) && stripos( ltrim( $value ), '<svg' ) === 0 ) {
                 $this->settings[$key] = $this->sanitize_svg( wp_unslash( $value ) );
             } else {
-                if( in_array( $key, $textareas ) ){
+                if( in_array( $key, $word_lists, true ) ){
+                    $this->settings[$key] = Better_Messages_Bad_Words::clean( $value );
+                } else if( in_array( $key, $textareas ) ){
                     $this->settings[$key] = sanitize_textarea_field( $value );
                 } else if ( in_array( $key, $links_allowed ) ) {
                     $this->settings[$key] = wp_kses( $value, 'user_description' );

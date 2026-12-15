@@ -55,7 +55,6 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
             add_action( 'better_messages_before_subject_change', array( $this, 'before_subject_change' ), 50, 2 );
             add_action( 'better_messages_before_add_participants', array( $this, 'before_add_participants' ), 50, 2 );
             add_filter( 'better_messages_call_create_custom_error', array( $this, 'before_call' ), 50, 2 );
-            add_filter( 'better_messages_private_call_allowed_error', array( $this, 'before_call' ), 50, 2 );
 
             add_action( 'better_messages_message_sent', array( $this, 'message_saved' ), 5 );
             add_action( 'better_messages_message_pending', array( $this, 'message_saved' ), 5 );
@@ -657,6 +656,7 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
                 case 'details':           return _x( 'Shared contact details', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'first_contact':     return _x( 'Wrote first to someone new, as a new account', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'blocked_words':     return _x( 'Used words from the blocked list', 'Spam Protection (WP Admin)', 'bp-better-messages' );
+                case 'held_words':        return _x( 'Used words held for review', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'ai_spam':           return _x( 'AI moderation found spam or a scam', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'reports':           return _x( 'Reported by members', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'blocks':            return _x( 'Blocked by several members', 'Spam Protection (WP Admin)', 'bp-better-messages' );
@@ -672,6 +672,13 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
             $meta = Better_Messages()->functions->get_message_meta( (int) $message_id, 'bm_spam', true );
 
             return is_array( $meta ) && ! empty( $meta['rules'] ) ? array_values( array_map( 'strval', (array) $meta['rules'] ) ) : array();
+        }
+
+        public function message_word( $message_id )
+        {
+            $meta = Better_Messages()->functions->get_message_meta( (int) $message_id, 'bm_spam', true );
+
+            return is_array( $meta ) && isset( $meta['word'] ) ? (string) $meta['word'] : '';
         }
 
         public function review_rules( $user_id )

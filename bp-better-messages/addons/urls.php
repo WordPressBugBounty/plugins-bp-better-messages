@@ -107,6 +107,7 @@ if ( !class_exists( 'Better_Messages_Urls' ) ):
 
             foreach ( $urls[ 0 ] as $matched_url ) {
                 $url = strip_tags(html_entity_decode(esc_url( $matched_url )));
+                $url = str_replace( '&amp;', '&', $url );
                 $_url = esc_url_raw($url);
 
                 if( ! $this->is_url_allowed( $_url ) ){

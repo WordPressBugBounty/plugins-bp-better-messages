@@ -1517,6 +1517,12 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             return $payload . '.' . $this->base64url_encode( hash_hmac( 'sha256', $payload, $key, true ) );
         }
 
+        public function addresses_are_signed(): bool {
+            return Better_Messages()->settings['attachmentsProxy'] === '1'
+                || ( Better_Messages()->storage && Better_Messages()->storage->private_links_available() )
+                || Better_Messages()->encryption->ever_used();
+        }
+
         public function get_proxy_url( int $attachment_id ): string {
             return get_rest_url( null, 'better-messages/v1/file/' . $attachment_id );
         }

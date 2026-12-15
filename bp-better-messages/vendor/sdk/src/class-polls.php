@@ -45,7 +45,7 @@ if ( ! interface_exists( 'WordPlus_SDK_Polls_Store' ) ) {
 if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
     final class WordPlus_SDK_Polls
     {
-        const API = 5;
+        const API = 6;
 
         const LOADER = 'wordplus-polls-loader';
 

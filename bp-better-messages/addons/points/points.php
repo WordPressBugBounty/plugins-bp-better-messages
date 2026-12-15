@@ -322,10 +322,18 @@ if ( ! class_exists( 'Better_Messages_Points' ) ) {
                 $log_template = Better_Messages()->settings[ $this->provider->setting_key( 'LogCallUsage' ) ];
                 $log_entry = str_replace( '{id}', $message_id, $log_template );
 
-                $this->provider->deduct_points( $caller_user_id, $to_charge, 'better_messages_call_charge_' . $message_id, $log_entry );
+                $taken = (float) $this->provider->take_points( $caller_user_id, $to_charge, 'better_messages_call_charge_' . $message_id, $log_entry );
 
-                Better_Messages()->functions->update_message_meta( $message_id, $meta_key, $current_minute );
-                Better_Messages()->functions->update_message_meta( $message_id, 'call_points_charged', (float) Better_Messages()->functions->get_message_meta( $message_id, 'call_points_charged' ) + (float) $to_charge );
+                $paid_minutes = $charge_rate > 0 ? (int) floor( $taken / $charge_rate + 1e-9 ) : $uncharged_minutes;
+
+                if ( $taken > 0 ) {
+                    Better_Messages()->functions->update_message_meta( $message_id, $meta_key, $charged_minutes + min( $paid_minutes, $uncharged_minutes ) );
+                    Better_Messages()->functions->update_message_meta( $message_id, 'call_points_charged', (float) Better_Messages()->functions->get_message_meta( $message_id, 'call_points_charged' ) + $taken );
+                }
+
+                if ( $paid_minutes < $uncharged_minutes ) {
+                    wp_send_json( [ 'action' => 'end_call', 'reason' => Better_Messages()->settings[ $this->provider->setting_key( 'CallPricingEndMessage' ) ] ] );
+                }
             } else {
                 wp_send_json( [ 'action' => 'end_call', 'reason' => Better_Messages()->settings[ $this->provider->setting_key( 'CallPricingEndMessage' ) ] ] );
             }

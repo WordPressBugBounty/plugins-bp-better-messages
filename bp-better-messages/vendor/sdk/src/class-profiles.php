@@ -435,9 +435,9 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
             }
 
             $limit = 'wordplus_photos_' . ( $id < 0 ? 'v' . abs( $id ) : $id );
-            $count = (int) get_transient( $limit );
+            $count = self::hour_counted( $limit );
 
-            if ( $count >= self::PER_HOUR ) {
+            if ( $count['hits'] >= self::PER_HOUR ) {
                 return new WP_Error( 'wordplus_profile_photo_limit', __( 'You changed your photo too many times. Please try again later.', 'wordplus-sdk' ), array( 'status' => 429 ) );
             }
 
@@ -447,7 +447,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
                 return $made;
             }
 
-            set_transient( $limit, $count + 1, HOUR_IN_SECONDS );
+            self::hour_count( $limit, $count );
 
             $old = $this->kept_photo( $id );
 
@@ -470,6 +470,20 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
             $this->updated( $id, array( 'photo' ) );
 
             return true;
+        }
+
+        private static function hour_counted( $key )
+        {
+            $kept = get_transient( $key );
+
+            return is_array( $kept ) && isset( $kept['hits'], $kept['ends'] ) && (int) $kept['ends'] > time()
+                ? array( 'hits' => (int) $kept['hits'], 'ends' => (int) $kept['ends'] )
+                : array( 'hits' => 0, 'ends' => time() + HOUR_IN_SECONDS );
+        }
+
+        private static function hour_count( $key, $counted )
+        {
+            set_transient( $key, array( 'hits' => $counted['hits'] + 1, 'ends' => $counted['ends'] ), max( 1, $counted['ends'] - time() ) );
         }
 
         public function remove_photo( $id )

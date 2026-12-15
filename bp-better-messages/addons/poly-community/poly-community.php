@@ -31,6 +31,8 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
                 return;
             }
 
+            $this->carry_space_chats_mini();
+
             add_filter( 'better_messages_rest_user_item', array( $this, 'user_item' ), 30, 2 );
             add_filter( 'better_messages_is_verified', array( $this, 'is_verified' ), 10, 2 );
             add_action( 'poly_community_verified_changed', array( $this, 'verified_changed' ), 10, 2 );
@@ -78,12 +80,14 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             add_filter( 'poly_community_messaging_active', array( $this, 'active' ) );
             add_filter( 'poly_community_messaging_messages_here', array( $this, 'messages_here' ) );
             add_filter( 'poly_community_messaging_users_lists_on', array( $this, 'users_lists_on' ) );
+            add_filter( 'poly_community_messaging_widgets_url', array( $this, 'widgets_url' ) );
             add_filter( 'poly_community_messaging_messages_url', array( $this, 'seam_messages_url' ), 10, 2 );
             add_filter( 'poly_community_messaging_message_url', array( $this, 'seam_message_url' ), 10, 2 );
             add_filter( 'poly_community_messaging_start_url', array( $this, 'seam_start_url' ), 10, 2 );
             add_filter( 'poly_community_messaging_message_button', array( $this, 'seam_message_button' ), 10, 3 );
             add_filter( 'poly_community_messaging_call_urls', array( $this, 'seam_call_urls' ), 10, 2 );
             add_filter( 'poly_community_messaging_call_button', array( $this, 'seam_call_button' ), 10, 4 );
+            add_filter( 'poly_community_messaging_may_call', array( $this, 'seam_may_call' ), 10, 3 );
             add_filter( 'poly_community_messaging_messenger', array( $this, 'messenger_html' ), 10, 2 );
             add_filter( 'poly_community_messaging_messenger_in_file', array( $this, 'messenger_in_file' ) );
             add_filter( 'poly_community_messaging_conversations', array( $this, 'conversations_html' ) );
@@ -150,6 +154,61 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
         public function friends_active( $active )
         {
             return $active || Poly_Community()->relationships->friends_on();
+        }
+
+        public static function widget_sources()
+        {
+            if ( self::stands_down() ) {
+                return null;
+            }
+
+            $addon  = self::instance();
+            $labels = $addon->friends_labels( array() );
+
+            return array(
+                'friends'      => isset( Poly_Community()->relationships ) && Poly_Community()->relationships->friends_on(),
+                'spaces'       => $addon->space_chats(),
+                'friendsLabel' => isset( $labels['tab'] ) ? (string) $labels['tab'] : '',
+            );
+        }
+
+        public function widgets_url()
+        {
+            return admin_url( 'admin.php?page=better-messages#/appearance/widgets' );
+        }
+
+        public function carry_space_chats_mini()
+        {
+            $settings = isset( Poly_Community()->settings ) && is_array( Poly_Community()->settings ) ? Poly_Community()->settings : array();
+
+            if ( ! isset( $settings['bmSpaceChatsMini'] ) ) {
+                return;
+            }
+
+            $keys   = array( 'POLYminiGroupsEnable', 'POLYcombinedGroupsEnable', 'POLYmobileGroupsEnable' );
+            $loaded = get_option( 'bp-better-chat-settings', false );
+
+            if ( ! is_array( $loaded ) || array_intersect_key( $loaded, array_flip( $keys ) ) ) {
+                return;
+            }
+
+            $stored = method_exists( 'WordPlus_SDK', 'stored_option' ) ? WordPlus_SDK::stored_option( 'bp-better-chat-settings', null ) : $loaded;
+
+            if ( is_wp_error( $stored ) || ! is_array( $stored ) || array_intersect_key( $stored, array_flip( $keys ) ) ) {
+                return;
+            }
+
+            $take = array_fill_keys( $keys, 'on' === $settings['bmSpaceChatsMini'] ? '1' : '0' );
+
+            update_option( 'bp-better-chat-settings', array_merge( $stored, $take ) );
+
+            if ( isset( Better_Messages()->settings ) && is_array( Better_Messages()->settings ) ) {
+                Better_Messages()->settings = array_merge( Better_Messages()->settings, $take );
+            }
+
+            if ( function_exists( 'Better_Messages_Options' ) && is_array( Better_Messages_Options()->settings ) ) {
+                Better_Messages_Options()->settings = array_merge( Better_Messages_Options()->settings, $take );
+            }
         }
 
         public function friends_labels( $labels )
@@ -592,6 +651,25 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             return (bool) apply_filters( 'poly_community_bm_calls', $on, 'audio' === $kind ? 'audio' : 'video' );
         }
 
+        public function may_call( $from, $to )
+        {
+            $functions = Better_Messages()->functions;
+
+            if ( $functions->role_list_active( 'restrictCalls' ) && $functions->role_list_restricts( 'restrictCalls', (int) $from ) ) {
+                return false;
+            }
+
+            return ! $functions->is_calls_only_friends()
+                || user_can( (int) $from, 'manage_options' )
+                || user_can( (int) $to, 'manage_options' )
+                || (bool) $functions->is_friends( (int) $from, (int) $to );
+        }
+
+        private function draws_for_all()
+        {
+            return is_callable( array( 'Poly_Community_Json_Moves', 'for_all' ) ) && Poly_Community_Json_Moves::for_all();
+        }
+
         public function call_url( $user_id, $kind )
         {
             return add_query_arg( array( 'fast-call' => '', 'to' => (int) $user_id, 'type' => 'audio' === $kind ? 'audio' : 'video' ), home_url( '/' ) );
@@ -611,13 +689,17 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
                 }
             }
 
-            return $out && Poly_Community()->messaging->may_message( get_current_user_id(), (int) $profile->wp_user_id ) ? $out : array();
+            return $out && Poly_Community()->messaging->may_message( get_current_user_id(), (int) $profile->wp_user_id ) && $this->may_call( get_current_user_id(), (int) $profile->wp_user_id ) ? $out : array();
         }
 
         public function call_button_html( $profile, $kind, $size = '' )
 
         {
             if ( ! $this->calls_enabled( $kind ) || ! is_user_logged_in() || empty( $profile->wp_user_id ) || (int) $profile->wp_user_id === get_current_user_id() || ! Poly_Community()->messaging->may_message( get_current_user_id(), (int) $profile->wp_user_id ) ) {
+                return '';
+            }
+
+            if ( ! $this->draws_for_all() && ! $this->may_call( get_current_user_id(), (int) $profile->wp_user_id ) ) {
                 return '';
             }
 
@@ -647,16 +729,25 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
                 $vars['maximizeToPage'] = '1';
             }
 
+            if ( Poly_Community()->relationships->friends_on() ) {
+                $vars = $this->tab_switches( $vars, 'Friends' );
+            }
+
             if ( ! $this->space_chats() ) {
                 return $vars;
             }
 
             $vars['groupsLabel'] = _x( 'Spaces', 'Better Messages groups', 'poly-community' );
 
-            if ( 'on' === Poly_Community()->settings['bmSpaceChatsMini'] ) {
-                $vars['miniGroups']     = '1';
-                $vars['combinedGroups'] = '1';
-                $vars['mobileGroups']   = '1';
+            return $this->tab_switches( $vars, 'Groups' );
+        }
+
+        private function tab_switches( $vars, $tab )
+        {
+            foreach ( array( 'mini', 'combined', 'mobile' ) as $bar ) {
+                if ( '1' === (string) ( Better_Messages()->settings[ 'POLY' . $bar . $tab . 'Enable' ] ?? '0' ) ) {
+                    $vars[ $bar . $tab ] = '1';
+                }
             }
 
             return $vars;
@@ -918,6 +1009,11 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
         public function seam_call_button( $default, $profile, $kind = 'video', $size = '' )
         {
             return $this->call_button_html( $profile, $kind, $size );
+        }
+
+        public function seam_may_call( $may, $from, $to )
+        {
+            return $may && $this->may_call( $from, $to );
         }
 
         public function move_key( $key )

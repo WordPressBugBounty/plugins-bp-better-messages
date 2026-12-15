@@ -48,6 +48,12 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                 'permission_callback' => array($this, 'user_is_admin'),
             ));
 
+            register_rest_route('better-messages/v1/admin', '/settings/badWordsCheck', array(
+                'methods'             => 'POST',
+                'callback'            => array($this, 'rest_check_bad_words'),
+                'permission_callback' => array($this, 'user_is_admin'),
+            ));
+
             register_rest_route('better-messages/v1/admin', '/settings/createPage', array(
                 'methods'             => 'POST',
                 'callback'            => array($this, 'rest_create_messages_page'),
@@ -1499,9 +1505,17 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                         );
                     }
 
-                    $address = $addresses[ (int) $message['sender_id'] ] ?? null;
+                    $sent_from = Better_Messages_Message_Addresses()->of( (int) $message['id'] );
+                    $address   = $addresses[ (int) $message['sender_id'] ] ?? null;
 
-                    if( $address ){
+                    if( $sent_from ){
+                        $item['sender_address'] = array(
+                            'ip'       => $sent_from['ip'],
+                            'country'  => $sent_from['country'],
+                            'city'     => $sent_from['city'],
+                            'sentFrom' => true,
+                        );
+                    } else if( $address ){
                         $item['sender_address'] = array(
                             'ip'       => (string) $address['ip'],
                             'country'  => (string) $address['country'],
@@ -1553,6 +1567,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                         $item['held_by'] = array(
                             'hidden' => isset( Better_Messages()->anti_spam ) && Better_Messages()->anti_spam->is_hidden( (int) $message['id'] ),
                             'rules'  => is_array( $spam_mark ) && ( $spam_mark['outcome'] ?? '' ) === 'hold' ? array_values( array_map( 'strval', (array) ( $spam_mark['rules'] ?? array() ) ) ) : array(),
+                            'word'   => is_array( $spam_mark ) ? (string) ( $spam_mark['word'] ?? '' ) : '',
                         );
                     }
 
@@ -1995,6 +2010,19 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
             ) );
         }
 
+        public function rest_check_bad_words( WP_REST_Request $request ) {
+            $refuse  = Better_Messages_Bad_Words::clean( (string) $request->get_param( 'refuse' ) );
+            $hold    = Better_Messages_Bad_Words::clean( (string) $request->get_param( 'hold' ) );
+            $message = (string) $request->get_param( 'message' );
+            $refused = Better_Messages_Bad_Words::find( $message, $refuse );
+            $held    = empty( $refused ) ? Better_Messages_Bad_Words::find( $message, $hold ) : array();
+
+            return rest_ensure_response( array_merge( Better_Messages_Bad_Words::left_out( $refuse . "\n" . $hold ), array(
+                'refused' => empty( $refused ) ? null : $refused[0],
+                'held'    => empty( $held ) ? null : $held[0],
+            ) ) );
+        }
+
         public function rest_create_messages_page( WP_REST_Request $request ) {
             $target = (string) $request->get_param( 'target' );
             if ( ! in_array( $target, array( 'chatPage', 'guestChatPage' ), true ) ) {
@@ -2153,6 +2181,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                 $design = isset( $data['appearance'] ) && is_array( $data['appearance'] ) ? $data['appearance'] : null;
                 $data   = $data['settings'];
             }
+
+            $data = Better_Messages_Bad_Words::upgrade_settings( $data );
 
             Better_Messages_Options::instance()->update_settings( array_merge( Better_Messages_Options::instance()->get_stored_settings(), $data ) );
 

@@ -545,8 +545,8 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
                     return $checked;
                 }
 
-                $content = WordPlus_SDK_Polls::label( $checked['question'] );
-                $raw     = $content;
+                $raw     = WordPlus_SDK_Polls::label( $checked['question'] );
+                $content = Better_Messages_Polls::message_label( $checked['question'] );
 
                 if ( ! empty( $meta['poll']['closesAt'] ) && is_numeric( $meta['poll']['closesAt'] ) ) {
                     $meta['poll_ends_in'] = max( 60, (int) $meta['poll']['closesAt'] - time() );

@@ -17,9 +17,10 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
             'ai_provider_meta',
             'pending_args',
             'bm_review_copy',
+            'sent_from',
         );
 
-        const SEALED_META_PREFIXES = array( 'url_info_' );
+        const SEALED_META_PREFIXES = array( 'url_info_', 'sent_from_' );
 
         const BULK_FIELDS = array( 'subject', 'message', 'selectors' );
 
@@ -135,9 +136,18 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
                         'key'     => 'meta_id',
                         'column'  => 'meta_value',
                         'select'  => array( 'bm_message_id', 'meta_key' ),
-                        'where'   => "`meta_key` IN ({$meta_keys}) OR `meta_key` LIKE 'url\\_info\\_%'",
+                        'where'   => "`meta_key` IN ({$meta_keys}) OR `meta_key` LIKE 'url\\_info\\_%' OR `meta_key` LIKE 'sent\\_from\\_%'",
                         'context' => function ( $row ) {
                             return 'meta:' . (int) $row->bm_message_id . ':' . $row->meta_key;
+                        },
+                    ),
+                    'refused' => (float) get_option( 'better_messages_2_db_version', 0 ) < Better_Messages_Refused_Messages::DB_VERSION ? null : array(
+                        'table'   => bm_get_table( 'refused' ),
+                        'key'     => 'id',
+                        'column'  => 'message',
+                        'select'  => array( 'sender_id' ),
+                        'context' => function ( $row ) {
+                            return 'refused:' . (int) $row->sender_id;
                         },
                     ),
                     'bulk_subjects' => $this->bulk_collection( 'subject' ),
@@ -743,6 +753,22 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
             }
 
             return false;
+        }
+
+        public function seal_refused( $text, $sender_id )
+        {
+            if ( (int) $sender_id === 0 || self::is_sealed( $text ) || ! $this->on() ) {
+                return $text;
+            }
+
+            $sealed = $this->engine()->seal( self::OWNER, (string) $text, 'refused:' . (int) $sender_id );
+
+            return null === $sealed ? $text : $sealed;
+        }
+
+        public function open_refused( $text, $sender_id )
+        {
+            return self::is_sealed( $text ) ? $this->open( $text, 'refused:' . (int) $sender_id ) : $text;
         }
 
         public function seal_meta( $message_id, $meta_key, $value )

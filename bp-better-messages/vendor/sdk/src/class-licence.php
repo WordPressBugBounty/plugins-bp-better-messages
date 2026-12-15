@@ -20,6 +20,10 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         const SECRET_REFUSALS = array( 'site_secret_revoked', 'bad_signature', 'unknown_site' );
 
+        const LICENCE_API = 'api/v1/licenses/';
+
+        const ACCESS_API = 'api/v1/access/';
+
         public static function wants_prices( $sdk )
         {
             foreach ( $sdk->products_on( WordPlus_SDK::CLOUD ) as $product ) {
@@ -1232,7 +1236,7 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 'last_ok_at'     => time(),
             ) );
 
-            unset( $data['refused_at']['licence'] );
+            unset( $data['refused_at']['licence'], $data['intercepted'] );
 
             if ( ! empty( $answer['activation']['id'] ) ) {
                 unset( $data['refused_at']['activation'] );
@@ -1307,6 +1311,23 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         public function request( $path, $body, $sign = false, $credentials = null )
         {
+            $path = (string) $path;
+
+            if ( 0 !== strpos( $path, self::LICENCE_API ) ) {
+                return $this->send( $path, $body, $sign, $credentials );
+            }
+
+            $answer = $this->send( self::ACCESS_API . substr( $path, strlen( self::LICENCE_API ) ), $body, $sign, $credentials, true );
+
+            if ( is_wp_error( $answer ) && 'http_404' === $answer->get_error_code() ) {
+                $answer = $this->send( $path, $body, $sign, $credentials, true );
+            }
+
+            return $answer;
+        }
+
+        private function send( $path, $body, $sign = false, $credentials = null, $licence = false )
+        {
             $json    = wp_json_encode( $body );
             $headers = array(
                 'Content-Type' => 'application/json',
@@ -1323,11 +1344,29 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 $headers['X-WordPlus-Signature'] = hash_hmac( 'sha256', implode( "\n", array( $timestamp, 'POST', $uri, hash( 'sha256', (string) $json ) ) ), $site['secret'] );
             }
 
-            $response = WordPlus_SDK::remote( 'POST', $this->server() . $path, array(
-                'timeout' => 15,
-                'headers' => $headers,
-                'body'    => $json,
-            ), array( 'part' => 'licence', 'service' => 'wordplus-cloud' ) );
+            $address = $this->server() . $path;
+            $sent    = false;
+            $watch   = function ( $response, $context = '', $class = '', $args = array(), $url = '' ) use ( &$sent, $address ) {
+                if ( $url === $address ) {
+                    $sent = true;
+                }
+            };
+
+            if ( $licence ) {
+                add_action( 'http_api_debug', $watch, 10, 5 );
+            }
+
+            try {
+                $response = WordPlus_SDK::remote( 'POST', $address, array(
+                    'timeout' => 15,
+                    'headers' => $headers,
+                    'body'    => $json,
+                ), array( 'part' => 'licence', 'service' => 'wordplus-cloud' ) );
+            } finally {
+                if ( $licence ) {
+                    remove_action( 'http_api_debug', $watch, 10 );
+                }
+            }
 
             if ( is_wp_error( $response ) ) {
                 return new WP_Error( 'unreachable', $response->get_error_message() );
@@ -1336,6 +1375,10 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             $status = (int) wp_remote_retrieve_response_code( $response );
             $data   = json_decode( wp_remote_retrieve_body( $response ), true );
 
+            if ( 200 === $status && $licence && ! self::from_service( $data ) ) {
+                return $this->intercepted( $sent );
+            }
+
             if ( 200 === $status && is_array( $data ) ) {
                 return $data;
             }
@@ -1343,6 +1386,107 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             $code = is_array( $data ) && ! empty( $data['error'] ) ? (string) $data['error'] : 'http_' . $status;
 
             return new WP_Error( $code, $code, is_array( $data ) ? $data : array() );
+        }
+
+        private static function from_service( $data )
+        {
+            return is_array( $data ) && isset( $data['status'], $data['license'] ) && is_string( $data['status'] )
+                && is_array( $data['license'] ) && array_key_exists( 'id', $data['license'] );
+        }
+
+        private function intercepted( $sent )
+        {
+            $by   = $sent ? array() : self::answering();
+            $data = $this->get();
+
+            if ( '' !== $this->get_key() ) {
+                $data['intercepted'] = array( 'at' => time(), 'by' => $by );
+                $this->save( $data );
+            }
+
+            return new WP_Error( 'intercepted', _x( 'The licence check got an answer that did not come from WordPlus Cloud, so the licence could not be checked. A plugin or a proxy on this server answers the site\'s requests to WordPlus Cloud. Remove it, then check the licence again.', 'Licence page', 'wordplus-sdk' ), array( 'by' => $by ) );
+        }
+
+        private static function answering()
+        {
+            $hook      = isset( $GLOBALS['wp_filter']['pre_http_request'] ) ? $GLOBALS['wp_filter']['pre_http_request'] : null;
+            $callbacks = is_object( $hook ) && isset( $hook->callbacks ) && is_array( $hook->callbacks ) ? $hook->callbacks : array();
+            $names     = array();
+
+            foreach ( $callbacks as $list ) {
+                foreach ( (array) $list as $callback ) {
+                    $name = self::owner_of( self::file_of( is_array( $callback ) && isset( $callback['function'] ) ? $callback['function'] : null ) );
+
+                    if ( '' !== $name ) {
+                        $names[ $name ] = true;
+                    }
+                }
+            }
+
+            return array_keys( $names );
+        }
+
+        private static function file_of( $callback )
+        {
+            try {
+                if ( is_array( $callback ) && 2 === count( $callback ) && isset( $callback[0], $callback[1] ) ) {
+                    $reflection = new ReflectionMethod( $callback[0], (string) $callback[1] );
+                } elseif ( is_string( $callback ) && false !== strpos( $callback, '::' ) ) {
+                    $parts      = explode( '::', $callback, 2 );
+                    $reflection = new ReflectionMethod( $parts[0], $parts[1] );
+                } elseif ( $callback instanceof Closure || ( is_string( $callback ) && function_exists( $callback ) ) ) {
+                    $reflection = new ReflectionFunction( $callback );
+                } elseif ( is_object( $callback ) && method_exists( $callback, '__invoke' ) ) {
+                    $reflection = new ReflectionMethod( $callback, '__invoke' );
+                } else {
+                    return '';
+                }
+            } catch ( ReflectionException $e ) {
+                return '';
+            }
+
+            return (string) $reflection->getFileName();
+        }
+
+        private static function owner_of( $file )
+        {
+            $file = str_replace( '\\', '/', (string) $file );
+
+            if ( '' === $file ) {
+                return '';
+            }
+
+            $under = function ( $dir ) use ( $file ) {
+                $dir = rtrim( str_replace( '\\', '/', (string) $dir ), '/' ) . '/';
+
+                return '/' !== $dir && 0 === strpos( $file, $dir ) ? substr( $file, strlen( $dir ) ) : null;
+            };
+
+            if ( null !== $under( dirname( __DIR__ ) ) || ( defined( 'WPINC' ) && null !== $under( ABSPATH . WPINC ) ) || null !== $under( ABSPATH . 'wp-admin' ) ) {
+                return '';
+            }
+
+            $in = defined( 'WPMU_PLUGIN_DIR' ) ? $under( WPMU_PLUGIN_DIR ) : null;
+
+            if ( null !== $in ) {
+                return 'mu-plugins/' . $in;
+            }
+
+            $in = defined( 'WP_PLUGIN_DIR' ) ? $under( WP_PLUGIN_DIR ) : null;
+
+            if ( null !== $in ) {
+                return (string) strtok( $in, '/' );
+            }
+
+            $in = function_exists( 'get_theme_root' ) ? $under( get_theme_root() ) : null;
+
+            if ( null !== $in ) {
+                return 'themes/' . strtok( $in, '/' );
+            }
+
+            $in = defined( 'ABSPATH' ) ? $under( ABSPATH ) : null;
+
+            return null !== $in ? $in : basename( $file );
         }
     }
 }
