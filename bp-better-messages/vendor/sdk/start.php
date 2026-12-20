@@ -5,13 +5,13 @@ if ( ! isset( $GLOBALS['wordplus_sdk_copies'] ) || ! is_array( $GLOBALS['wordplu
     $GLOBALS['wordplus_sdk_copies'] = array();
 }
 
-$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.9';
+$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.15';
 
 if ( ! isset( $GLOBALS['wordplus_sdk_stamps'] ) || ! is_array( $GLOBALS['wordplus_sdk_stamps'] ) ) {
     $GLOBALS['wordplus_sdk_stamps'] = array();
 }
 
-$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1797274058;
+$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1797755918;
 
 if ( ! isset( $GLOBALS['wordplus_sdk_knows'] ) || ! is_array( $GLOBALS['wordplus_sdk_knows'] ) ) {
     $GLOBALS['wordplus_sdk_knows'] = array();
@@ -29,7 +29,9 @@ $GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
     'push'          => 'src/class-push.php',
     'pwa'           => 'src/class-pwa.php',
     'app'           => 'src/class-app.php',
-    'storage'       => 'src/class-storage.php',
+    'phones'        => 'src/class-phones.php',
+    'app-builder'   => 'src/class-app-builder.php',
+    'storage'     => 'src/class-storage.php',
     'pickers'       => 'src/class-pickers.php',
     'toasts'        => 'src/class-toasts.php',
     'tooltips'      => 'src/class-tooltips.php',
@@ -381,6 +383,16 @@ if ( ! function_exists( 'wordplus_app' ) ) {
         }
 
         return WordPlus_SDK::instance()->app();
+    }
+}
+
+if ( ! function_exists( 'wordplus_phones' ) ) {
+    function wordplus_phones() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'phones' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->phones();
     }
 }
 

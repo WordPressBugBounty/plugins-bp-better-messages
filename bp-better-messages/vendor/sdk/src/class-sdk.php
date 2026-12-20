@@ -30,6 +30,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         private $app = null;
 
+        private $phones = null;
+
         private $pickers = null;
 
         const STORAGE_JOB = 'wordplus_storage_job';
@@ -142,6 +144,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             'push'        => array( 'src/class-push.php', 'src/class-push-table.php', 'src/class-push-progressify.php', 'push' ),
             'pwa'         => array( 'src/class-pwa.php', 'src/class-pwa-icons.php', 'pwa' ),
             'app'         => array( 'src/class-app.php', 'src/class-app-devices.php' ),
+            'phones'      => array( 'src/class-phones.php', 'src/class-phones-table.php', 'src/class-phones-signin.php', 'src/class-phones-links.php', 'src/class-phones-login.php', 'src/class-phones-key.php' ),
+            'app-builder' => array( 'src/class-app-builder.php', 'src/class-app-builder-android.php', 'app-builder' ),
             'storage'     => array( 'src/class-storage.php', 'src/class-storage-admin.php', 'src/class-storage-cloud.php', 'src/class-storage-direct.php', 'src/class-storage-queue.php', 'src/class-storage-s3.php', 'src/class-storage-sweeper.php', 'storage' ),
             'pickers'     => array( 'src/class-pickers.php', 'src/pickers', 'pickers', 'stickers' ),
             'toasts'      => array( 'src/class-toasts.php', 'toasts' ),
@@ -159,7 +163,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             'cropper'     => array( 'src/class-cropper.php', 'cropper' ),
             'image-editor' => array( 'src/class-image-editor.php', 'image-editor' ),
             'sms'         => array( 'src/class-sms.php', 'src/sms', 'sms', 'geo/flags' ),
-            'formatting'  => array( 'src/class-formatting.php', 'formatting' ),
+            'formatting'  => array( 'src/class-formatting.php', 'src/formatting', 'formatting' ),
             'calendar'    => array( 'src/class-calendar.php', 'src/calendar', 'calendar' ),
             'media'       => array( 'src/class-media.php', 'src/class-media-store.php', 'src/class-media-rest.php', 'src/class-media-files.php', 'src/class-media-hls.php', 'src/class-media-runner.php', 'src/class-media-html.php', 'src/class-media-templates.php', 'media' ),
             'payments'    => array( 'src/class-payments.php', 'src/class-payments-store.php', 'src/class-payments-seats.php', 'src/class-payments-gifts.php', 'src/class-payments-access.php', 'src/class-payments-products.php', 'src/class-payments-prices.php', 'src/class-payments-changes.php', 'src/class-payments-runner.php', 'src/class-payments-rest.php', 'src/class-payments-privacy.php', 'src/class-payments-admin.php', 'src/class-payments-billing.php', 'src/class-payments-words.php', 'src/class-payments-sellers.php', 'src/class-payments-earnings.php', 'src/class-payments-payouts.php', 'src/class-payments-payees.php', 'src/class-payments-data.php', 'src/class-payments-lines.php', 'src/class-payments-documents.php', 'src/class-payments-rates.php', 'src/class-payments-tax.php', 'src/class-payments-coupons.php', 'src/class-payments-invoices.php', 'src/class-payments-pdf.php', 'src/payments', 'payments' ),
@@ -340,6 +344,14 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             add_action( 'after_password_reset', array( $sdk, 'app_password_reset' ) );
             add_action( 'profile_update', array( $sdk, 'app_profile_update' ), 10, 2 );
 
+            add_action( 'wp_logout', array( $sdk, 'phones_logged_out' ) );
+            add_action( 'wordplus_phones_clean', array( $sdk, 'run_phones_clean' ) );
+            add_action( 'wp_set_password', array( $sdk, 'phones_password_set' ), 10, 3 );
+            add_filter( 'auth_cookie_expiration', array( $sdk, 'phones_cookie_life' ), 10, 3 );
+            add_filter( 'query_vars', array( $sdk, 'phones_query_vars' ) );
+            add_action( 'parse_request', array( $sdk, 'phones_maybe_signin' ) );
+            add_action( 'init', array( $sdk, 'phones_association' ), 1 );
+
             add_action( self::TRACKING_SYNC, array( $sdk, 'run_tracking_sync' ) );
             add_action( self::TRACKING_SOON, array( $sdk, 'run_tracking_sync' ) );
 
@@ -463,6 +475,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
                 add_filter( 'wp_privacy_personal_data_erasers', array( $sdk, 'payments_erasers' ) );
                 add_filter( 'wp_privacy_personal_data_exporters', array( $sdk, 'scheduling_exporters' ) );
                 add_filter( 'wp_privacy_personal_data_erasers', array( $sdk, 'scheduling_erasers' ) );
+                add_filter( 'wp_privacy_personal_data_exporters', array( $sdk, 'phones_exporters' ) );
+                add_filter( 'wp_privacy_personal_data_erasers', array( $sdk, 'phones_erasers' ) );
                 add_action( 'admin_post_wordplus_payments_export', array( $sdk, 'payments_export' ) );
                 add_action( 'admin_post_wordplus_payments_data_export', array( $sdk, 'payments_data' ), 1 );
                 add_action( 'admin_post_wordplus_payments_payouts', array( $sdk, 'payments_payouts' ) );
@@ -1802,6 +1816,10 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
                 if ( $this->app_serves() ) {
                     $this->app()->routes();
+                }
+
+                if ( $this->phones() && $this->phones()->offered() ) {
+                    $this->phones()->routes();
                 }
 
                 if ( $this->pickers() ) {
@@ -3620,6 +3638,90 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             if ( $this->app() ) {
                 $this->app()->sign_out_user( (int) $user_id, 'user' );
             }
+
+            if ( $this->phones_in_use() ) {
+                $this->phones()->remove_user( (int) $user_id );
+            }
+        }
+
+        public function app_builder( $product = '' )
+        {
+            if ( ! $this->has_part( 'app-builder' ) ) {
+                return null;
+            }
+            require_once $this->path( 'src/class-app-builder.php' );
+            return method_exists( 'WordPlus_SDK_App_Builder', 'of' ) ? WordPlus_SDK_App_Builder::of( $this, $product ) : new WordPlus_SDK_App_Builder( $this );
+        }
+
+        public function phones()
+        {
+            if ( null === $this->phones && $this->has_part( 'phones' ) ) {
+                require_once $this->path( 'src/class-phones.php' );
+                $this->phones = new WordPlus_SDK_Phones( $this );
+            }
+
+            return $this->phones;
+        }
+
+        private function phones_in_use()
+        {
+            return (int) get_option( 'wordplus_phones_db', 0 ) >= 1 && null !== $this->phones();
+        }
+
+        public function phones_logged_out( $user_id = 0 )
+        {
+            if ( isset( $_COOKIE['wordplus_phone'] ) && $this->phones() ) {
+                $this->phones()->logged_out( (int) $user_id );
+            }
+        }
+
+        public function phones_query_vars( $vars )
+        {
+            $vars[] = 'wordplus-phone-signin';
+
+            return $vars;
+        }
+
+        public function phones_maybe_signin( $wp )
+        {
+            $vars = is_object( $wp ) ? (array) $wp->query_vars : array();
+
+            if ( ( ! empty( $vars['wordplus-phone-signin'] ) || isset( $_COOKIE['wordplus_phone_signin'] ) ) && $this->phones() && $this->phones()->offered() ) {
+                $this->phones()->signin()->maybe_serve( $wp );
+            }
+        }
+
+        public function phones_association()
+        {
+            $uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : '';
+
+            if ( ! preg_match( '#apple-app-site-association|/\.well-known/assetlinks\.json#', $uri ) || ! $this->phones() || ! $this->phones()->offered() ) {
+                return;
+            }
+
+            require_once $this->path( 'src/class-phones-signin.php' );
+            require_once $this->path( 'src/class-phones-links.php' );
+
+            if ( WordPlus_SDK_Phones_Links::asked() ) {
+                $this->phones()->links()->serve();
+            }
+        }
+
+        public function run_phones_clean()
+        {
+            if ( $this->phones_in_use() ) {
+                $this->phones()->clean_up();
+            }
+        }
+
+        public function phones_exporters( $exporters )
+        {
+            return $this->phones_in_use() ? $this->phones()->exporters( $exporters ) : $exporters;
+        }
+
+        public function phones_erasers( $erasers )
+        {
+            return $this->phones_in_use() ? $this->phones()->erasers( $erasers ) : $erasers;
         }
 
         public function app()
@@ -3670,15 +3772,48 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             if ( is_object( $user ) && $this->app() ) {
                 $this->app()->sign_out_user( (int) $user->ID, 'password' );
             }
+
+            if ( is_object( $user ) && $this->phones_in_use() ) {
+                $this->phones()->password_changed( (int) $user->ID );
+            }
         }
 
         public function app_profile_update( $user_id, $old = null )
         {
-            $user = is_object( $old ) ? get_userdata( (int) $user_id ) : false;
+            $user    = is_object( $old ) ? get_userdata( (int) $user_id ) : false;
+            $changed = $user && (string) ( $old->user_pass ?? '' ) !== (string) ( $user->user_pass ?? '' );
 
-            if ( $user && (string) $old->user_pass !== (string) $user->user_pass && $this->app() ) {
+            if ( $changed && $this->app() ) {
                 $this->app()->sign_out_user( (int) $user_id, 'password' );
             }
+
+            if ( $changed && $this->phones_in_use() ) {
+                $this->phones()->password_changed( (int) $user_id );
+            }
+        }
+
+        public function phones_password_set( $password, $user_id = 0, $old = null )
+        {
+            if ( (int) $user_id <= 0 || ! $this->phones_in_use() ) {
+                return;
+            }
+
+            if ( is_object( $old ) && ! empty( $old->user_pass ) && function_exists( 'wp_check_password' ) && wp_check_password( (string) $password, (string) $old->user_pass, (int) $user_id ) ) {
+                return;
+            }
+
+            $this->phones()->password_changed( (int) $user_id );
+        }
+
+        public function phones_cookie_life( $life, $user_id = 0, $remember = false )
+        {
+            if ( ! $remember || ! $this->phones_in_use() ) {
+                return $life;
+            }
+
+            require_once $this->path( 'src/class-phones-login.php' );
+
+            return WordPlus_SDK_Phones_Login::cookie_life( $life, $user_id, $remember );
         }
 
         public function load_updaters()

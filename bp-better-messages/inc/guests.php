@@ -225,7 +225,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             $functions = Better_Messages()->functions;
             $sounds    = Better_Messages()->settings['allowSoundDisable'] === '1';
 
-            return array(
+            $prefs = array(
                 'enableSound'        => $sounds && $functions->get_user_meta( $user_id, 'bpbm_disable_sound_notification', true ) === 'yes' ? '0' : '1',
                 'enableSentSound'    => $sounds && $functions->get_user_meta( $user_id, 'bm_disable_sent_sound', true ) === 'yes' ? '0' : '1',
                 'onSiteNotification' => $functions->is_onsite_notification_enabled( $user_id ) ? '1' : '0',
@@ -233,6 +233,12 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 'disableEnter'       => $functions->is_enter_to_send_enabled( $user_id ) ? '0' : '1',
                 'hidePresenceLines'  => $functions->get_user_meta( $user_id, 'bm_hide_presence_lines', true ) === 'yes' ? '1' : '0',
             );
+
+            if ( class_exists( 'Better_Messages_Auto_Away' ) && Better_Messages_Auto_Away()->site_minutes() > 0 ) {
+                $prefs['autoAway'] = (string) Better_Messages_Auto_Away()->minutes_for( $user_id );
+            }
+
+            return $prefs;
         }
 
         public function guest_access_enabled(){
@@ -1330,24 +1336,31 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             global $wpdb;
 
             $guest_id = abs( $guest_id );
-            $meta     = $this->stored_meta( $guest_id );
 
-            if( null === $meta ){
-                return false;
-            }
+            return $this->with_meta_lock( $guest_id, function () use ( $wpdb, $guest_id, $changes ) {
+                $meta = $this->stored_meta( $guest_id );
 
-            foreach ( $changes as $key => $value ) {
-                if( null === $value ){
-                    unset( $meta[ $key ] );
-                } else {
-                    $meta[ $key ] = $value;
+                if( null === $meta ){
+                    return false;
                 }
-            }
 
-            $wpdb->update( $this->table, array( 'meta' => Better_Messages()->encryption->seal_guest( $guest_id, 'meta', wp_json_encode( $meta ) ) ), array( 'id' => $guest_id ), array( '%s' ), array( '%d' ) );
-            wp_cache_delete( 'guest_user_' . $guest_id, 'bm_messages' );
+                foreach ( $changes as $key => $value ) {
+                    if( null === $value ){
+                        unset( $meta[ $key ] );
+                    } else {
+                        $meta[ $key ] = $value;
+                    }
+                }
 
-            return true;
+                $wpdb->update( $this->table, array( 'meta' => Better_Messages()->encryption->seal_guest( $guest_id, 'meta', wp_json_encode( $meta ) ) ), array( 'id' => $guest_id ), array( '%s' ), array( '%d' ) );
+                wp_cache_delete( 'guest_user_' . $guest_id, 'bm_messages' );
+
+                return true;
+            } );
+        }
+
+        private function with_meta_lock( int $guest_id, callable $change ){
+            return Better_Messages()->functions->with_lock( 'guest_meta_' . $guest_id, $change, 5 );
         }
 
         public function email_from( $guest ){
@@ -1953,24 +1966,25 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
         public function update_guest_meta( $guest_id, $meta_key, $meta_value ){
             global $wpdb;
             $guest_id = abs( $guest_id );
-            $meta = $this->stored_meta( $guest_id );
 
-            if( null === $meta ){
-                return false;
-            }
+            $result = $this->with_meta_lock( $guest_id, function () use ( $wpdb, $guest_id, $meta_key, $meta_value ) {
+                $meta = $this->stored_meta( $guest_id );
 
-            if( isset( $meta[$meta_key] ) && $meta[$meta_key] === $meta_value ){
-                return true;
-            }
-
-            $meta[$meta_key] = $meta_value;
-
-            $result = $wpdb->update( $this->table, ['meta' => Better_Messages()->encryption->seal_guest( $guest_id, 'meta', json_encode( $meta ) ) ], [ 'id' => $guest_id ], ['%s'], ['%d'] );
-
-            if( $result ){
-                if( Better_Messages()->websocket ){
-                    Better_Messages()->websocket->on_usermeta_update(0, $guest_id  * -1, $meta_key, $meta_value);
+                if( null === $meta ){
+                    return false;
                 }
+
+                if( isset( $meta[$meta_key] ) && $meta[$meta_key] === $meta_value ){
+                    return true;
+                }
+
+                $meta[$meta_key] = $meta_value;
+
+                return $wpdb->update( $this->table, ['meta' => Better_Messages()->encryption->seal_guest( $guest_id, 'meta', json_encode( $meta ) ) ], [ 'id' => $guest_id ], ['%s'], ['%d'] );
+            } );
+
+            if( is_int( $result ) && $result > 0 && Better_Messages()->websocket ){
+                Better_Messages()->websocket->on_usermeta_update(0, $guest_id  * -1, $meta_key, $meta_value);
             }
 
             return $result;
@@ -1979,18 +1993,21 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
         public function delete_guest_meta( $guest_id, $meta_key ){
             global $wpdb;
             $guest_id = abs( $guest_id );
-            $meta = $this->stored_meta( $guest_id );
 
-            if( null === $meta ){
-                return false;
-            }
+            return $this->with_meta_lock( $guest_id, function () use ( $wpdb, $guest_id, $meta_key ) {
+                $meta = $this->stored_meta( $guest_id );
 
-            if( isset( $meta[$meta_key] ) ){
-                unset( $meta[$meta_key] );
-                $wpdb->update( $this->table, ['meta' => Better_Messages()->encryption->seal_guest( $guest_id, 'meta', json_encode( $meta ) ) ], [ 'id' => $guest_id ], ['%s'], ['%d'] );
-            }
+                if( null === $meta ){
+                    return false;
+                }
 
-            return true;
+                if( isset( $meta[$meta_key] ) ){
+                    unset( $meta[$meta_key] );
+                    $wpdb->update( $this->table, ['meta' => Better_Messages()->encryption->seal_guest( $guest_id, 'meta', json_encode( $meta ) ) ], [ 'id' => $guest_id ], ['%s'], ['%d'] );
+                }
+
+                return true;
+            } );
         }
 
         public function get_client_ip(){

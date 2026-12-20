@@ -34,6 +34,8 @@ if ( !class_exists( 'Better_Messages_Mobile_App' ) ):
 
         public $scripts;
 
+        public $builder;
+
         public $bootstrap;
 
         public $web_signin;
@@ -43,6 +45,8 @@ if ( !class_exists( 'Better_Messages_Mobile_App' ) ):
         public $links;
 
         public $account;
+
+        public $poly_app;
 
         public $path;
 
@@ -112,6 +116,9 @@ if ( !class_exists( 'Better_Messages_Mobile_App' ) ):
             require_once($this->path . 'inc/screenshots.php');
             $this->screenshots = Better_Messages_Mobile_App_Screenshots::instance();
 
+            require_once($this->path . 'inc/builder.php');
+            $this->builder = Better_Messages_Mobile_App_Builder::instance();
+
             if( ! $this->can_build ) return;
 
             require_once($this->path . 'inc/hooks.php');
@@ -143,6 +150,9 @@ if ( !class_exists( 'Better_Messages_Mobile_App' ) ):
 
             require_once ($this->path . 'inc/pushs.php');
             $this->pushs = Better_Messages_Mobile_App_Pushs();
+
+            require_once ($this->path . 'inc/poly-app.php');
+            $this->poly_app = Better_Messages_Mobile_App_Poly_App();
         }
     }
 

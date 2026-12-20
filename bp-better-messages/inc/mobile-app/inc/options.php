@@ -21,33 +21,6 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
         }
 
         public function __construct(){
-            add_action( 'rest_api_init',  array( $this, 'rest_api_init' ) );
-        }
-
-        public function rest_api_init(){
-            register_rest_route( 'better-messages/v1/admin/app', '/getSettings', array(
-                'methods' => 'GET',
-                'callback' => array( $this, 'get_settings' ),
-                'permission_callback' => array($this, 'user_is_admin'),
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/saveSettings', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'save_settings' ),
-                'permission_callback' => array($this, 'user_is_admin'),
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/uploadFile', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'upload_file' ),
-                'permission_callback' => array($this, 'user_is_admin'),
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/deleteFile', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'delete_file' ),
-                'permission_callback' => array($this, 'user_is_admin'),
-            ) );
         }
 
         public function user_is_admin(): bool
@@ -250,9 +223,106 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
             return $this->settings;
         }
 
+        public function app_values(): array
+        {
+            $builder = Better_Messages_Mobile_App_Builder::adopted_builder();
+            $values  = $builder && method_exists( $builder, 'app_settings' ) && ! Better_Messages_Mobile_App_Builder::was_refused( 'app' ) ? $builder->app_settings() : null;
+
+            if ( ! is_array( $values ) ) {
+                $settings = get_option( 'better-messages-app-settings', array() );
+
+                return is_array( $settings ) ? $settings : array();
+            }
+
+            unset( $values['loginLogo'], $values['loginLogoDark'] );
+
+            foreach ( $values as $key => $value ) {
+                if ( is_bool( $value ) ) {
+                    $values[ $key ] = $value ? '1' : '0';
+                } elseif ( is_int( $value ) || is_float( $value ) ) {
+                    $values[ $key ] = (string) $value;
+                }
+            }
+
+            return $values;
+        }
+
+        public function login_logo( string $key ): array
+        {
+            $builder = Better_Messages_Mobile_App_Builder::adopted_builder();
+
+            if ( $builder && method_exists( $builder, 'picture' ) ) {
+                $picture = $builder->picture( 'loginLogoDark' === $key ? 'login_logo_dark' : 'login_logo' );
+
+                if ( is_array( $picture ) && ! empty( $picture['data'] ) ) {
+                    return $this->inline_logo( (string) $picture['data'], strtolower( (string) ( $picture['type'] ?? '' ) ) );
+                }
+
+                if ( ! Better_Messages_Mobile_App_Builder::was_refused( 'loginLogoDark' === $key ? 'login_logo_dark' : 'login_logo' ) ) {
+                    return array( 'data' => '', 'extension' => '' );
+                }
+            }
+
+            return array(
+                'data'      => (string) get_option( 'better-messages-app-settings-file-' . $key, '' ),
+                'extension' => (string) get_option( 'better-messages-app-settings-file-' . $key . '-extension', '' ),
+            );
+        }
+
+        private function inline_logo( string $data, string $type ): array
+        {
+            if ( in_array( $type, array( 'png', 'svg' ), true ) ) {
+                return array( 'data' => $data, 'extension' => $type );
+            }
+
+            $cache = 'bm_app_login_logo_' . md5( $data );
+            $png   = get_transient( $cache );
+
+            if ( is_string( $png ) ) {
+                return array( 'data' => $png, 'extension' => '' === $png ? '' : 'png' );
+            }
+
+            $png    = '';
+            $bytes  = base64_decode( $data, true );
+            $source = is_string( $bytes ) && '' !== $bytes ? tempnam( get_temp_dir(), 'bm-app-logo' ) : '';
+
+            if ( $source && false !== file_put_contents( $source, $bytes ) ) {
+                $editor = wp_get_image_editor( $source );
+
+                if ( ! is_wp_error( $editor ) ) {
+                    $saved = $editor->save( $source . '.png', 'image/png' );
+
+                    if ( ! is_wp_error( $saved ) && ! empty( $saved['path'] ) && is_readable( $saved['path'] ) ) {
+                        $png = base64_encode( (string) file_get_contents( $saved['path'] ) );
+                        unlink( $saved['path'] );
+                    }
+                }
+
+                unlink( $source );
+            }
+
+            set_transient( $cache, $png, DAY_IN_SECONDS );
+
+            return array( 'data' => $png, 'extension' => '' === $png ? '' : 'png' );
+        }
+
+        public function login_logo_height(): int
+        {
+            $settings = $this->app_values();
+
+            return isset( $settings['loginLogoHeight'] ) && is_numeric( $settings['loginLogoHeight'] ) ? (int) $settings['loginLogoHeight'] : 100;
+        }
+
+        public function terms_and_conditions(): string
+        {
+            $settings = $this->app_values();
+
+            return isset( $settings['termsAndConditions'] ) ? (string) $settings['termsAndConditions'] : '';
+        }
+
         public function get_login_methods(): string
         {
-            $settings = get_option( 'better-messages-app-settings', array() );
+            $settings = $this->app_values();
             $methods  = isset( $settings['loginMethods'] ) ? (string) $settings['loginMethods'] : 'both';
             $methods  = (string) apply_filters( 'better_messages_mobile_app_login_methods', $methods );
 
@@ -261,7 +331,7 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
 
         public function sign_out_on_password_change(): bool
         {
-            $settings = get_option( 'better-messages-app-settings', array() );
+            $settings = $this->app_values();
             $enabled  = ! isset( $settings['signOutOnPasswordChange'] ) || (string) $settings['signOutOnPasswordChange'] !== '0';
 
             return (bool) apply_filters( 'better_messages_mobile_app_sign_out_on_password_change', $enabled );
@@ -270,7 +340,7 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
 
         public function get_app_lock(): array
         {
-            $settings = get_option( 'better-messages-app-settings', array() );
+            $settings = $this->app_values();
 
             $lock = apply_filters( 'better_messages_mobile_app_lock', array(
                 'mode'  => isset( $settings['appLock'] ) ? (string) $settings['appLock'] : 'choice',
@@ -288,7 +358,7 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
 
         public function get_account_deletion(): string
         {
-            $settings = get_option( 'better-messages-app-settings', array() );
+            $settings = $this->app_values();
             $mode     = isset( $settings['accountDeletion'] ) ? (string) $settings['accountDeletion'] : 'delete';
 
             if ( $this->account_deletion_off_in_buddypress() ) {
@@ -402,7 +472,7 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Options' ) ):
 
         public function get_login_background(): array
         {
-            $settings = get_option( 'better-messages-app-settings', array() );
+            $settings = $this->app_values();
             $settings = $this->sanitize_login_background( is_array( $settings ) ? $settings : array() );
             $settings = apply_filters( 'better_messages_mobile_app_login_background', $settings );
             $settings = $this->sanitize_login_background( is_array( $settings ) ? $settings : array() );

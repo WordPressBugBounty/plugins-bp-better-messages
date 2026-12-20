@@ -526,6 +526,17 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
                         ? _x( 'You appear offline now', 'Invisible mode', 'bp-better-messages' )
                         : _x( 'You appear online again', 'Invisible mode', 'bp-better-messages' );
                     break;
+                case 'auto_away':
+                    if( ! class_exists( 'Better_Messages_Auto_Away' ) ){
+                        return new WP_Error( 'better_messages_auto_away_not_allowed', _x( 'You cannot change when you are shown as away on this site', 'User settings', 'bp-better-messages' ), [ 'status' => 403 ] );
+                    }
+
+                    $saved = Better_Messages_Auto_Away()->save( $user_id, $value );
+
+                    if( is_wp_error( $saved ) ){
+                        return $saved;
+                    }
+                    break;
             }
 
             do_action( 'better_messages_user_setting_saved', $option, $value, $user_id );

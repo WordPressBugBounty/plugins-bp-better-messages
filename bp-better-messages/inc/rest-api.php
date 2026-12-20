@@ -2042,14 +2042,15 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 LEFT JOIN " . bm_get_table('threadsmeta') . " threadsmeta ON
                     ( threadsmeta.`bm_thread_id` = threads.`id`
                 AND threadsmeta.meta_key = 'exclude_from_threads_list' )
+                " . Better_Messages()->functions->threads_emptied_join_sql() . "
                 WHERE
                     {$exclude_sql}
                     recipients.`user_id` = %d
                     AND recipients.`is_deleted` = 0
                     AND recipients.`unread_count` != 0
                     AND `threadsmeta`.`meta_value` IS NULL
-                    AND (`messages`.`id` IS NOT NULL OR `threads`.`type` IN ('chat-room', 'group'))
-                    " . Better_Messages()->functions->threads_order_sql() . "
+                    AND " . Better_Messages()->functions->threads_listed_sql() . "
+                    " . Better_Messages()->functions->threads_order_sql( true ) . "
                     ", $user_id);
 
             $results = $wpdb->get_results( $sql, ARRAY_A );
@@ -2083,13 +2084,14 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     LEFT JOIN " . bm_get_table('threadsmeta') . " threadsmeta ON
                         ( threadsmeta.`bm_thread_id` = threads.`id`
                     AND threadsmeta.meta_key = 'exclude_from_threads_list' )
+                    " . Better_Messages()->functions->threads_emptied_join_sql() . "
                     WHERE
                         {$exclude_sql}
                         recipients.`user_id` = %d
                         AND recipients.`is_deleted` = 0
                         AND `threadsmeta`.`meta_value` IS NULL
-                        AND (`messages`.`id` IS NOT NULL OR `threads`.`type` IN ('chat-room', 'group'))
-                    " . Better_Messages()->functions->threads_order_sql() . "
+                        AND " . Better_Messages()->functions->threads_listed_sql() . "
+                    " . Better_Messages()->functions->threads_order_sql( true ) . "
                         LIMIT 0, %d
                         ", $user_id, $toLoad);
 
@@ -2467,13 +2469,14 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 LEFT JOIN " . bm_get_table('threadsmeta') . " threadsmeta ON
                     ( threadsmeta.`bm_thread_id` = threads.`id`
                 AND threadsmeta.meta_key = 'exclude_from_threads_list' )
+                " . Better_Messages()->functions->threads_emptied_join_sql() . "
                 WHERE
                     recipients.`user_id` = %d
                     AND recipients.`is_deleted` = 0
                     AND `threadsmeta`.`meta_value` IS NULL
-                    AND (`messages`.`id` IS NOT NULL OR `threads`.`type` IN ('chat-room', 'group'))
+                    AND " . Better_Messages()->functions->threads_listed_sql() . "
                     {$excluded_sql}
-                    " . Better_Messages()->functions->threads_order_sql() . "
+                    " . Better_Messages()->functions->threads_order_sql( true ) . "
                     LIMIT 0, 20
                     ", $current_user_id);
 
@@ -2621,6 +2624,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     'subject'            => (string) html_entity_decode($thread->subject),
                     'image'              => $image,
                     'lastTime'           => (int) $thread->created_at,
+                    'emptiedAt'          => (int) $thread->created_at === 0 ? Better_Messages()->functions->get_thread_emptied_at( $thread_id ) : 0,
                     'participants'       => array_map( 'intval', array_values($_all_user_ids) ),
                     'participantsCount'  => (int) count( $_all_user_ids ),
                     'moderators'         => $moderators,
@@ -2929,59 +2933,17 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
         }
 
         public function get_send_policy_errors( $thread_id, $user_id, $has_access ) {
-            $errors = [];
-
-            $type = Better_Messages()->functions->get_thread_type( $thread_id );
-
-            if( $type === 'group' ){
-                if( class_exists('BP_Groups_Member') ) {
-                    $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'group_id');
-
-                    if (!!$group_id) {
-                        if ( ! Better_Messages()->functions->can_send_message_filter( BP_Groups_Member::check_is_member($user_id, $group_id), $user_id, $thread_id ) ) {
-                            $errors[] = _x( 'Sorry, you are not allowed to reply into this conversation', 'Rest API Error', 'bp-better-messages' );
-                        }
-                    }
-                }
-
-                if( class_exists('PeepSoGroupsPlugin') ) {
-                    $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'peepso_group_id');
-
-                    if ( !! $group_id ) {
-                        $has_access  = Better_Messages_Peepso_Groups::instance()->user_has_access( $group_id, $user_id );
-
-                        if ( ! Better_Messages()->functions->can_send_message_filter( $has_access, $user_id, $thread_id ) ) {
-                            $errors[] = _x( 'Sorry, you are not allowed to reply into this conversation', 'Rest API Error', 'bp-better-messages' );
-                        }
-                    }
-                }
-
-                if( class_exists('Better_Messages_Fluent_Community_Spaces') ) {
-                    $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
-
-                    if ( !! $group_id ) {
-                        $has_access  = Better_Messages_Fluent_Community_Spaces::instance()->user_has_access( $group_id, $user_id );
-
-                        if ( ! Better_Messages()->functions->can_send_message_filter( $has_access, $user_id, $thread_id ) ) {
-                            $errors[] = _x( 'Sorry, you are not allowed to reply into this conversation', 'Rest API Error', 'bp-better-messages' );
-                        }
-                    }
-                }
-
-            } else {
-                if ( ! Better_Messages()->functions->can_send_message_filter( $has_access, $user_id, $thread_id ) ) {
-                    global $bp_better_messages_restrict_send_message;
-
-                    if( is_array( $bp_better_messages_restrict_send_message ) && count( $bp_better_messages_restrict_send_message ) > 0 ){
-                        $errors = array_merge($errors, array_values($bp_better_messages_restrict_send_message));
-                    } else {
-                        $errors[] = _x( 'Sorry, you are not allowed to reply into this conversation', 'Rest API Error', 'bp-better-messages' );
-                    }
-
-                }
+            if ( Better_Messages()->functions->can_send_message_filter( $has_access, $user_id, $thread_id ) ) {
+                return [];
             }
 
-            return $errors;
+            global $bp_better_messages_restrict_send_message;
+
+            if( is_array( $bp_better_messages_restrict_send_message ) && count( $bp_better_messages_restrict_send_message ) > 0 ){
+                return array_values( $bp_better_messages_restrict_send_message );
+            }
+
+            return [ _x( 'Sorry, you are not allowed to reply into this conversation', 'Rest API Error', 'bp-better-messages' ) ];
         }
 
         public function can_reply(WP_REST_Request $request) {

@@ -257,6 +257,12 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
             if( defined('PROGRID_PLUGIN_VERSION') ){
                 require_once Better_Messages()->path . 'addons/profile-grid.php';
                 Better_Messages_Profile_Grid::instance();
+
+                require_once Better_Messages()->path . 'addons/profile-grid-groups.php';
+                Better_Messages_Profile_Grid_Groups::instance();
+
+                require_once Better_Messages()->path . 'addons/profile-grid-friends.php';
+                Better_Messages_Profile_Grid_Friends::instance();
             }
 
             if( defined('USERSWP_VERSION') ){
@@ -2170,7 +2176,7 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
         public function hide_text_meta( $meta ){
             $meta = (array) $meta;
 
-            foreach( array( 'translation', 'translations', 'translationSkipped', 'translationsSkipped', 'translationPending', 'translationsPending', 'transcription', 'transcribing', 'poll' ) as $key ){
+            foreach( array( 'translation', 'translations', 'translationSkipped', 'translationsSkipped', 'translationPending', 'translationsPending', 'transcription', 'transcribing', 'voiceUnreadable', 'poll' ) as $key ){
                 unset( $meta[ $key ] );
             }
 

@@ -51,6 +51,8 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             add_filter( 'better_messages_rest_thread_item', array( $this, 'thread_item' ), 20 );
             add_filter( 'better_messages_design_overrides', array( $this, 'design_overrides' ) );
             add_filter( 'better_messages_design_dark_mode', array( $this, 'dark_mode' ) );
+            add_filter( 'better_messages_auto_away_minutes', array( $this, 'auto_away_minutes' ) );
+            add_filter( 'better_messages_auto_away_members', array( $this, 'auto_away_members' ) );
 
             add_filter( 'better_messages_can_send_message', array( $this, 'can_send_message' ), 10, 3 );
             add_action( 'better_messages_before_new_thread', array( $this, 'before_new_thread' ), 10, 2 );
@@ -170,6 +172,34 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
                 'spaces'       => $addon->space_chats(),
                 'friendsLabel' => isset( $labels['tab'] ) ? (string) $labels['tab'] : '',
             );
+        }
+
+        public static function auto_away()
+        {
+            if ( self::stands_down() || ! isset( Poly_Community()->settings['awayAfter'] ) ) {
+                return null;
+            }
+
+            $settings = Poly_Community()->settings;
+
+            return array(
+                'minutes' => max( 0, min( 240, (int) $settings['awayAfter'] ) ),
+                'members' => isset( $settings['awayAfterMembers'] ) && in_array( (string) $settings['awayAfterMembers'], array( '1', 'on' ), true ),
+            );
+        }
+
+        public function auto_away_minutes( $minutes )
+        {
+            $poly = self::auto_away();
+
+            return null === $poly ? $minutes : $poly['minutes'];
+        }
+
+        public function auto_away_members( $on )
+        {
+            $poly = self::auto_away();
+
+            return null === $poly ? $on : $poly['members'];
         }
 
         public function widgets_url()

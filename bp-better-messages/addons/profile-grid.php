@@ -31,7 +31,60 @@ if ( !class_exists( 'Better_Messages_Profile_Grid' ) ){
 
             add_filter('better_messages_rest_user_item', array( $this, 'custom_user_meta' ), 20, 3 );
 
+            if( Better_Messages()->settings['PGuserListButton'] === '1' ) {
+                add_action( 'pm_additional_message_button_html', array( $this, 'member_card_button' ), 10, 1 );
+            }
+
+            add_action( 'added_user_meta', array( $this, 'on_status_changed' ), 10, 4 );
+            add_action( 'updated_user_meta', array( $this, 'on_status_changed' ), 10, 4 );
+            add_filter( 'better_messages_user_can_connect', array( $this, 'can_connect' ), 10, 2 );
+
             add_action('admin_init', array( $this, 'admin_init' ) );
+        }
+
+        public static function has_own_messages(){
+            if( ! class_exists( 'PM_DBhandler' ) ) return false;
+
+            return (string) ( new PM_DBhandler() )->get_global_option_value( 'pm_enable_private_messaging', '1' ) === '1';
+        }
+
+        public function can_connect( $can_connect, $user_id ){
+            if( ! $can_connect || (int) $user_id <= 0 ) return $can_connect;
+
+            if( (string) get_user_meta( (int) $user_id, 'rm_user_status', true ) === '1' ) return false;
+
+            return $can_connect;
+        }
+
+        public function on_status_changed( $meta_id, $user_id, $meta_key, $status ){
+            if( $meta_key !== 'rm_user_status' ) return;
+            if( ! isset( Better_Messages()->websocket ) || ! Better_Messages()->websocket ) return;
+
+            $user_id = (int) $user_id;
+
+            if( (string) $status === '1' ) {
+                Better_Messages()->websocket->revoke_user( $user_id, 'profile-grid' );
+            } else {
+                Better_Messages()->websocket->restore_user( $user_id, 'profile-grid' );
+                Better_Messages()->websocket->check_user_access( $user_id );
+            }
+        }
+
+        private function message_link( $user_id, $attributes = '' ){
+            $user_id = (int) $user_id;
+
+            if( Better_Messages()->settings['PGforceMiniChat'] === '1' && is_user_logged_in() ) {
+                $attributes .= ' class="bm-pm-button open-mini-chat bm-no-style bm-no-loader" data-user-id="' . $user_id . '"';
+            }
+
+            return '<a' . $attributes . ' href="' . esc_url( Better_Messages()->functions->private_message_link( $user_id ) ) . '">'
+                . esc_html_x( 'Message', 'ProfileGrid Integration', 'bp-better-messages' ) . '</a>';
+        }
+
+        public function member_card_button( $user_id ){
+            if( ! is_user_logged_in() || (int) $user_id === Better_Messages()->functions->get_current_user_id() ) return;
+
+            echo '<div class="pm-user-card-title pm-dbfl pm-pad10 bm-pg-card-message">' . $this->message_link( $user_id ) . '</div>';
         }
 
         public function get_user_profile_url( $user_id ){
@@ -97,11 +150,8 @@ if ( !class_exists( 'Better_Messages_Profile_Grid' ) ){
                     . _x('Messages', 'ProfileGrid Integration', 'bp-better-messages') .
                     " " . do_shortcode('[better_messages_unread_counter hide_when_no_messages="1" preserve_space="0"]') .
                     '</a><div class="pm-border-slide"></div></li>';
-            } else if( $id === 'bm-messages' ) {
-                echo '<div class="pm-difr pm-pad20">';
-                $url = Better_Messages()->functions->private_message_link( $uid );
-                echo '<a id="message_user" href="' . $url . '">' . _x('Message', 'ProfileGrid Integration', 'bp-better-messages') . '</a>';
-                echo '</div>';
+            } else if( $id === 'bm-messages' && Better_Messages()->settings['PGprofilePMButton'] === '1' ) {
+                echo '<div class="pm-difr pm-pad20">' . $this->message_link( $uid, ' id="message_user"' ) . '</div>';
             }
             return $id;
         }

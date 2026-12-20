@@ -508,7 +508,7 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             $legacy = array( 'site_id' => null, 'secret' => $this->get_key() );
             $site   = null !== $this->forced_key() ? null : $this->site_credentials();
 
-            if ( null === $site ) {
+            if ( null === $site || $this->builder_only() ) {
                 return $legacy;
             }
 
@@ -517,6 +517,24 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             }
 
             return '' !== $site['previous_secret'] ? array( 'site_id' => $site['key'], 'secret' => $site['previous_secret'] ) : $legacy;
+        }
+
+        public function builder_only()
+        {
+            $features = $this->get()['features'] ?? array();
+            $features = is_array( $features ) ? $features : array();
+
+            return array() !== $features && ( ! in_array( 'realtime', $features, true ) || in_array( 'self_hosted', $features, true ) );
+        }
+
+        private function builder_wanted()
+        {
+            if ( ! method_exists( $this->sdk, 'has_part' ) || ! $this->sdk->has_part( 'app-builder' ) ) {
+                return false;
+            }
+            $hosts = apply_filters( 'wordplus_app_builder_hosts', array() );
+
+            return is_array( $hosts ) && array() !== $hosts;
         }
 
         public function activate( $key, $plugin = null, $copy = null, $replace = '' )
@@ -538,6 +556,12 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
             if ( $install_id > 0 ) {
                 $body['install_id'] = $install_id;
+            }
+
+            $builder = $this->builder_wanted();
+
+            if ( $builder ) {
+                $body['builder'] = true;
             }
 
             $source  = isset( $data['key'] ) && $data['key'] === $key ? $this->copy_source() : null;
@@ -581,6 +605,12 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             }
 
             $this->store_answer( $answer, $extra );
+
+            if ( $builder ) {
+                $data = $this->get();
+                $data['activations'][ $this->url() ]['builder_asked'] = time();
+                $this->save( $data );
+            }
 
             do_action( 'wordplus_sdk_licence_activated', $this->store, $product->slug() );
 
@@ -967,9 +997,16 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             $data = $this->get();
             $url  = $this->url();
 
+            $asked   = isset( $data['activations'][ $url ]['builder_asked'] ) ? (int) $data['activations'][ $url ]['builder_asked'] : 0;
+            $builder = $this->builder_wanted() && ( 0 === $asked
+                || ( in_array( 'apps', (array) ( $data['features'] ?? array() ), true ) && $asked < time() - DAY_IN_SECONDS ) );
+
             if ( $this->is_active() && ! $this->deactivated_here( $data ) && null === $this->site_credentials()
-                && ( empty( $data['activations'][ $url ]['credentials_asked'] ) || $this->secret_required( $data ) ) ) {
+                && ( empty( $data['activations'][ $url ]['credentials_asked'] ) || $this->secret_required( $data ) || $builder ) ) {
                 $data['activations'][ $url ]['credentials_asked'] = time();
+                if ( $builder ) {
+                    $data['activations'][ $url ]['builder_asked'] = time();
+                }
                 $this->save( $data );
 
                 $activated = $this->activate( $key );
@@ -1385,7 +1422,7 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
             $code = is_array( $data ) && ! empty( $data['error'] ) ? (string) $data['error'] : 'http_' . $status;
 
-            return new WP_Error( $code, $code, is_array( $data ) ? $data : array() );
+            return new WP_Error( $code, $code, ( is_array( $data ) ? $data : array() ) + array( 'http_status' => $status ) );
         }
 
         private static function from_service( $data )

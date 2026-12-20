@@ -453,6 +453,8 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                 $sql = $wpdb->prepare("DELETE FROM `" . bm_get_table('meta') . "` WHERE bm_message_id = %d", $message_id);
                 $wpdb->query($sql);
 
+                $this->forget_emptied_thread( $message->thread_id );
+
                 do_action('bp_better_messages_message_deleted', $message_id );
 
                 $this->update_message_update_time($message_id, false, true);
@@ -546,6 +548,13 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                     $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
                     if( !! $group_id ){
                         return Better_Messages_Fluent_Community_Spaces::instance()->user_can_moderate( $group_id, $user_id );
+                    }
+                }
+
+                if( class_exists('Better_Messages_Profile_Grid_Groups') ) {
+                    $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'pg_group_id');
+                    if( !! $group_id ){
+                        return Better_Messages_Profile_Grid_Groups::instance()->user_can_moderate( $group_id, $user_id );
                     }
                 }
             }
@@ -1014,7 +1023,13 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
             }
 
             if( is_numeric( Better_Messages()->settings['chatPage'] ) && Better_Messages()->settings['chatPage'] !== '0' ){
-                $chat_page_link = get_permalink( (int) Better_Messages()->settings['chatPage'] );
+                $chat_page_id = (int) Better_Messages()->settings['chatPage'];
+
+                if( Better_Messages()->notifications->is_sending_notifications() && has_filter( 'wpml_user_language' ) ){
+                    $chat_page_id = (int) apply_filters( 'wpml_object_id', $chat_page_id, 'page', true );
+                }
+
+                $chat_page_link = get_permalink( $chat_page_id );
                 return $chat_page_link ? $chat_page_link : '';
             }
 
@@ -4856,7 +4871,7 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
             return "MAX({$created_at_ref})";
         }
 
-        public function threads_order_sql(){
+        public function threads_order_sql( $with_emptied = false ){
             if( Better_Messages()->settings['pinnedThreads'] == '1' ) {
                 $sql = "GROUP BY `threads`.`id`, `recipients`.`is_pinned`
                     ORDER BY is_pinned DESC, created_at DESC";
@@ -4865,7 +4880,64 @@ if ( !class_exists( 'Better_Messages_Functions' ) ):
                     ORDER BY created_at DESC";
             }
 
+            if( $with_emptied && $this->keeps_emptied_threads() ){
+                $sql .= ", MAX( CAST( `emptiedmeta`.`meta_value` AS UNSIGNED ) ) DESC";
+            }
+
             return $sql;
+        }
+
+        public function keeps_emptied_threads(){
+            return Better_Messages()->settings['keepEmptiedThreads'] === '1';
+        }
+
+        public function note_emptied_thread( $thread_id, $last_created_at ){
+            global $wpdb;
+
+            $thread_id = (int) $thread_id;
+
+            if( $thread_id <= 0 || $this->get_thread_type( $thread_id ) !== 'thread' ) return;
+
+            $has_messages = $wpdb->get_var( $wpdb->prepare(
+                "SELECT `id` FROM `" . bm_get_table('messages') . "` WHERE `thread_id` = %d LIMIT 1",
+                $thread_id
+            ) );
+
+            if( $has_messages ) return;
+
+            $this->update_thread_meta( $thread_id, 'auto_emptied_at', (string) $last_created_at );
+        }
+
+        public function forget_emptied_thread( $thread_id ){
+            $thread_id = (int) $thread_id;
+
+            if( $thread_id > 0 && $this->get_thread_meta( $thread_id, 'auto_emptied_at' ) !== '' ){
+                $this->delete_thread_meta( $thread_id, 'auto_emptied_at' );
+            }
+        }
+
+        public function get_thread_emptied_at( $thread_id ){
+            if( ! $this->keeps_emptied_threads() ) return 0;
+
+            return (int) $this->get_thread_meta( $thread_id, 'auto_emptied_at' );
+        }
+
+        public function threads_emptied_join_sql(){
+            if( ! $this->keeps_emptied_threads() ) return '';
+
+            return "LEFT JOIN " . bm_get_table('threadsmeta') . " emptiedmeta ON
+                    ( emptiedmeta.`bm_thread_id` = threads.`id`
+                AND emptiedmeta.meta_key = 'auto_emptied_at' )";
+        }
+
+        public function threads_listed_sql(){
+            $sql = "`messages`.`id` IS NOT NULL OR `threads`.`type` IN ('chat-room', 'group')";
+
+            if( $this->keeps_emptied_threads() ){
+                $sql .= " OR `emptiedmeta`.`meta_value` IS NOT NULL";
+            }
+
+            return "({$sql})";
         }
 
         public function record_message_edit_history( $message_id, $old_message, $edited_by = false ){

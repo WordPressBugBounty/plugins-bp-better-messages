@@ -827,13 +827,44 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
         }
 
         private function email_conversation_url( $user_id, $thread_id ) {
-            $room = Better_Messages()->chats->thread_room_link( $thread_id );
+            $language = $this->email_language( $user_id );
+            $room     = Better_Messages()->chats->thread_room_link( $thread_id );
 
             if ( $room !== '' ) {
-                return $room;
+                return $language !== '' ? (string) apply_filters( 'wpml_permalink', $room, $language ) : $room;
             }
 
-            return Better_Messages()->functions->add_hash_arg( 'conversation/' . $thread_id, [], Better_Messages()->functions->get_link( $user_id ) );
+            $page_id = is_numeric( Better_Messages()->settings['chatPage'] ) ? (int) Better_Messages()->settings['chatPage'] : 0;
+
+            if ( $language !== '' && $page_id > 0 && get_post_status( (int) apply_filters( 'wpml_object_id', $page_id, 'page', true, $language ) ) !== 'publish' ) {
+                $language = '';
+            }
+
+            if ( $language !== '' ) {
+                do_action( 'wpml_switch_language', $language );
+            }
+
+            try {
+                $link = Better_Messages()->functions->get_link( $user_id );
+            } finally {
+                if ( $language !== '' ) {
+                    do_action( 'wpml_switch_language', null );
+                }
+            }
+
+            return Better_Messages()->functions->add_hash_arg( 'conversation/' . $thread_id, [], $link );
+        }
+
+        private function email_language( $user_id ) {
+            $user = (int) $user_id > 0 && has_filter( 'wpml_user_language' ) ? get_userdata( (int) $user_id ) : false;
+
+            if ( ! $user ) {
+                return '';
+            }
+
+            $language = apply_filters( 'wpml_user_language', null, $user->user_email );
+
+            return is_string( $language ) && $language !== apply_filters( 'wpml_current_language', null ) ? $language : '';
         }
 
         private function email_recipient( $user_id ) {

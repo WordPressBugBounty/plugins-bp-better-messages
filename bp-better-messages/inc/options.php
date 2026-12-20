@@ -531,6 +531,22 @@ class Better_Messages_Options
             'PScombinedGroupsEnable'        => '0',
             'PSmobileGroupsEnable'          => '0',
 
+            'PGforceMiniChat'               => '0',
+            'PGprofilePMButton'             => '1',
+            'PGuserListButton'              => '0',
+            'PGenableFriends'               => '0',
+            'PGonlyFriendsMode'             => '0',
+            'PGminiFriendsEnable'           => '0',
+            'PGcombinedFriendsEnable'       => '0',
+            'PGmobileFriendsEnable'         => '0',
+            'PGenableGroups'                => '0',
+            'PGenableGroupsFiles'           => '0',
+            'PGenableGroupsEmails'          => '0',
+            'PGenableGroupsPushs'           => '0',
+            'PGminiGroupsEnable'            => '0',
+            'PGcombinedGroupsEnable'        => '0',
+            'PGmobileGroupsEnable'          => '0',
+
             'FcFullScreen'                  => '1',
             'FcPageTitle'                   => '0',
             'FCenableMessageButton'         => '1',
@@ -738,6 +754,7 @@ class Better_Messages_Options
             'restrictVideoMessages'         => [],
 
             'deleteOldMessages'             => 0,
+            'keepEmptiedThreads'            => '0',
             'suggestedConversations'        => [],
 
             'messagesPremoderation'         => '0',
@@ -766,6 +783,8 @@ class Better_Messages_Options
             'aiTranslationBots'             => '1',
             'aiTranslationRoles'            => [],
             'invisibleModeRoles'            => [],
+            'autoAwayMinutes'               => 0,
+            'autoAwayMembers'               => '0',
 
             'miniWidgetsOrder'              => [],
             'rememberLastTab'               => '0',
@@ -812,6 +831,11 @@ class Better_Messages_Options
             $args['e2eForceSend'] = '0';
             $args['e2eAllowGuests'] = '0';
             $args['userStatuses'] = '0';
+            $args['autoAwayMinutes'] = 0;
+        }
+
+        if ( (int) ( $args['autoAwayMinutes'] ?? 0 ) > 0 && ! function_exists( 'Poly_Community' ) ) {
+            $args['userStatuses'] = '1';
         }
 
         if( Better_Messages()->functions->can_use_premium_code_premium_only() ){
@@ -1306,6 +1330,8 @@ class Better_Messages_Options
             'hasFluentCommunity' => $has_fluent_community,
             'hasUsersWP'         => $has_userswp,
             'hasProfileGrid'     => $has_profile_grid,
+            'hasPgMessages'      => $has_profile_grid && class_exists( 'Better_Messages_Profile_Grid' ) && Better_Messages_Profile_Grid::has_own_messages(),
+            'hasPgFriends'       => class_exists( 'Better_Messages_Profile_Grid_Friends' ) && Better_Messages_Profile_Grid_Friends::is_available(),
             'hasWpUserManager'   => $has_wp_user_manager,
             'profilePlugin'      => Better_Messages_Profiles()->profile_plugin(),
             'profileLocation'    => Better_Messages_Get_Started()->profile_location(),
@@ -1384,6 +1410,7 @@ class Better_Messages_Options
             'hasPolyFriends'     => ! empty( $poly_sources['friends'] ),
             'hasPolySpaces'      => ! empty( $poly_sources['spaces'] ),
             'polyFriendsLabel'   => isset( $poly_sources['friendsLabel'] ) ? (string) $poly_sources['friendsLabel'] : '',
+            'polyAutoAway'       => null !== $poly_sources && method_exists( 'Better_Messages_Poly_Community', 'auto_away' ) ? Better_Messages_Poly_Community::auto_away() : null,
             'chatRoomsUrl'       => admin_url( 'admin.php?page=better-messages-chat-rooms' ),
             'hasBuddyBossApp'    => $has_buddyboss_app,
             'siteIconUrl'        => (string) get_site_icon_url( 64 ),
@@ -2037,6 +2064,12 @@ class Better_Messages_Options
         }
         if ( !isset( $settings['PSmobileGroupsEnable'] ) ) {
             $settings['PSmobileGroupsEnable'] = '0';
+        }
+
+        foreach ( array( 'PGforceMiniChat', 'PGprofilePMButton', 'PGuserListButton', 'PGenableFriends', 'PGonlyFriendsMode', 'PGminiFriendsEnable', 'PGcombinedFriendsEnable', 'PGmobileFriendsEnable', 'PGenableGroups', 'PGenableGroupsFiles', 'PGenableGroupsEmails', 'PGenableGroupsPushs', 'PGminiGroupsEnable', 'PGcombinedGroupsEnable', 'PGmobileGroupsEnable' ) as $switch ) {
+            if ( ! isset( $settings[ $switch ] ) ) {
+                $settings[ $switch ] = '0';
+            }
         }
 
         if ( !isset( $settings['UMminiGroupsEnable'] ) ) {
@@ -2749,6 +2782,10 @@ class Better_Messages_Options
 
         if ( !isset( $settings['userStatuses'] ) ) {
             $settings['userStatuses'] = '0';
+        }
+
+        if ( !isset( $settings['autoAwayMembers'] ) ) {
+            $settings['autoAwayMembers'] = '0';
         }
 
         if ( !isset( $settings['accountRow'] ) ) {
@@ -3716,6 +3753,7 @@ class Better_Messages_Options
             'videoMessagesMaxDuration'  => 0,
             'videoMessagesAutoDelete'   => 0,
             'deleteOldMessages'         => 0,
+            'autoAwayMinutes'           => 0,
             'badWordsKeepDays'          => 0,
             'emailLogoId'               => 0,
             'editMessageTimeLimit'      => 0,
@@ -3804,6 +3842,9 @@ class Better_Messages_Options
                         $intval = intval( $value );
                         if ( $intval <= $int_only[$key] ) {
                             $intval = $int_only[$key];
+                        }
+                        if ( $key === 'autoAwayMinutes' ) {
+                            $intval = min( 240, $intval );
                         }
                         $this->settings[$key] = $intval;
                     }

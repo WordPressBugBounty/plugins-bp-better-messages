@@ -284,8 +284,8 @@ if ( ! class_exists( 'Better_Messages_Notification_Levels' ) ):
 
             if ( $type === 'group' ) {
                 $gates = $channel === 'email'
-                    ? array( 'group_id' => 'enableGroupsEmails', 'peepso_group_id' => 'PSenableGroupsEmails', 'um_group_id' => 'UMenableGroupsEmails', 'fluentcommunity_group_id' => 'FCenableGroupsEmails' )
-                    : array( 'group_id' => 'enableGroupsPushs', 'peepso_group_id' => 'PSenableGroupsPushs', 'um_group_id' => 'UMenableGroupsPushs', 'fluentcommunity_group_id' => 'FCenableGroupsPushs' );
+                    ? array( 'group_id' => 'enableGroupsEmails', 'peepso_group_id' => 'PSenableGroupsEmails', 'um_group_id' => 'UMenableGroupsEmails', 'fluentcommunity_group_id' => 'FCenableGroupsEmails', 'pg_group_id' => 'PGenableGroupsEmails' )
+                    : array( 'group_id' => 'enableGroupsPushs', 'peepso_group_id' => 'PSenableGroupsPushs', 'um_group_id' => 'UMenableGroupsPushs', 'fluentcommunity_group_id' => 'FCenableGroupsPushs', 'pg_group_id' => 'PGenableGroupsPushs' );
 
                 foreach ( $gates as $meta_key => $setting ) {
                     if ( ( isset( $settings[ $setting ] ) ? $settings[ $setting ] : '0' ) === '1' ) {

@@ -3181,6 +3181,17 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 if ( defined( 'BM_DEBUG' ) && BM_DEBUG ) {
                     error_log( 'Better Messages Cloud AI task failed: ' . $error );
                 }
+
+                if ( $error === 'unreadable_audio' && isset( $body['type'] ) && $body['type'] === 'transcribe' ) {
+                    $original      = isset( $body['original'] ) ? $body['original'] : array();
+                    $message_id    = isset( $original['message_id'] ) ? intval( $original['message_id'] ) : 0;
+                    $attachment_id = isset( $original['attachment_id'] ) ? intval( $original['attachment_id'] ) : 0;
+
+                    if ( $message_id > 0 && $attachment_id > 0 ) {
+                        $this->mark_voice_unreadable( $message_id, $attachment_id );
+                    }
+                }
+
                 return new WP_REST_Response( array( 'status' => 'error', 'message' => $error ), 200 );
             }
 
@@ -3463,7 +3474,7 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                     continue;
                 }
 
-                if ( metadata_exists( 'post', $attachment_id, 'bm_voice_transcription' ) ) {
+                if ( metadata_exists( 'post', $attachment_id, 'bm_voice_transcription' ) || $this->is_voice_unreadable( $attachment_id ) ) {
                     Better_Messages()->functions->delete_message_meta( $message_id, 'bm_transcription_pending' );
                     delete_transient( 'bm_transcribing_' . $attachment_id );
                     continue;
@@ -3476,7 +3487,9 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 $result = Better_Messages_Cloud_AI::instance()->transcribe( $attachment_id, $message_id );
 
                 if ( is_wp_error( $result ) ) {
-                    if ( ! in_array( $result->get_error_code(), array( 'cloud_ai_timeout', 'cloud_ai_unavailable' ), true ) ) {
+                    if ( $result->get_error_code() === 'unreadable_audio' ) {
+                        $this->mark_voice_unreadable( $message_id, $attachment_id );
+                    } elseif ( ! in_array( $result->get_error_code(), array( 'cloud_ai_timeout', 'cloud_ai_unavailable' ), true ) ) {
                         delete_transient( 'bm_transcribing_' . $attachment_id );
                     }
                     continue;
@@ -3522,6 +3535,34 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             $attachment_id = Better_Messages()->functions->get_message_meta( $message_id, 'bpbm_voice_messages', true );
 
             return $attachment_id ? (int) $attachment_id : 0;
+        }
+
+        public function is_voice_unreadable( $attachment_id ) {
+            return metadata_exists( 'post', (int) $attachment_id, 'bm_voice_unreadable' );
+        }
+
+        public function unreadable_voice_error() {
+            return new WP_Error(
+                'unreadable_audio',
+                _x( 'This recording is damaged and can\'t be transcribed', 'Rest API Error', 'bp-better-messages' ),
+                array( 'status' => 422 )
+            );
+        }
+
+        private function mark_voice_unreadable( $message_id, $attachment_id ) {
+            if ( ! metadata_exists( 'post', $attachment_id, 'bm_voice_transcription' ) ) {
+                update_post_meta( $attachment_id, 'bm_voice_unreadable', time() );
+            }
+
+            delete_transient( 'bm_transcribing_' . $attachment_id );
+            Better_Messages()->functions->delete_message_meta( $message_id, 'bm_transcription_pending' );
+
+            $message = Better_Messages()->functions->get_message( $message_id );
+
+            if ( $message ) {
+                Better_Messages()->functions->update_message_update_time( $message_id );
+                do_action( 'better_messages_message_meta_updated', (int) $message->thread_id, $message_id, 'bm_voice_unreadable', true );
+            }
         }
 
         public function get_audio_copy( $attachment_id ) {
@@ -3586,6 +3627,10 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
 
                     return is_string( $stored ) ? $stored : '';
                 }
+
+                if ( $this->is_voice_unreadable( $attachment_id ) ) {
+                    return null;
+                }
             }
 
             return null;
@@ -3595,7 +3640,7 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             $message_id    = (int) $message->id;
             $attachment_id = $this->get_voice_attachment_id( $message_id );
 
-            if ( ! $attachment_id || metadata_exists( 'post', $attachment_id, 'bm_voice_transcription' ) ) {
+            if ( ! $attachment_id || metadata_exists( 'post', $attachment_id, 'bm_voice_transcription' ) || $this->is_voice_unreadable( $attachment_id ) ) {
                 return;
             }
 
@@ -3723,6 +3768,11 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
         }
 
         public function transcribe_voice_attachment( $message_id, $attachment_id ) {
+            if ( $this->is_voice_unreadable( $attachment_id ) ) {
+                Better_Messages()->functions->delete_message_meta( $message_id, 'bm_transcription_pending' );
+                return $this->unreadable_voice_error();
+            }
+
             $lock_key = 'bm_transcribing_' . $attachment_id;
 
             if ( ! Better_Messages()->functions->claim_transient( $lock_key, 2 * MINUTE_IN_SECONDS ) ) {
@@ -3740,6 +3790,11 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
 
                 if ( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'cloud_ai_timeout', 'cloud_ai_unavailable' ), true ) ) {
                     Better_Messages()->functions->update_message_meta( $message_id, 'bm_transcription_pending', time() );
+                    return $result;
+                }
+
+                if ( is_wp_error( $result ) && $result->get_error_code() === 'unreadable_audio' ) {
+                    $this->mark_voice_unreadable( $message_id, $attachment_id );
                     return $result;
                 }
 
@@ -5743,7 +5798,7 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
 
             $result = $this->transcribe_voice_attachment( $message_id, $attachment_id );
 
-            if ( is_wp_error( $result ) && ! in_array( $result->get_error_code(), array( 'cloud_ai_timeout', 'cloud_ai_unavailable' ), true ) ) {
+            if ( is_wp_error( $result ) && ! in_array( $result->get_error_code(), array( 'cloud_ai_timeout', 'cloud_ai_unavailable', 'unreadable_audio' ), true ) ) {
                 return $result;
             }
 
@@ -5768,6 +5823,13 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 if ( is_string( $stored ) && trim( $stored ) !== '' ) {
                     $meta['transcription'] = $stored;
                 }
+
+                return $meta;
+            }
+
+            if ( $attachment_id && $this->is_voice_unreadable( $attachment_id ) ) {
+                $meta['voiceUnreadable'] = $meta['canTranscribe'];
+                $meta['canTranscribe']   = false;
 
                 return $meta;
             }

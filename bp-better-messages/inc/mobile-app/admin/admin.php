@@ -20,7 +20,6 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Admin' ) ):
         }
 
         public function __construct(){
-            add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
             add_action( 'admin_menu', array( $this, 'settings_page' ), 20 );
             add_action( 'admin_notices', array( $this, 'core_notice' ) );
             add_action( 'admin_init', array( $this, 'dismiss_core_notice' ) );
@@ -54,7 +53,9 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Admin' ) ):
                 return;
             }
 
-            $state = get_option( 'better-messages-app-outdated-builds', false );
+            $state = Better_Messages_Mobile_App_Builder::adopted_builder()
+                ? get_option( Better_Messages_Mobile_App_Builder::OUTDATED, false )
+                : get_option( 'better-messages-app-outdated-builds', false );
 
             if( ! is_array( $state ) || empty( $state['builds'] ) || empty( $state['revision'] ) ){
                 return;
@@ -91,31 +92,22 @@ if ( !class_exists( 'Better_Messages_Mobile_App_Admin' ) ):
             echo '</p></div>';
         }
 
-        public function enqueue_scripts(){
-            if( ! defined('BM_DEV') ) return;
-
-        }
-
         public function settings_page(){
-            add_submenu_page(
-                'better-messages',
-                _x('Mobile App', 'Admin Menu', 'bp-better-messages'),
-                _x('Mobile App', 'Admin Menu', 'bp-better-messages'),
-                'manage_options',
-                'better-messages-mobile-app',
-                array($this, 'settings_page_html'),
-                5
-            );
-        }
+            $host    = Better_Messages_Mobile_App_Builder::instance();
+            $builder = Better_Messages_Mobile_App_Builder::builder();
+            $title   = _x('Mobile App', 'Admin Menu', 'bp-better-messages');
 
-        public function settings_page_html(){
-            $data = Better_Messages()->mobile_app->settings->get_page_data();
-            ?>
-            <script type="text/javascript">
-                window.BM_MobileApp_Data = <?php echo wp_json_encode( $data ); ?>;
-            </script>
-            <div id="bm-mobile-app-admin"></div>
-            <?php
+            if( ! $builder ){
+                add_submenu_page( 'better-messages', $title, $title, 'manage_options', Better_Messages_Mobile_App_Builder::PAGE, array( $host, 'fallback_page' ), 5 );
+                return;
+            }
+
+            $hook = add_submenu_page( 'better-messages', $title, $title, 'manage_options', Better_Messages_Mobile_App_Builder::PAGE, array( $builder, 'screen' ), 5 );
+
+            if( $hook ){
+                add_action( 'load-' . $hook, array( $host, 'page_load' ) );
+                add_action( 'load-' . $hook, array( $builder, 'submit' ) );
+            }
         }
     }
 

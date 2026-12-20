@@ -119,6 +119,11 @@ if ( ! class_exists( 'WordPlus_SDK_No_Licence' ) ) {
             return null;
         }
 
+        public function builder_only()
+        {
+            return false;
+        }
+
         public function activate( $key, $plugin = null, $copy = null, $replace = '' )
         {
             return self::refusal();

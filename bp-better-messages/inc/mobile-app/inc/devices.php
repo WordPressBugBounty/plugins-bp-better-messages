@@ -25,28 +25,6 @@ if ( ! class_exists('Better_Messages_Mobile_App_Devices') ) {
 
         public function __construct()
         {
-            add_action( 'rest_api_init',  array( $this, 'rest_api_init' ) );
-        }
-
-        public function rest_api_init()
-        {
-            register_rest_route('better-messages/v1/admin/app', '/getDevices', array(
-                'methods' => 'GET',
-                'callback' => array($this, 'get_devices'),
-                'permission_callback' => array($this, 'user_is_admin'),
-            ));
-
-            register_rest_route('better-messages/v1/admin/app', '/signOutDevice', array(
-                'methods' => 'POST',
-                'callback' => array($this, 'admin_sign_out_device'),
-                'permission_callback' => array($this, 'user_is_admin'),
-                'args' => array(
-                    'id' => array(
-                        'required' => true,
-                        'type'     => 'integer'
-                    )
-                )
-            ));
         }
 
         public function user_is_admin(): bool

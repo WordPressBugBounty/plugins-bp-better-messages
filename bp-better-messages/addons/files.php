@@ -607,11 +607,11 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             $old_attachments = $wpdb->get_col( $sql );
 
             foreach($old_attachments as $attachment){
-                $this->remove_attachment($attachment);
+                $this->remove_attachment($attachment, true);
             }
         }
 
-        public function remove_attachment($attachment_id){
+        public function remove_attachment($attachment_id, $expired = false){
             global $wpdb;
             $message_id = get_post_meta($attachment_id, 'bp-better-messages-message-id', true);
             if( ! $message_id ) return false;
@@ -652,6 +652,12 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 if( empty( trim( $content ) ) || ( ! $other_files && trim( str_replace( '<!-- BM-ONLY-FILES -->', '', $content ) ) === '' ) ){
                     Better_Messages()->functions->delete_all_message_meta($message_id);
                     $wpdb->delete($table, array('id' => $message_id));
+
+                    if( $expired ){
+                        Better_Messages()->functions->note_emptied_thread( (int) $message->thread_id, $message->created_at );
+                    } else {
+                        Better_Messages()->functions->forget_emptied_thread( $message->thread_id );
+                    }
                 } else {
                     unset($message_attachments[$attachment_id]);
                     Better_Messages()->functions->update_message_meta($message_id, 'attachments', $message_attachments);

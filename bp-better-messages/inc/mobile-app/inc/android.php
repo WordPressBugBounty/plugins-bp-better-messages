@@ -19,57 +19,6 @@ if (!class_exists('Better_Messages_Mobile_App_Android')):
 
         public function __construct()
         {
-            add_action( 'rest_api_init',  array( $this, 'rest_api_init' ) );
-        }
-
-        public function rest_api_init(){
-            register_rest_route( 'better-messages/v1/admin/app', '/android/uploadFirebaseFile', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'upload_firebase_file' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/android/deleteFirebaseFile', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'delete_firebase_file' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/android/generateKeyStore', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'generate_key_store' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/android/uploadKeyStoreFile', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'upload_key_store' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/android/deleteKeyStoreFile', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'delete_key_store' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/android/downloadKeyStoreFile', array(
-                'methods' => 'GET',
-                'callback' => array( $this, 'download_key_store' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
         }
 
         public function delete_key_store( WP_REST_Request $request )
@@ -165,6 +114,16 @@ if (!class_exists('Better_Messages_Mobile_App_Android')):
                 $fingerprints[] = $play;
             }
 
+            $identity = Better_Messages()->mobile_app->links ? Better_Messages()->mobile_app->links->builder_identity() : array();
+
+            foreach ( isset( $identity['fingerprints'] ) && is_array( $identity['fingerprints'] ) ? $identity['fingerprints'] : array() as $fingerprint ) {
+                $fingerprint = is_string( $fingerprint ) ? self::normalize_fingerprint( $fingerprint ) : '';
+
+                if ( $fingerprint !== '' ) {
+                    $fingerprints[] = $fingerprint;
+                }
+            }
+
             return array_values( array_unique( $fingerprints ) );
         }
 
@@ -183,33 +142,40 @@ if (!class_exists('Better_Messages_Mobile_App_Android')):
                 return (string) $cache['fingerprint'];
             }
 
-            $data  = base64_decode( (string) $stored['keystore'], true );
-            $info  = isset( $stored['info'] ) && is_array( $stored['info'] ) ? $stored['info'] : array();
-            $alias = isset( $info['keyAlias'] ) ? (string) $info['keyAlias'] : '';
-            $der   = '';
-
-            if ( is_string( $data ) && $data !== '' ) {
-                $der = $this->certificate_from_jks( $data, $alias );
-
-                if ( $der === '' && function_exists( 'openssl_pkcs12_read' ) && isset( $info['keyStorePassword'] ) ) {
-                    $certs = array();
-
-                    if ( @openssl_pkcs12_read( $data, $certs, (string) $info['keyStorePassword'] ) && ! empty( $certs['cert'] ) && function_exists( 'openssl_x509_fingerprint' ) ) {
-                        $fingerprint = openssl_x509_fingerprint( $certs['cert'], 'sha256' );
-                        $result      = is_string( $fingerprint ) ? self::normalize_fingerprint( $fingerprint ) : '';
-
-                        update_option( 'better-messages-app-android-keystore-fingerprint', array( 'hash' => $hash, 'fingerprint' => $result ), false );
-
-                        return $result;
-                    }
-                }
-            }
-
-            $result = $der !== '' ? self::normalize_fingerprint( hash( 'sha256', $der ) ) : '';
+            $result = $this->keystore_fingerprint( $stored );
 
             update_option( 'better-messages-app-android-keystore-fingerprint', array( 'hash' => $hash, 'fingerprint' => $result ), false );
 
             return $result;
+        }
+
+        public function keystore_fingerprint( array $stored ): string
+        {
+            $data  = base64_decode( (string) ( $stored['keystore'] ?? '' ), true );
+            $info  = isset( $stored['info'] ) && is_array( $stored['info'] ) ? $stored['info'] : array();
+            $alias = isset( $info['keyAlias'] ) ? (string) $info['keyAlias'] : '';
+
+            if ( ! is_string( $data ) || $data === '' ) {
+                return '';
+            }
+
+            $der = $this->certificate_from_jks( $data, $alias );
+
+            if ( $der !== '' ) {
+                return self::normalize_fingerprint( hash( 'sha256', $der ) );
+            }
+
+            if ( function_exists( 'openssl_pkcs12_read' ) && function_exists( 'openssl_x509_fingerprint' ) && isset( $info['keyStorePassword'] ) ) {
+                $certs = array();
+
+                if ( @openssl_pkcs12_read( $data, $certs, (string) $info['keyStorePassword'] ) && ! empty( $certs['cert'] ) ) {
+                    $fingerprint = openssl_x509_fingerprint( $certs['cert'], 'sha256' );
+
+                    return is_string( $fingerprint ) ? self::normalize_fingerprint( $fingerprint ) : '';
+                }
+            }
+
+            return '';
         }
 
         private function certificate_from_jks( string $data, string $alias ): string
@@ -716,6 +682,12 @@ if (!class_exists('Better_Messages_Mobile_App_Android')):
         }
 
         public function get_push_jwt( $production = true ){
+            $shared = $this->builder_push_token( (bool) $production );
+
+            if( $shared ){
+                return $shared;
+            }
+
             if( $production ){
                 $firebaseFile = get_option('better-messages-app-android-firebase-service-prod', false);
                 $transientKey = "better-messages-app-android-push-token-prod";
@@ -778,6 +750,37 @@ if (!class_exists('Better_Messages_Mobile_App_Android')):
             ];
         }
 
+
+        public function builder_push_token( bool $production ): ?array
+        {
+            $builder = Better_Messages_Mobile_App_Builder::adopted_builder();
+
+            if( ! $builder || ! method_exists( $builder, 'fcm' ) ){
+                return null;
+            }
+
+            if( $production ){
+                $fcm = $builder->fcm();
+            } else {
+                $identity = method_exists( $builder, 'identity' ) ? $builder->identity() : array();
+                $package  = is_array( $identity ) && isset( $identity['dev']['android'] ) ? (string) $identity['dev']['android'] : '';
+
+                if( $package === '' ){
+                    return null;
+                }
+
+                $fcm = $builder->fcm( $package );
+            }
+
+            if( ! is_array( $fcm ) || empty( $fcm['token'] ) || empty( $fcm['project'] ) ){
+                return null;
+            }
+
+            return array(
+                'project_id' => (string) $fcm['project'],
+                'token'      => (string) $fcm['token'],
+            );
+        }
 
         public function generate_jwt( $private_key, $private_key_id, $client_email, $scopes, $audience ): string
         {

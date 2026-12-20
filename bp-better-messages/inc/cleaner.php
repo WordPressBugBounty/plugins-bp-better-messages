@@ -58,7 +58,7 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
                 $table = bm_get_table('messages');
 
                 $sql = $wpdb->prepare("
-                SELECT `id`, `thread_id`
+                SELECT `id`, `thread_id`, `created_at`
                 FROM `{$table}`
                 WHERE LEFT(`created_at`, 10) <= %d
                 ORDER BY `{$table}`.`created_at` ASC
@@ -67,22 +67,27 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
                 $old_messages = $wpdb->get_results( $sql );
 
                 if( !empty( $old_messages ) ) {
-                    $thread_ids = [];
-
-                    foreach( $old_messages as $message ) {
-                        $thread_id = (int) $message->thread_id;
-
-                        Better_Messages()->functions->delete_message( (int) $message->id, $thread_id, false, 'delete');
-
-                        $thread_ids[] = $thread_id;
-                    }
-
-                    $thread_ids = array_unique( $thread_ids );
-
-                    foreach( $thread_ids as $thread_id ) {
-                        do_action( 'better_messages_thread_updated', $thread_id );
-                    }
+                    $this->delete_messages( $old_messages );
                 }
+            }
+        }
+
+        private function delete_messages( $messages )
+        {
+            $last_deleted = [];
+
+            foreach( $messages as $message ) {
+                $thread_id = (int) $message->thread_id;
+
+                Better_Messages()->functions->delete_message( (int) $message->id, $thread_id, false, 'delete');
+
+                $last_deleted[ $thread_id ] = $message->created_at;
+            }
+
+            foreach( $last_deleted as $thread_id => $created_at ) {
+                Better_Messages()->functions->note_emptied_thread( $thread_id, $created_at );
+
+                do_action( 'better_messages_thread_updated', $thread_id );
             }
         }
 
@@ -155,7 +160,7 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
             $meta_table   = bm_get_table( 'meta' );
 
             $sql = $wpdb->prepare(
-                "SELECT m.`id`
+                "SELECT m.`id`, m.`thread_id`, m.`created_at`
                  FROM `{$table}` m
                  INNER JOIN `{$meta_table}` mm
                     ON m.`id` = mm.`bm_message_id`
@@ -168,18 +173,16 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
                 $batch_size
             );
 
-            $message_ids = array_map( 'intval', $wpdb->get_col( $sql ) );
+            $old_messages = $wpdb->get_results( $sql );
 
-            if ( empty( $message_ids ) ) {
+            if ( empty( $old_messages ) ) {
                 return;
             }
 
             if ( $mode === 'complete' ) {
-                foreach ( $message_ids as $message_id ) {
-                    Better_Messages()->functions->delete_message( $message_id, false, true, 'delete' );
-                }
+                $this->delete_messages( $old_messages );
             } else {
-                foreach ( $message_ids as $message_id ) {
+                foreach ( array_map( 'intval', wp_list_pluck( $old_messages, 'id' ) ) as $message_id ) {
                     $message = Better_Messages()->functions->get_message( $message_id );
 
                     if ( ! $message ) {

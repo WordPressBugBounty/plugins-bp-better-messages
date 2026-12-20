@@ -217,7 +217,7 @@ function better_messages_design_widget_icon_controls() {
     $widgets = array(
         array( 'key' => 'widgetIconMessages',  'placeholder' => 'conversations', 'label' => _x( 'Conversations', 'Settings page', 'bp-better-messages' ), 'available' => true ),
         array( 'key' => 'widgetIconFriends',   'placeholder' => 'friends',       'label' => _x( 'Friends', 'Settings page', 'bp-better-messages' ),       'available' => Better_Messages()->functions->is_friends_active() || function_exists( 'friends_check_friendship' ) || class_exists( 'UM_Friends_API' ) || class_exists( 'PeepSoFriendsPlugin' ) ),
-        array( 'key' => 'widgetIconGroups',    'placeholder' => 'groups',        'label' => _x( 'Groups', 'Settings page', 'bp-better-messages' ),        'available' => ( function_exists( 'bm_bp_is_active' ) && bm_bp_is_active( 'groups' ) ) || class_exists( 'UM_Groups' ) || class_exists( 'PeepSoGroupsPlugin' ) || class_exists( 'PeepSoGroup' ) || $has_fluent_community ),
+        array( 'key' => 'widgetIconGroups',    'placeholder' => 'groups',        'label' => _x( 'Groups', 'Settings page', 'bp-better-messages' ),        'available' => ( function_exists( 'bm_bp_is_active' ) && bm_bp_is_active( 'groups' ) ) || class_exists( 'UM_Groups' ) || class_exists( 'PeepSoGroupsPlugin' ) || class_exists( 'PeepSoGroup' ) || $has_fluent_community || defined( 'PROGRID_PLUGIN_VERSION' ) ),
         array( 'key' => 'widgetIconCourses',   'placeholder' => 'courses',       'label' => _x( 'Courses', 'Settings page', 'bp-better-messages' ),       'available' => class_exists( 'LearnPress' ) || defined( 'TUTOR_VERSION' ) || defined( 'LEARNDASH_VERSION' ) || defined( 'STM_LMS_VERSION' ) || ( $has_fluent_community && class_exists( 'FluentCommunity\\Modules\\Course\\Model\\Course' ) ) ),
         array( 'key' => 'widgetIconAIBots',    'placeholder' => 'ai-bots',       'label' => _x( 'AI Bots', 'Settings page', 'bp-better-messages' ),       'available' => post_type_exists( 'bm-ai-chat-bot' ) || class_exists( 'Better_Messages_AI' ) ),
         array( 'key' => 'widgetIconChatRooms', 'placeholder' => 'chat-rooms',    'label' => _x( 'Chat Rooms', 'Settings page', 'bp-better-messages' ),    'available' => true ),
@@ -1657,6 +1657,8 @@ function better_messages_design_schema() {
                             'source'    => 'setting',
                             'scriptVar' => 'userStatuses',
                             'requires'  => 'websocket',
+                            'onWhile'     => 'autoAwayMinutes',
+                            'onWhileNote' => _x( 'On while Automatic Away is on, in Messaging', 'Settings page', 'bp-better-messages' ),
                             'label'     => _x( 'User statuses', 'Settings page', 'bp-better-messages' ),
                             'help'      => _x( 'Members can set themselves Online, Away or Do not disturb', 'Settings page', 'bp-better-messages' ),
                             'default'   => '0',

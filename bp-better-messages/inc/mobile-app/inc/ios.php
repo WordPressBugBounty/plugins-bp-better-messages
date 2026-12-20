@@ -20,97 +20,6 @@ if (!class_exists('Better_Messages_Mobile_App_IOS')):
 
         public function __construct()
         {
-            add_action( 'rest_api_init',  array( $this, 'rest_api_init' ) );
-        }
-
-        public function rest_api_init(){
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/connectToAppStore', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'connect_to_app_store' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/disconnectFromAppStore', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'disconnect_from_app_store' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/checkConnection', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'check_connection_to_app_store' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/createBundle', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'create_bundle' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/getBundles', array(
-                'methods' => 'GET',
-                'callback' => array( $this, 'get_bundles' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/uploadPushCertificate', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'upload_push_certificate' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/getCertificates', array(
-                'methods' => 'GET',
-                'callback' => array( $this, 'get_certificates' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/checkCertificate', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'check_certificate' ),
-                'permission_callback' => function () {
-                    return current_user_can( 'manage_options' );
-                }
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/createCertificate', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'create_certificate' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/uploadCertificate', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'upload_certificate' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/deleteCertificate', array(
-                'methods' => 'POST',
-                'callback' => array( $this, 'delete_certificate' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/getProfiles', array(
-                'methods' => 'GET',
-                'callback' => array( $this, 'get_profiles' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
-            register_rest_route( 'better-messages/v1/admin/app', '/ios/getMatchedProfiles', array(
-                'methods' => 'GET',
-                'callback' => array( $this, 'get_matched_profiles' ),
-                'permission_callback' => array( $this, 'ensure_api_access' )
-            ) );
-
         }
 
         public function ensure_api_access(){
@@ -164,6 +73,14 @@ if (!class_exists('Better_Messages_Mobile_App_IOS')):
         }
 
         public function get_push_jwt(){
+            $builder = Better_Messages_Mobile_App_Builder::adopted_builder();
+
+            if( $builder && method_exists( $builder, 'push_token' ) ){
+                $token = (string) $builder->push_token();
+
+                if( $token !== '' ) return $token;
+            }
+
             $token = get_transient("better-messages-app-ios-push-token");
 
             if( $token ) return $token;

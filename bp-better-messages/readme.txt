@@ -4,7 +4,7 @@ Tags: BuddyPress, chat room, video chat, group chat, private message
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.3.6
+Stable tag: 3.3.7
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -445,7 +445,7 @@ Besides WordPlus Cloud, the plugin uses these services, each as described:
 * **Location sharing, only when switched on.** Browsers showing a shared place load the map from tile.openstreetmap.org, and the place search and nearby places send the search text or the map's position to nominatim.openstreetmap.org and overpass-api.de. These addresses can be changed in the location settings. OpenStreetMap: [tile usage policy](https://operations.osmfoundation.org/policies/tiles/), [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/), [privacy policy](https://osmfoundation.org/wiki/Privacy_Policy). Overpass API: [terms](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html).
 * **OneSignal, only with the OneSignal plugin.** When the OneSignal integration is used, the site links each member's push subscription to their numeric ID on the site at OneSignal (api.onesignal.com), so message notifications reach them. OneSignal: [terms of service](https://onesignal.com/tos), [privacy policy](https://onesignal.com/privacy_policy).
 * **Cloud storage, only when connected.** With a storage provider connected (Amazon S3, Cloudflare R2 or another S3-compatible service), files sent in messages are kept with that provider in the administrator's own account, and browsers upload and download them there. The provider's own terms and privacy policy apply.
-* **Mobile App, only when an administrator sets one up.** On Better Messages → Mobile App, the Android signing key and its passwords are sent to the plugin author's app builder (builder.better-messages.com) to check or create them, and the Apple and Google keys the administrator enters are checked with Apple (api.appstoreconnect.apple.com) and Google. Apple: [privacy policy](https://www.apple.com/legal/privacy/). Google Firebase: [terms](https://firebase.google.com/terms), [privacy policy](https://policies.google.com/privacy).
+* **Mobile App, only when an administrator opens or sets it up.** When Better Messages → Mobile App opens, the site asks WordPlus Cloud (api.wordplus.cloud) what the newest version of the app can do, sending the plugin version and nothing personal, and keeps the answer for six hours. The Apple and Google keys the administrator enters are checked with Apple (api.appstoreconnect.apple.com) and Google (oauth2.googleapis.com), and the Android signing key is checked on the site itself. Builds made with earlier versions of the plugin are read from the former app builder of the plugin author (builder.better-messages.com) when an administrator opens them. Building the app needs the WebSocket version. Apple: [privacy policy](https://www.apple.com/legal/privacy/). Google Firebase: [terms](https://firebase.google.com/terms), [privacy policy](https://policies.google.com/privacy).
 * **FFmpeg, only when downloaded.** "FFmpeg WASM (~30 MB)" in the media settings downloads the video converter once from better-messages.com to the site, which then serves it to the browsers that convert videos before sending them.
 
 == Installation ==
@@ -475,6 +475,45 @@ Besides WordPlus Cloud, the plugin uses these services, each as described:
 == Changelog ==
 
 **Noticed something wrong after updating?** Email [support@better-messages.com](mailto:support@better-messages.com) or open a topic on the [support forum](https://wordpress.org/support/plugin/bp-better-messages/).
+
+= 3.3.7 =
+* What is new in 3.3.7, with pictures: [Better Messages 3.3.7: Automatic Away, ProfileGrid Group Chats and a Refreshed Mobile App Page](https://www.better-messages.com/blog/better-messages-3-3-7-automatic-away-profilegrid-group-chats/)
+* Added **Automatic Away** to **Settings → Messaging → Messages**, off by default: members who have not used any of their open pages or apps for the time you set show as Away, and as Online again the moment they use one. A status they picked themselves always stays, and you can let members choose their own time (WebSocket version) — [docs](https://www.better-messages.com/docs/websocket/presence-indicator/#automatic-away)
+* Added **Keep Emptied Conversations** to **Settings → Messaging → Messages → Auto-Delete Old Messages**, off by default: a private or group conversation stays in the conversations list after auto-delete removes its last message, so members can open it and write again without looking each other up — [docs](https://www.better-messages.com/docs/features/auto-delete-messages/#what-happens-to-a-thread-where-all-messages-are-deleted)
+* Added group chats for **ProfileGrid**, off by default: each group gets a chat with its name and picture on a Messages tab of its page, and members are added and removed as they join and leave the group. In **Settings → Integrations → ProfileGrid**, and one group can be left out in its own settings in ProfileGrid
+* Added the friends of **ProfileGrid**, off by default: a Friends tab in the messenger and the widgets, friends first in search, members who let only friends write to them, and **Only Friends Mode** for the whole site. In **Settings → Integrations → ProfileGrid**
+* Added **Advanced Mini Chats** and a Message button on the member cards of groups for **ProfileGrid**, and a switch for the one on profiles. In **Settings → Integrations → ProfileGrid**
+* Improved **Mobile App**: the page is refreshed and WordPlus Cloud makes the builds. Your settings, pictures and signing keys move over by themselves, and builds made before stay in the list. Test iPhones and iPads can be added on the iOS tab, and an App ID missing from your Apple team is registered with the first build
+* A member suspended in **ProfileGrid** is disconnected from the realtime server at once, and connected again when activated
+* Fixed the **Message** link on **ProfileGrid** profiles, which opened the conversation in a tab that stayed closed
+* The unread count on the Messages tab of **ProfileGrid** profiles now has the place and size of the count ProfileGrid shows on its Notifications tab
+* Fixed the banner of a running group chat missing for a member of more than 200 group conversations: a chat started in one of the older ones showed no banner and no way to join, even with the conversation open. The newest conversations and the one open are followed first
+* Fixed a message with a photo staying in the message box for up to ten minutes when the connection dropped just after the photo was picked, while the code that optimizes it was still loading. The message goes at once, and the photo is optimized when it uploads
+* Fixed a plugin's places in a conversation (`better_messages_thread_slot_mount`) staying on a narrow messenger, such as on a phone, after going back to the conversations list: the plugin is now told they are gone once the conversation has slid away, as on a wide one, and told again when it opens
+* Fixed `BetterMessages.openNewConversationWidget()`, `openChatWithUser()`, `openUniqueConversation()`, `updateSetting()`, `getSetting()` and `deleteSetting()` called while the page was still loading: the first three could fail with an error or send the visitor to the Messages page, a setting written then was lost, and a setting read gave its default. They now wait for the messenger to be ready, as `miniChatOpen()` does
+* Fixed messages that arrived after a member left a conversation being marked read, when they had opened it while the page was still connecting (WebSocket version)
+* Fixed the messenger going blank on **New Conversation** when the person picked already had a conversation with the member and the device was slow to read its saved messages
+* Fixed a new conversation starting without its file when the site refused the file: the message went without it, and the reason the file was refused showed only for a moment. The conversation now waits, and the file says why it was refused. The same for a scheduled message
+* Fixed a message that failed to send showing as sent when its live copy reached the sender's page after the failure, as it can on a busy realtime server: it now stays marked as not sent, with Retry (WebSocket version)
+* Fixed a guest's settings changed one right after another keeping only one of the changes
+* Fixed Close in the floating bubble's panel, pressed right after it opened, leaving the keyboard's focus nowhere: it now goes back to the bubble
+* Fixed a message written in a presence-based chat room while someone's page was still connecting, or while its connection was down for long, not reaching that page until the room was loaded again (WebSocket version)
+* Fixed a presence-based chat room with a Leave delay of 0 saying a visitor left and entered again a few seconds after they opened it, while they never went (WebSocket version)
+* Fixed **Start a new conversation** in the widgets opening someone else's profile instead of the member's own messages, on a site with mini chats off and the messages page in the profile: with Ultimate Member and a block theme it was the profile of the author of the page, with BuddyPress that of the member being viewed
+* Fixed the link of the unread messages email on a site with WPML opening the Messages page of the site's default language: it now opens the page in the language WPML has for the member who gets the email. The same for the link of a chat room
+* Fixed a damaged voice message keeping its **Transcribe** button, which failed again on every press: after the first try it says "Recording is damaged" instead (WebSocket version)
+* Fixed the first status a member ever picks, such as Away or Do not disturb, not showing to others until they loaded a page again. Every later one already showed at once (WebSocket version)
+* Fixed an unread voice or video message still counting in the unread badge after auto-delete removed it
+* Fixed the group chats of **Poly Community** and **Ultimate Member** accepting a message sent around the page by a member who is muted or may not reply. The message box was already hidden for them
+* Fixed the limit on wrong passwords in the mobile app, which many tries sent at once, or a made-up address on a site behind a proxy, could pass. One account tried from many addresses waits now too, and its member still signs in through the website (WebSocket version)
+* Fixed the Mobile App page failing after an iPhone production build was uploaded to TestFlight, since 3.3.1 (WebSocket version)
+* Fixed message notifications staying on an iPhone after the conversation was read on another device or the message was deleted. The app needs to be built again (WebSocket version)
+* Added calls on Android to the mobile app of Poly Community: they ring on a member's phone with the app closed, from the website's own Firebase project (WebSocket version)
+* Fixed **Answer** on the notification of a call on Android, which took the call without opening its screen. The app needs to be built again (WebSocket version)
+* The **Mobile App** page, its Devices list and the notice in WordPress admin now also tell when a newer app is out for Android alone (WebSocket version)
+* Fixed the mobile app on Android leaving a large white space above the keyboard now and then, such as on the login screen. Apps already installed get it with this update (WebSocket version)
+* Fixed call reactions being drawn with the device's own emoji: they now use the emoji set chosen in the settings, as the chat does (WebSocket version)
+* Fixed a reaction on a member's avatar in a group audio chat looking squashed (WebSocket version)
 
 = 3.3.5 - 3.3.6 =
 * What is new in 3.3.6, with pictures: [Better Messages 3.3.6: Call Reactions, Recording on Your Computer and Words Held for Review](https://www.better-messages.com/blog/better-messages-3-3-6-call-reactions-recording-words-held-for-review/)
