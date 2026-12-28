@@ -6,7 +6,11 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
     class Better_Messages_Rest_Api
     {
 
+        const UNREAD_THREADS_BATCH = 50;
+
         private $temp_id_locks = array();
+
+        private $unread_threads_left = 0;
 
         public static function instance()
         {
@@ -522,6 +526,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 }
             }
 
+            if( $request->get_param('profile') && $current_user_id !== 0 && Better_Messages()->websocket ) {
+                $return['profile'] = Better_Messages()->functions->build_ws_profile( $current_user_id );
+            }
+
             return $return;
         }
 
@@ -653,19 +661,25 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 if( count( $missedThreads ) > 0 ){
                     $return['missedThreads'] = $missedThreads;
                 }
-
-                $unloadedThreads = $this->check_unloaded_threads($current_user_id, $clientThreads);
-            } else {
-                $unloadedThreads = $this->check_unloaded_threads($current_user_id, []);
             }
 
-            if( count( $unloadedThreads ) > 0 ){
+            $askedThreads = $clientThreads;
+            $foundThreads = 0;
+
+            do {
+                $unloadedThreads = $this->check_unloaded_threads($current_user_id, $askedThreads);
+
+                if( count( $unloadedThreads ) === 0 ) break;
+
                 $getUnloadedThreads = $this->get_threads($unloadedThreads);
 
                 $return['threads'] = array_merge($return['threads'], $getUnloadedThreads['threads']);
                 $return['users'] = array_merge($return['users'], $getUnloadedThreads['users']);
                 $return['messages'] = array_merge($return['messages'], $getUnloadedThreads['messages']);
-            }
+
+                $askedThreads  = array_merge( $askedThreads, $unloadedThreads );
+                $foundThreads += count( $getUnloadedThreads['threads'] );
+            } while( $this->unread_threads_left > 0 && $foundThreads < self::UNREAD_THREADS_BATCH / 2 );
 
             if( $lastClient > 0 ) {
                 $return['deletedMessages'] = $this->get_deleted_messages( $lastClient, $current_user_id );
@@ -694,6 +708,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 }
             }
 
+            if( $this->unread_threads_left > 0 ){
+                $return['unreadLeft'] = $this->unread_threads_left;
+            }
+
             $return['currentTime'] = $time;
 
             if ( Better_Messages()->realtime ) {
@@ -719,12 +737,47 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             $members   = array_unique( $members );
             sort( $members, SORT_STRING );
 
-            return Better_Messages()->functions->with_lock( 'new_conversation|' . implode( '|', $members ), function () use ( $request ) {
-                return $this->create_thread_from_request( $request );
-            } );
+            $attempt = $request->get_param( 'attempt' );
+            $attempt = is_string( $attempt ) && preg_match( '/^[A-Za-z0-9-]{16,64}$/', $attempt )
+                ? 'bm_new_thread_' . Better_Messages()->functions->get_current_user_id() . '_' . $attempt : '';
+
+            return Better_Messages()->functions->with_lock( 'new_conversation|' . implode( '|', $members ), function () use ( $request, $attempt ) {
+                $sent = '' !== $attempt ? $this->sent_by_attempt( $attempt ) : null;
+
+                return $sent ? $this->new_thread_answer( $sent ) : $this->create_thread_from_request( $request, $attempt );
+            }, 10, '' !== $attempt );
         }
 
-        private function create_thread_from_request( WP_REST_Request $request ){
+        private function sent_by_attempt( $attempt ){
+            $sent = get_transient( $attempt );
+
+            if ( ! is_array( $sent ) || empty( $sent['thread_id'] ) || empty( $sent['message_id'] ) ) {
+                return null;
+            }
+
+            $message = Better_Messages()->functions->get_message( (int) $sent['message_id'] );
+
+            return $message && (int) $message->thread_id === (int) $sent['thread_id']
+                && Better_Messages()->functions->is_thread_participant( Better_Messages()->functions->get_current_user_id(), (int) $sent['thread_id'] ) ? $sent : null;
+        }
+
+        private function new_thread_answer( array $sent ){
+            $result = array(
+                'result'     => true,
+                'thread_id'  => $sent['thread_id'],
+                'message_id' => $sent['message_id']
+            );
+
+            $thread_data = $this->get_threads( [ (int) $sent['thread_id'] ] );
+
+            if( isset( $thread_data['threads'] ) )  $result['threads']  = $thread_data['threads'];
+            if( isset( $thread_data['users'] ) )    $result['users']    = $thread_data['users'];
+            if( isset( $thread_data['messages'] ) ) $result['messages'] = $thread_data['messages'];
+
+            return $result;
+        }
+
+        private function create_thread_from_request( WP_REST_Request $request, $attempt = '' ){
             $recipients = (array) $request->get_param( 'recipients');
 
             $e2e_init = apply_filters( 'better_messages_new_thread_e2e_init', null, $request, $recipients );
@@ -733,6 +786,14 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $subject = $e2e_init['subject'];
                 $content = $e2e_init['content'];
             } else {
+                if ( rest_sanitize_boolean( $request->get_param( 'e2e' ) ) && is_string( $request->get_param( 'message' ) )
+                    && preg_match( '/^e2e:(?:k[1-9][0-9]{0,5}\.)?[A-Za-z0-9+\/=]+$/', $request->get_param( 'message' ) ) ) {
+                    return [
+                        'result' => false,
+                        'errors' => [ _x( 'This message was encrypted, which this site no longer does. Please reload the page and try again.', 'E2E Encryption', 'bp-better-messages' ) ]
+                    ];
+                }
+
                 $subject = sanitize_text_field( $request->get_param( 'subject') );
                 $content = Better_Messages()->functions->filter_message_content( $request->get_param('message') );
             }
@@ -743,12 +804,24 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $uploaded_files = false;
             }
 
+            if ( $uploaded_files && apply_filters( 'better_messages_ensure_file_is_not_from_other_gallery', true ) ) {
+                foreach ( $uploaded_files as $file_id ) {
+                    if ( ! Better_Messages()->functions->is_file_for_new_conversation( $file_id, Better_Messages()->functions->get_current_user_id() ) ) {
+                        return [
+                            'result' => false,
+                            'errors' => [ 'files_gone' => _x( 'Some of the files are no longer on the site. Please attach them again.', 'Rest API Error', 'bp-better-messages' ) ]
+                        ];
+                    }
+                }
+            }
+
             $args = array(
                 'subject'       => $subject,
                 'content'       => $content,
                 'recipients'    => $recipients,
                 'return'        => 'both',
                 'new_thread'    => true,
+                'temp_id'       => is_string( $request->get_param( 'temp_id' ) ) ? sanitize_text_field( $request->get_param( 'temp_id' ) ) : '',
                 'error_type'    => 'wp_error',
                 'append_thread' => false
             );
@@ -789,19 +862,18 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             } else {
                 $sent = apply_filters( 'better_messages_new_thread_after_create', $sent, $request, $current_user_id );
 
-                $result = array(
-                    'result'     => true,
-                    'thread_id'  => $sent['thread_id'],
-                    'message_id' => $sent['message_id']
-                );
+                if ( is_wp_error( $sent ) ) {
+                    return array(
+                        'result' => false,
+                        'errors' => array( $sent->get_error_message() )
+                    );
+                }
 
-                $thread_data = $this->get_threads( [ (int) $sent['thread_id'] ] );
+                if ( '' !== $attempt ) {
+                    set_transient( $attempt, array( 'thread_id' => (int) $sent['thread_id'], 'message_id' => (int) $sent['message_id'] ), DAY_IN_SECONDS );
+                }
 
-                if( isset( $thread_data['threads'] ) )  $result['threads']  = $thread_data['threads'];
-                if( isset( $thread_data['users'] ) )    $result['users']    = $thread_data['users'];
-                if( isset( $thread_data['messages'] ) ) $result['messages'] = $thread_data['messages'];
-
-                return $result;
+                return $this->new_thread_answer( $sent );
             }
         }
 
@@ -828,10 +900,25 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             $uniqueKeyParam = $request->get_param('uniqueKey');
             $uniqueKey = $uniqueKeyParam !== null ? trim( sanitize_text_field( urldecode( $request->get_param('uniqueKey') ) ) ) : '';
 
+            $refusal = $create ? apply_filters( 'better_messages_private_thread_refusal', null, $user_id, Better_Messages()->functions->get_current_user_id() ) : null;
+
+            if( $refusal && $uniqueKey !== '' && Better_Messages()->functions->find_unique_conversation_id( [ Better_Messages()->functions->get_current_user_id(), $user_id ], $uniqueKey ) ){
+                $refusal = null;
+            }
+
+            if( $refusal ) $create = false;
+
             if( empty( $uniqueKey ) ){
                 $result = Better_Messages()->functions->get_pm_thread_id( $user_id, Better_Messages()->functions->get_current_user_id(), $create, $subject );
             } else {
                 $result = Better_Messages()->functions->get_unique_pm_thread_id( $uniqueKey, $user_id, Better_Messages()->functions->get_current_user_id(), $create, $subject );
+            }
+
+            if( $refusal && $result['result'] === 'new_thread' ){
+                $result = [
+                    'result' => 'not_allowed',
+                    'errors' => [ $refusal ]
+                ];
             }
 
             $result = apply_filters( 'better_messages_private_thread_result', $result, $user_id, Better_Messages()->functions->get_current_user_id() );
@@ -893,6 +980,15 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                         } else {
                             $errors[] = _x('You are not allowed to delete message of super moderator.', 'Rest API Error', 'bp-better-messages');
                         }
+                    }
+                }
+
+                if( $canDelete && $message->sender_id !== $user_id && true === $request->get_param( 'returnPaid' ) ){
+                    $returned = Better_Messages_Points_Agreements::give_back( $message_id );
+
+                    if( is_wp_error( $returned ) ){
+                        $errors[]  = $returned->get_error_message();
+                        $canDelete = false;
                     }
                 }
 
@@ -1331,6 +1427,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 );
             }
 
+            if( Better_Messages()->hooks->is_view_restricted( $current_user_id ) ) {
+                return new WP_Error( 'rest_forbidden', Better_Messages()->settings['restrictViewMessagesMessage'], array( 'status' => 403 ) );
+            }
+
             $forward_error = apply_filters( 'better_messages_can_forward_message', null, $original_message, $current_user_id );
             if ( is_wp_error( $forward_error ) ) {
                 return $forward_error;
@@ -1431,6 +1531,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     'return'       => 'message_id',
                     'error_type'   => 'wp_error',
                     'meta_data'    => $meta_data,
+                    'points_files' => ! empty( $attachment_ids ),
                 );
 
                 $this->apply_temp_id( $args, $temp_id, $temp_time );
@@ -1516,6 +1617,14 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 );
             }
 
+            if ( class_exists( 'Better_Messages_E2E_Encryption' ) && Better_Messages_E2E_Encryption::is_read_only( $thread_id ) ) {
+                return new WP_Error(
+                    'rest_forbidden',
+                    Better_Messages_E2E_Encryption::read_only_message(),
+                    array( 'status' => rest_authorization_required_code() )
+                );
+            }
+
             if ( class_exists( 'Better_Messages_E2E_Encryption' )
                 && Better_Messages_E2E_Encryption::is_e2e_thread( $thread_id )
                 && ! Better_Messages_E2E_Encryption::is_valid_e2e_ciphertext( $content )
@@ -1524,6 +1633,17 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     'rest_forbidden',
                     _x( 'Messages in encrypted conversations must be encrypted. Please reload the page and try again.', 'E2E Encryption', 'bp-better-messages' ),
                     array( 'status' => 400 )
+                );
+            }
+
+            if ( class_exists( 'Better_Messages_E2E_Encryption' )
+                && Better_Messages_E2E_Encryption::is_e2e_thread( $thread_id )
+                && Better_Messages_E2E_Encryption::is_under_another_key( $thread_id, $content )
+            ) {
+                return new WP_Error(
+                    Better_Messages_E2E_Encryption::OLD_KEY,
+                    _x( 'Messages in encrypted conversations must be encrypted. Please reload the page and try again.', 'E2E Encryption', 'bp-better-messages' ),
+                    array( 'status' => 409 )
                 );
             }
 
@@ -1890,6 +2010,12 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 Better_Messages_Files()->prime_messages( wp_list_pluck( $messages, 'id' ) );
             }
 
+            Better_Messages_Points_Reading::ahead( $messages, [ $current_user_id ] );
+
+            if ( function_exists( 'Better_Messages_Locked' ) ) {
+                Better_Messages_Locked()->ahead( wp_list_pluck( $messages, 'id' ), $current_user_id );
+            }
+
             $user_ids   = [];
             $thread_ids = [];
 
@@ -2054,6 +2180,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     ", $user_id);
 
             $results = $wpdb->get_results( $sql, ARRAY_A );
+
+            $this->unread_threads_left = max( 0, count( $results ) - self::UNREAD_THREADS_BATCH );
+
+            $results = array_slice( $results, 0, self::UNREAD_THREADS_BATCH );
 
             $unloaded_unread_count = count( $results );
 
@@ -2544,6 +2674,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             $prevent_voice_messages = Better_Messages()->functions->is_valid_user_id( $current_user_id ) && Better_Messages()->functions->role_list_restricts( 'restrictVoiceMessages', $current_user_id );
             $prevent_video_messages = Better_Messages()->functions->is_valid_user_id( $current_user_id ) && Better_Messages()->functions->role_list_restricts( 'restrictVideoMessages', $current_user_id );
 
+            if( function_exists( 'Better_Messages_Planned_Calls' ) ){
+                Better_Messages_Planned_Calls()->prime( wp_list_pluck( $get_threads, 'thread_id' ) );
+            }
+
             if( $personal_data ){
                 $restricted_batch = array();
 
@@ -2552,6 +2686,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 }
 
                 Better_Messages()->moderation->expect_restricted_users( $restricted_batch, (int) $current_user_id );
+
+                if( class_exists( 'Better_Messages_Points_Agreements', false ) ){
+                    Better_Messages_Points_Agreements::ahead( $restricted_batch, (int) $current_user_id );
+                }
             }
 
             foreach ( $get_threads as $thread ){
@@ -2561,7 +2699,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     'type'    => $thread->type
                 ], 'bm_messages');
 
-                $thread->subject = Better_Messages()->encryption->open_subject( $thread->subject, $thread->thread_id );
+                $title_held      = Better_Messages()->moderation->is_title_held( (int) $thread->thread_id, $personal_data ? (int) $current_user_id : 0 );
+                $thread->subject = $title_held ? '' : Better_Messages()->encryption->open_subject( $thread->subject, $thread->thread_id );
 
                 $admin_access = false;
 
@@ -2596,7 +2735,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
 
                 foreach ( array_slice($_all_user_ids, 0, 10) as $user_id ){ $user_ids[] = $user_id; }
 
-                $title    = Better_Messages()->functions->get_thread_title( $thread->thread_id );
+                $title    = $title_held ? '' : Better_Messages()->functions->get_thread_title( $thread->thread_id );
                 $image    = Better_Messages()->functions->get_thread_image( $thread->thread_id );
                 $url      = Better_Messages()->functions->get_thread_url( $thread->thread_id );
 
@@ -2723,7 +2862,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
 
                 $threads[] = $thread_item;
 
-                if( $fetch_messages ) {
+                if( $fetch_messages && Better_Messages()->functions->can_read_chat_messages( $thread->thread_id, $current_user_id ) ) {
                     $get_messages = $this->get_messages($thread->thread_id, [], $added_users, 20);
 
                     $messages = array_merge( $messages, $get_messages['messages'] );
@@ -2869,7 +3008,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     'type'    => $thread->type
                 ], 'bm_messages');
 
-                $thread->subject = Better_Messages()->encryption->open_subject( $thread->subject, $thread->thread_id );
+                $title_held      = Better_Messages()->moderation->is_title_held( (int) $thread->thread_id, (int) $current_user_id );
+                $thread->subject = $title_held ? '' : Better_Messages()->encryption->open_subject( $thread->subject, $thread->thread_id );
 
                 $recipients = Better_Messages()->functions->get_recipients( $thread->thread_id );
 
@@ -2888,7 +3028,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     $user_ids[] = $user_id;
                 }
 
-                $title       = Better_Messages()->functions->get_thread_title( $thread->thread_id );
+                $title       = $title_held ? '' : Better_Messages()->functions->get_thread_title( $thread->thread_id );
                 $image       = Better_Messages()->functions->get_thread_image( $thread->thread_id );
 
                 if( ! $image && $thread_type === 'chat-room' ){
@@ -2940,7 +3080,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             global $bp_better_messages_restrict_send_message;
 
             if( is_array( $bp_better_messages_restrict_send_message ) && count( $bp_better_messages_restrict_send_message ) > 0 ){
-                return array_values( $bp_better_messages_restrict_send_message );
+                return Better_Messages()->functions->reply_reasons( $bp_better_messages_restrict_send_message );
             }
 
             return [ _x( 'Sorry, you are not allowed to reply into this conversation', 'Rest API Error', 'bp-better-messages' ) ];

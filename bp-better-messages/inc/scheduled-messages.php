@@ -410,6 +410,13 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
 
                 if ( (int) $reply_to > 0 ) {
                     $clean['reply_to'] = (int) $reply_to;
+                    $meta['reply_to']  = (int) $reply_to;
+
+                    $quote = Better_Messages_Message_Quotes()->take( $meta, (int) $thread_id, Better_Messages()->functions->get_current_user_id() );
+
+                    if ( $quote && $quote[0] === Better_Messages_Message_Quotes::META ) {
+                        $clean['reply_quote'] = array( 'text' => $this->seal( $quote[1]['text'], $thread_id ), 'at' => $quote[1]['at'] );
+                    }
                 }
             }
 
@@ -470,6 +477,24 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
 
         private function open( $content, $thread_id ) {
             return (string) Better_Messages()->encryption->open_message( (string) $content, (int) $thread_id );
+        }
+
+        private function reply_quote( $meta, $thread_id ) {
+            if ( empty( $meta['reply_quote']['text'] ) || ! is_string( $meta['reply_quote']['text'] ) ) {
+                return null;
+            }
+
+            return array( 'text' => $this->open( $meta['reply_quote']['text'], $thread_id ), 'at' => (int) ( $meta['reply_quote']['at'] ?? 0 ) );
+        }
+
+        private function agree( $thread_id, $content, $meta, $files ) {
+            if ( ! class_exists( 'Better_Messages_Points_Agreements', false ) || ! Better_Messages_Points_Agreements::active() ) {
+                return null;
+            }
+
+            return Better_Messages_Points_Agreements::review( $thread_id, array(), Better_Messages_Points_Agreements::consent(),
+                Better_Messages_Points_AI_Replies::asked( $content, isset( $meta['reply_to'] ) ? (int) $meta['reply_to'] : 0, $thread_id ),
+                ! empty( $files ) && ! in_array( isset( $meta['kind'] ) ? $meta['kind'] : '', array( 'voice', 'video' ), true ) );
         }
 
         public function rest_schedule( WP_REST_Request $request ) {
@@ -561,6 +586,16 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
 
             if ( is_wp_error( $check ) ) {
                 return $check;
+            }
+
+            $agreed = $this->agree( $thread_id, $content, $meta, $files );
+
+            if ( is_wp_error( $agreed ) ) {
+                return $agreed;
+            }
+
+            if ( null !== $agreed ) {
+                $meta['points_agreed'] = $agreed;
             }
 
             $now = time();
@@ -708,6 +743,12 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
 
             if ( ! empty( $meta['reply_to'] ) ) {
                 $map['reply_to'] = (int) $meta['reply_to'];
+            }
+
+            $quote = $this->reply_quote( $meta, $row->thread_id );
+
+            if ( $quote ) {
+                $map['reply_quote'] = $quote;
             }
 
             if ( ! empty( $meta['location'] ) ) {
@@ -868,6 +909,21 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
             }
 
             $update['message'] = $this->seal( $content, $thread_id );
+
+            $meta = $this->row_meta( $row );
+
+            if ( class_exists( 'Better_Messages_Points_Agreements', false ) && ( ! isset( $meta['points_agreed'] ) || Better_Messages_Points_Agreements::consent() !== '' ) ) {
+                $agreed = $this->agree( $thread_id, $content, $meta, $files );
+
+                if ( is_wp_error( $agreed ) ) {
+                    return $agreed;
+                }
+
+                if ( null !== $agreed ) {
+                    $meta['points_agreed'] = $agreed;
+                    $update['meta']        = wp_json_encode( $meta );
+                }
+            }
 
             $claimed = $wpdb->update( $this->table(), $update, array( 'id' => (int) $row->id, 'status' => $row->status ) );
 
@@ -1156,7 +1212,8 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
 
                 $meta                 = $this->row_meta( $row );
                 $meta['scheduled_id'] = (int) $row->id;
-                unset( $meta['kind'], $meta['cache'] );
+                $agreed               = (int) ( $meta['points_agreed'] ?? 0 );
+                unset( $meta['kind'], $meta['cache'], $meta['points_agreed'] );
 
                 if ( $media ) {
                     if ( empty( $files ) || ! $this->voice_available() ) {
@@ -1180,6 +1237,8 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
                     }
                 }
 
+                $meta['reply_quote'] = $this->reply_quote( $meta, $thread_id );
+
                 $args = array(
                     'sender_id'    => $user_id,
                     'content'      => $content,
@@ -1189,21 +1248,24 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
                     'group_thread' => ! empty( $group_id ),
                     'error_type'   => 'wp_error',
                     'meta_data'    => $meta,
+                    'reply_quote_checked' => true,
                 );
 
                 if ( ! empty( $files ) && ! $media ) {
                     $args['attachments'] = $files;
                 }
 
+                $args['points_agreed'] = $agreed;
+
                 $errors = array();
 
                 Better_Messages()->functions->before_message_send_filter( $args, $errors );
 
                 if ( ! empty( $errors ) ) {
-                    $keys    = array_keys( $errors );
-                    $passing = count( $errors ) === 1 && in_array( (string) $keys[0], array( 'restrictRateLimitReply' ), true );
+                    $keys = array_keys( $errors );
+                    $why = count( $errors ) === 1 ? array( 'restrictRateLimitReply' => 'rate_limit', 'chat_minutes_unread' => 'points_unavailable' )[ $keys[0] ] ?? '' : '';
 
-                    return $refuse( $passing ? 'rate_limit' : 'refused', (string) reset( $errors ), $passing );
+                    return $refuse( $why ? $why : 'refused', (string) reset( $errors ), '' !== $why );
                 }
 
                 foreach ( $files as $file_id ) {
@@ -1215,6 +1277,12 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
 
                 if ( is_wp_error( $message_id ) || ! $message_id ) {
                     $this->claim_files( $files, (int) $row->id );
+
+                    $why = is_wp_error( $message_id ) ? (string) $message_id->get_error_code() : '';
+
+                    if ( strpos( $why, 'points_' ) === 0 ) {
+                        return $refuse( $why, $message_id->get_error_message(), $why === 'points_unavailable' );
+                    }
 
                     return $refuse( 'refused', is_wp_error( $message_id ) ? $message_id->get_error_message() : _x( 'Sorry, the message could not be sent', 'Scheduled messages', 'bp-better-messages' ) );
                 }

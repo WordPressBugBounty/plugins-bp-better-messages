@@ -145,6 +145,7 @@ if ( ! class_exists( 'Better_Messages_Offers' ) ) {
                 'text'         => sanitize_text_field( (string) ( $offer['text'] ?? '' ) ),
                 'on'           => $on,
                 'bars'         => $bars,
+                'place'        => ( $offer['place'] ?? '' ) === 'last' ? 'last' : 'first',
                 'settings_url' => esc_url_raw( (string) ( $offer['settings_url'] ?? '' ), array( 'http', 'https' ) ),
                 'enable'       => $enable,
                 'dismiss'      => $dismiss,

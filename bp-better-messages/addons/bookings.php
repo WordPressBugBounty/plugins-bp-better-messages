@@ -22,10 +22,11 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
         const META_STATE = 'booking_state';
 
         const SETTINGS = array(
-            'amelia'        => 'bookingsAmelia',
-            'latepoint'     => 'bookingsLatePoint',
-            'fluentbooking' => 'bookingsFluentBooking',
-            'ssa'           => 'bookingsSSA',
+            'amelia'            => 'bookingsAmelia',
+            'latepoint'         => 'bookingsLatePoint',
+            'fluentbooking'     => 'bookingsFluentBooking',
+            'ssa'               => 'bookingsSSA',
+            'wordplus-bookings' => 'bookingsWordPlus',
         );
 
         const SYSTEM_TYPES = array( 'booking_rescheduled', 'booking_cancelled', 'booking_approved', 'booking_rejected' );
@@ -87,8 +88,9 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
         public function register_links()
         {
             wordplus_bookings()->register_link( self::LINK_CHAT, array(
-                'label' => _x( 'The link to the conversation of this booking', 'Bookings', 'bp-better-messages' ),
-                'url'   => array( $this, 'chat_url' ),
+                'label'  => _x( 'The link to the conversation of this booking', 'Bookings', 'bp-better-messages' ),
+                'url'    => array( $this, 'chat_url' ),
+                'button' => array( $this, 'chat_button' ),
             ) );
 
             wordplus_bookings()->register_link( self::LINK_CALL, array(
@@ -101,6 +103,7 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
                     'label'    => _x( 'Video call', 'Bookings (the place of a booking)', 'bp-better-messages' ),
                     'url'      => array( $this, 'meeting_url' ),
                     'personal' => array( $this, 'call_url' ),
+                    'ready'    => array( $this, 'meeting_ready' ),
                 ) );
             }
         }
@@ -671,6 +674,17 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
             return $error;
         }
 
+        public function meeting_ready( $booking = null )
+        {
+            if ( is_array( $booking ) ) {
+                return $this->calls_available( $booking );
+            }
+
+            $settings = Better_Messages()->settings;
+
+            return class_exists( 'Better_Messages_Calls' ) && ( ( $settings['videoCalls'] ?? '0' ) === '1' || ( $settings['groupCallsBookings'] ?? '0' ) === '1' );
+        }
+
         private function calls_available( array $booking )
         {
             if ( ! class_exists( 'Better_Messages_Calls' ) || WordPlus_SDK_Bookings::is_closed( $booking ) ) {
@@ -1086,17 +1100,26 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
                 return;
             }
 
+            echo '<a class="' . esc_attr( trim( 'bm-booking-chat-link ' . $classes ) ) . '" href="' . esc_url( $url ) . '">' . esc_html( $this->message_label( $booking, $recipient ) ) . '</a>';
+        }
+
+        public function chat_button( array $booking, $recipient )
+        {
+            return $this->is_group( $booking ) && ! $this->group_chats_on() ? '' : $this->message_label( $booking, $recipient );
+        }
+
+        private function message_label( array $booking, $recipient )
+        {
             $other = 'staff' === $recipient ? ( $booking['customers'] ?? array() ) : ( $booking['staff'] ?? array() );
             $name  = '';
 
             if ( ! $this->is_group( $booking ) && 1 === count( $other ) && ( 'staff' === $recipient || (int) ( $other[0]['user_id'] ?? 0 ) > 0 ) ) {
                 $name = trim( (string) ( $other[0]['name'] ?? '' ) );
             }
-            $label = '' !== $name
+
+            return '' !== $name
                 ? sprintf( _x( 'Message %s', 'Bookings (button on a booking page)', 'bp-better-messages' ), $name )
                 : _x( 'Message', 'Bookings (button on a booking page)', 'bp-better-messages' );
-
-            echo '<a class="' . esc_attr( trim( 'bm-booking-chat-link ' . $classes ) ) . '" href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a>';
         }
 
         public function email_recipients_where( $where )

@@ -779,12 +779,17 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
 
             do_action( 'wordplus_site_refused', $ask, $state );
 
-            return self::refusal( (string) $ask['part'], (string) $ask['service'] );
+            return self::refusal( (string) $ask['part'], (string) $ask['service'], self::untold( $state ) );
         }
 
-        public static function refusal( $part = '', $service = '' )
+        private static function untold( array $state )
         {
-            return new WP_Error( 'wordplus_staging_copy', self::words( $part ), array( 'status' => 409, 'copy' => true, 'part' => (string) $part, 'service' => (string) $service ) );
+            return in_array( $state['why'], array( 'unreadable', 'unmade' ), true );
+        }
+
+        public static function refusal( $part = '', $service = '', $unread = false )
+        {
+            return new WP_Error( 'wordplus_staging_copy', self::words( $part ), array( 'status' => 409, 'copy' => true, 'part' => (string) $part, 'service' => (string) $service ) + ( $unread ? array( 'unread' => true ) : array() ) );
         }
 
         public static function words( $part )
@@ -835,7 +840,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
 
             $this->held[ $why ] = ( isset( $this->held[ $why ] ) ? $this->held[ $why ] : 0 ) + 1;
 
-            $refusal = self::refusal( 'people', 'a-person' );
+            $refusal = self::refusal( 'people', 'a-person', self::untold( $state ) );
 
             return new WP_Error( $refusal->get_error_code(), $refusal->get_error_message(), array_merge( (array) $refusal->get_error_data(), array( 'held' => true, 'instead' => $this->instead() ) ) );
         }

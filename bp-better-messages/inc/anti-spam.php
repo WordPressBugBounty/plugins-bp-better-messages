@@ -54,7 +54,7 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
             add_action( 'better_messages_before_message_edit', array( $this, 'before_message_edit' ), 50, 2 );
             add_action( 'better_messages_before_subject_change', array( $this, 'before_subject_change' ), 50, 2 );
             add_action( 'better_messages_before_add_participants', array( $this, 'before_add_participants' ), 50, 2 );
-            add_filter( 'better_messages_call_create_custom_error', array( $this, 'before_call' ), 50, 2 );
+            add_filter( 'better_messages_call_create_custom_error', array( $this, 'before_call' ), 50, 5 );
 
             add_action( 'better_messages_message_sent', array( $this, 'message_saved' ), 5 );
             add_action( 'better_messages_message_pending', array( $this, 'message_saved' ), 5 );
@@ -657,6 +657,7 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
                 case 'first_contact':     return _x( 'Wrote first to someone new, as a new account', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'blocked_words':     return _x( 'Used words from the blocked list', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'held_words':        return _x( 'Used words held for review', 'Spam Protection (WP Admin)', 'bp-better-messages' );
+                case 'locked_words':      return _x( 'What a locked message hides has words held for review', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'ai_spam':           return _x( 'AI moderation found spam or a scam', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'reports':           return _x( 'Reported by members', 'Spam Protection (WP Admin)', 'bp-better-messages' );
                 case 'blocks':            return _x( 'Blocked by several members', 'Spam Protection (WP Admin)', 'bp-better-messages' );
@@ -951,6 +952,7 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
             $id        = (int) $message->id;
             $thread_id = (int) $message->thread_id;
 
+            Better_Messages()->functions->update_message_meta( $id, self::HIDDEN_META, array( 'at' => time(), 'by' => array_values( $reporters ) ) );
             $wpdb->update( bm_get_table( 'messages' ), array( 'is_pending' => 1 ), array( 'id' => $id ), array( '%d' ), array( '%d' ) );
 
             $wpdb->query( $wpdb->prepare(
@@ -963,7 +965,6 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
                 $id
             ) );
 
-            Better_Messages()->functions->update_message_meta( $id, self::HIDDEN_META, array( 'at' => time(), 'by' => array_values( $reporters ) ) );
             Better_Messages()->functions->update_message_update_time( $id, false, true );
 
             if ( function_exists( 'Better_Messages_WebSocket' ) ) {
@@ -1140,9 +1141,9 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam' ) ):
             $this->apply( $decision, 'add', $args, $errors );
         }
 
-        public function before_call( $error, $thread_id )
+        public function before_call( $error, $thread_id, $caller_id = 0, $type = '', $again = false )
         {
-            if ( ! empty( $error ) ) {
+            if ( ! empty( $error ) || $again ) {
                 return $error;
             }
 

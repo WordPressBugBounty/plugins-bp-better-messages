@@ -129,7 +129,7 @@ if ( !class_exists( 'Better_Messages_Reactions' ) ){
                 );
             }
 
-            if( ! Better_Messages()->functions->check_access( $thread_id ) ){
+            if( ! Better_Messages()->functions->check_access( $thread_id ) || ! Better_Messages()->functions->can_read_chat_messages( $thread_id, $user_id ) ){
                 return new WP_Error(
                     'rest_forbidden',
                     _x( 'Sorry, you have no access to this conversation', 'Rest API Error', 'bp-better-messages' ),

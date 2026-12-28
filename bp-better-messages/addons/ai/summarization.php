@@ -69,6 +69,10 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                     return new \WP_Error( 'bot_not_enabled', __( 'Summarization is not enabled for this bot', 'bp-better-messages' ) );
                 }
 
+                if ( ! $this->is_bot_in_thread( $sanitized['botId'], $thread_id ) ) {
+                    return $this->bot_not_in_thread();
+                }
+
                 Better_Messages()->functions->update_thread_meta( $thread_id, 'ai_summarization', wp_json_encode( $sanitized ) );
             }
 
@@ -123,10 +127,26 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                     return new \WP_Error( 'bot_not_enabled', __( 'Digest is not enabled for this bot', 'bp-better-messages' ) );
                 }
 
+                if ( ! $this->is_bot_in_thread( $sanitized['botId'], $thread_id ) ) {
+                    return $this->bot_not_in_thread();
+                }
+
                 Better_Messages()->functions->update_thread_meta( $thread_id, 'ai_digest_config', wp_json_encode( $sanitized ) );
             }
 
             return $sanitized;
+        }
+
+        private function is_bot_in_thread( $bot_id, $thread_id )
+        {
+            $bot_user = Better_Messages()->ai->get_bot_user( $bot_id );
+
+            return $bot_user && Better_Messages()->functions->is_thread_participant( -1 * absint( $bot_user->id ), $thread_id, true );
+        }
+
+        private function bot_not_in_thread()
+        {
+            return new \WP_Error( 'bot_not_in_thread', __( 'This bot is not in the conversation', 'bp-better-messages' ), array( 'status' => 400 ) );
         }
 
         public function rest_api_init()
@@ -274,6 +294,11 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                 return new \WP_Error( 'not_enabled', __( 'Summarization is not enabled for this bot', 'bp-better-messages' ), array( 'status' => 400 ) );
             }
 
+            if ( ! $this->is_bot_in_thread( $bot_id, $thread_id ) ) {
+                delete_transient( $lock_key );
+                return $this->bot_not_in_thread();
+            }
+
             $provider_id = ! empty( $bot_settings['provider'] ) ? $bot_settings['provider'] : 'openai';
             $api_key = ! empty( $bot_settings['apiKey'] ) || Better_Messages_AI_Provider_Factory::has_key( $provider_id, $bot_id );
 
@@ -302,6 +327,12 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                     ? __( 'No new messages to summarize', 'bp-better-messages' )
                     : __( 'Not enough new messages to summarize (minimum 3)', 'bp-better-messages' );
                 return new \WP_Error( 'insufficient_messages', $error_msg, array( 'status' => 400 ) );
+            }
+
+            list( $thread_messages, $left_out ) = $this->messages_since_summary( $thread_id );
+            if ( $left_out && count( $thread_messages ) < 3 ) {
+                delete_transient( $lock_key );
+                return new \WP_Error( 'insufficient_messages', __( 'Not enough new messages to summarize (minimum 3)', 'bp-better-messages' ) . '. ' . self::left_out(), array( 'status' => 400 ) );
             }
 
             $this->send_json_and_close( array( 'success' => true ) );
@@ -389,6 +420,11 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
             if ( ( $bot_settings['digestEnabled'] ?? '0' ) !== '1' ) {
                 delete_transient( $lock_key );
                 return new \WP_Error( 'not_enabled', __( 'Digest is not enabled for this bot', 'bp-better-messages' ), array( 'status' => 400 ) );
+            }
+
+            if ( ! $this->is_bot_in_thread( $bot_id, $thread_id ) ) {
+                delete_transient( $lock_key );
+                return $this->bot_not_in_thread();
             }
 
             $provider_id = ! empty( $bot_settings['provider'] ) ? $bot_settings['provider'] : 'openai';
@@ -512,6 +548,10 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                 return new \WP_Error( 'not_enabled', 'Summarization is not enabled for this bot' );
             }
 
+            if ( ! $this->is_bot_in_thread( $bot_id, $thread_id ) ) {
+                return $this->bot_not_in_thread();
+            }
+
             $bot_user = Better_Messages()->ai->get_bot_user( $bot_id );
 
             if ( ! $bot_user ) {
@@ -533,39 +573,12 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
                 return new \WP_Error( 'no_model', 'No model configured' );
             }
 
-            $last_summary_created_at = $this->get_last_summary_created_at( $thread_id );
-            $now = Better_Messages()->functions->get_microtime();
-
-            global $wpdb;
-            $messages_table = bm_get_table( 'messages' );
-
-            $where_after = $last_summary_created_at > 0
-                ? $wpdb->prepare( " AND created_at > %d", $last_summary_created_at )
-                : '';
-
-            $thread_messages = Better_Messages()->encryption->open_thread_rows( $wpdb->get_results( $wpdb->prepare(
-                "SELECT id, sender_id, message
-                FROM `{$messages_table}`
-                WHERE thread_id = %d
-                AND created_at <= %d
-                {$where_after}
-                ORDER BY `created_at` ASC",
-                $thread_id, $now
-            ) ), $thread_id );
-
-            if ( empty( $thread_messages ) ) {
-                return new \WP_Error( 'no_messages', 'No messages to summarize' );
-            }
-
-            $thread_messages = array_filter( $thread_messages, function ( $msg ) {
-                $content = trim( $msg->message );
-                if ( empty( $content ) ) return false;
-                if ( strpos( $content, '<!-- BM-SYSTEM-MESSAGE:' ) === 0 ) return false;
-                return true;
-            } );
+            list( $thread_messages, $left_out ) = $this->messages_since_summary( $thread_id );
 
             if ( count( $thread_messages ) < 3 ) {
-                return new \WP_Error( 'too_few_messages', 'Not enough messages to summarize (minimum 3)' );
+                return $left_out
+                    ? new \WP_Error( 'too_few_open_messages', 'Not enough messages to summarize that nobody has to pay for (minimum 3)' )
+                    : new \WP_Error( 'too_few_messages', 'Not enough messages to summarize (minimum 3)' );
             }
 
             $sender_names = $this->resolve_sender_names( $thread_messages );
@@ -609,6 +622,10 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
             }
 
             $content = '<!-- BM-AI -->' . $provider->convert_mention_placeholders( htmlentities( $summary_text ) );
+
+            if ( $left_out ) {
+                $content = rtrim( $content ) . "\n\n" . htmlentities( self::left_out() );
+            }
 
             $message_id = Better_Messages()->functions->new_message( array(
                 'sender_id'    => $bot_user_id,
@@ -675,6 +692,10 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
 
             if ( ( $bot_settings['digestEnabled'] ?? '0' ) !== '1' ) {
                 return new \WP_Error( 'not_enabled', 'Digest is not enabled for this bot' );
+            }
+
+            if ( ! $this->is_bot_in_thread( $bot_id, $thread_id ) ) {
+                return $this->bot_not_in_thread();
             }
 
             $bot_user = Better_Messages()->ai->get_bot_user( $bot_id );
@@ -1009,6 +1030,46 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
             return $result ? (int) $result : 0;
         }
 
+        private function messages_since_summary( $thread_id )
+        {
+            global $wpdb;
+
+            $messages_table  = bm_get_table( 'messages' );
+            $last_summary_at = $this->get_last_summary_created_at( $thread_id );
+
+            $where_after = $last_summary_at > 0
+                ? $wpdb->prepare( " AND created_at > %d", $last_summary_at )
+                : '';
+
+            $thread_messages = Better_Messages()->encryption->open_thread_rows( $wpdb->get_results( $wpdb->prepare(
+                "SELECT id, sender_id, message
+                FROM `{$messages_table}`
+                WHERE thread_id = %d
+                AND created_at <= %d
+                {$where_after}
+                ORDER BY `created_at` ASC",
+                $thread_id, Better_Messages()->functions->get_microtime()
+            ) ), $thread_id );
+
+            $thread_messages = array_filter( (array) $thread_messages, function ( $msg ) {
+                $content = trim( $msg->message );
+                if ( empty( $content ) ) return false;
+                if ( strpos( $content, '<!-- BM-SYSTEM-MESSAGE:' ) === 0 ) return false;
+                return true;
+            } );
+
+            $open = class_exists( 'Better_Messages_Points_Reading', false )
+                ? Better_Messages_Points_Reading::open_to_all( $thread_messages, $thread_id )
+                : $thread_messages;
+
+            return array( $open, count( $open ) < count( $thread_messages ) );
+        }
+
+        private static function left_out()
+        {
+            return _x( 'Messages that have to be paid for were left out.', 'Summary of a conversation', 'bp-better-messages' );
+        }
+
         private function count_messages_since_summary( $thread_id )
         {
             global $wpdb;
@@ -1038,6 +1099,8 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
             while ( ob_get_level() > 0 ) {
                 ob_end_clean();
             }
+
+            rest_send_cors_headers( null );
 
             header( 'Content-Type: application/json; charset=' . get_option( 'blog_charset' ) );
             header( 'Content-Length: ' . strlen( $json ) );
@@ -1073,6 +1136,11 @@ if ( ! class_exists( 'Better_Messages_AI_Summarization' ) ) {
             if ( is_wp_error( $error_message ) ) {
                 $error = $error_message;
                 $code  = (string) $error->get_error_code();
+
+                if ( in_array( $code, array( 'too_few_open_messages', 'bot_not_in_thread' ), true ) ) {
+                    return;
+                }
+
                 $kinds = array( 'no_api_key' => 'key', 'empty_summary' => 'empty', 'empty_digest' => 'empty', 'ai_unavailable' => 'request' );
 
                 if ( ( 0 === strpos( $code, 'wordplus_ai_' ) || isset( $kinds[ $code ] ) ) && ! empty( Better_Messages()->ai->failures ) ) {

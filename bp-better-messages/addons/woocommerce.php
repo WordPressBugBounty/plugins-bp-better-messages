@@ -1028,6 +1028,7 @@ if ( ! class_exists( 'Better_Messages_WooCommerce' ) ) {
                 'thread_id'       => $thread_id,
                 'content'         => $message_html,
                 'skip_moderation' => true,
+                'meta_data'       => array( 'bm_cart_snapshot' => 1 ),
             ) );
 
             if ( ! $result ) {

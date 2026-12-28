@@ -5,13 +5,13 @@ if ( ! isset( $GLOBALS['wordplus_sdk_copies'] ) || ! is_array( $GLOBALS['wordplu
     $GLOBALS['wordplus_sdk_copies'] = array();
 }
 
-$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.4.15';
+$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.6.0';
 
 if ( ! isset( $GLOBALS['wordplus_sdk_stamps'] ) || ! is_array( $GLOBALS['wordplus_sdk_stamps'] ) ) {
     $GLOBALS['wordplus_sdk_stamps'] = array();
 }
 
-$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1797755918;
+$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1798447347;
 
 if ( ! isset( $GLOBALS['wordplus_sdk_knows'] ) || ! is_array( $GLOBALS['wordplus_sdk_knows'] ) ) {
     $GLOBALS['wordplus_sdk_knows'] = array();
@@ -75,6 +75,7 @@ $GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
     'browsing'      => 'src/class-browsing.php',
     'forms'         => 'src/class-forms.php',
     'knowledge'     => 'src/class-knowledge.php',
+    'app-stores'    => 'src/class-app-stores.php',
 );
 
 if ( ! function_exists( 'wordplus_sdk_order_copies' ) ) {
@@ -325,6 +326,47 @@ if ( ! function_exists( 'wordplus_sdk_lacking' ) ) {
     }
 }
 
+if ( ! function_exists( 'wordplus_sdk_copy_of' ) ) {
+    function wordplus_sdk_copy_of( $part = 'WordPlus_SDK' ) {
+        $out  = array( 'folder' => '', 'version' => '', 'slug' => '', 'name' => '' );
+        $file = '';
+
+        if ( is_object( $part ) || class_exists( (string) $part, false ) ) {
+            $class = new ReflectionClass( $part );
+            $file  = (string) $class->getFileName();
+        }
+
+        if ( '' === $file ) {
+            return $out;
+        }
+
+        $within = function ( $folder ) use ( $file ) {
+            return '' !== $folder && 0 === strpos( str_replace( '\\', '/', $file ), rtrim( str_replace( '\\', '/', $folder ), '/' ) . '/' );
+        };
+
+        foreach ( isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? $GLOBALS['wordplus_sdk_copies'] : array() as $folder => $version ) {
+            if ( $within( (string) $folder ) && strlen( (string) $folder ) > strlen( $out['folder'] ) ) {
+                $out['folder']  = (string) $folder;
+                $out['version'] = (string) $version;
+            }
+        }
+
+        $longest = 0;
+
+        foreach ( isset( $GLOBALS['wordplus_sdk_products'] ) && is_array( $GLOBALS['wordplus_sdk_products'] ) ? $GLOBALS['wordplus_sdk_products'] : array() as $product ) {
+            $folder = empty( $product['file'] ) ? '' : dirname( (string) $product['file'] );
+
+            if ( $within( $folder ) && strlen( $folder ) > $longest ) {
+                $longest     = strlen( $folder );
+                $out['slug'] = (string) ( isset( $product['slug'] ) ? $product['slug'] : '' );
+                $out['name'] = (string) ( isset( $product['name'] ) ? $product['name'] : $out['slug'] );
+            }
+        }
+
+        return $out;
+    }
+}
+
 if ( ! function_exists( 'wordplus_sdk_register_theme' ) ) {
     function wordplus_sdk_register_theme( array $theme ) {
         if ( empty( $theme['slug'] ) ) {
@@ -357,12 +399,21 @@ if ( ! function_exists( 'wordplus_sdk_register_theme' ) ) {
 
         $file    = null;
         $version = '0';
+        $best    = array();
         $copies  = isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? $GLOBALS['wordplus_sdk_copies'] : array();
 
         foreach ( $copies as $path => $copy_version ) {
-            if ( version_compare( (string) $copy_version, $version, '>=' ) && is_readable( $path . '/src/class-theme-updater.php' ) ) {
-                $file    = $path . '/src/class-theme-updater.php';
-                $version = (string) $copy_version;
+            $than  = version_compare( (string) $copy_version, $version );
+            $knows = isset( $GLOBALS['wordplus_sdk_knows'][ $path ] ) && is_array( $GLOBALS['wordplus_sdk_knows'][ $path ] ) ? $GLOBALS['wordplus_sdk_knows'][ $path ] : array();
+            $stamp = isset( $GLOBALS['wordplus_sdk_stamps'][ $path ] ) && is_numeric( $GLOBALS['wordplus_sdk_stamps'][ $path ] ) ? (int) $GLOBALS['wordplus_sdk_stamps'][ $path ] : 0;
+            $rank  = array( count( $knows ), $stamp );
+
+            if ( $than > 0 || ( 0 === $than && ( null === $file || $rank > $best ) ) ) {
+                if ( is_readable( $path . '/src/class-theme-updater.php' ) ) {
+                    $file    = $path . '/src/class-theme-updater.php';
+                    $version = (string) $copy_version;
+                    $best    = $rank;
+                }
             }
         }
 
@@ -656,6 +707,16 @@ if ( ! function_exists( 'wordplus_knowledge' ) ) {
     }
 }
 
+if ( ! function_exists( 'wordplus_app_stores' ) ) {
+    function wordplus_app_stores() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'app_stores' ) || '' === WordPlus_SDK::instance()->path() ) {
+            return null;
+        }
+
+        return WordPlus_SDK::instance()->app_stores();
+    }
+}
+
 if ( ! function_exists( 'wordplus_mcp_server' ) ) {
     function wordplus_mcp_server() {
         if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'mcp_server' ) || '' === WordPlus_SDK::instance()->path() ) {
@@ -773,6 +834,76 @@ if ( ! function_exists( 'wordplus_payments' ) ) {
         }
 
         return WordPlus_SDK::instance()->payments();
+    }
+}
+
+if ( ! function_exists( 'wordplus_sdk_order_parts' ) ) {
+    function wordplus_sdk_order_parts() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || method_exists( 'WordPlus_SDK', 'rank_of' ) ) {
+            return;
+        }
+
+        $copies = isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? $GLOBALS['wordplus_sdk_copies'] : array();
+        $knows  = isset( $GLOBALS['wordplus_sdk_knows'] ) && is_array( $GLOBALS['wordplus_sdk_knows'] ) ? $GLOBALS['wordplus_sdk_knows'] : array();
+        $stamps = isset( $GLOBALS['wordplus_sdk_stamps'] ) && is_array( $GLOBALS['wordplus_sdk_stamps'] ) ? $GLOBALS['wordplus_sdk_stamps'] : array();
+        $places = array_flip( array_keys( $copies ) );
+        $rank   = function ( $path ) use ( $knows, $stamps, $places ) {
+            return array(
+                isset( $knows[ $path ] ) && is_array( $knows[ $path ] ) ? count( $knows[ $path ] ) : 0,
+                isset( $stamps[ $path ] ) && is_numeric( $stamps[ $path ] ) ? (int) $stamps[ $path ] : 0,
+                - $places[ $path ],
+            );
+        };
+
+        uksort( $copies, function ( $a, $b ) use ( $rank ) {
+            return $rank( $a ) <=> $rank( $b );
+        } );
+
+        $GLOBALS['wordplus_sdk_copies'] = $copies;
+    }
+
+    if ( did_action( 'plugins_loaded' ) ) {
+        wordplus_sdk_order_parts();
+    } else {
+        add_action( 'plugins_loaded', 'wordplus_sdk_order_parts', PHP_INT_MIN );
+    }
+}
+
+if ( ! function_exists( 'wordplus_sdk_payments_pages' ) ) {
+    function wordplus_sdk_payments_pages() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        if ( ! ( isset( $_GET['pay'] ) || isset( $_GET['pay_card'] ) || isset( $_GET['pay_switch'] ) || isset( $_GET['pay_plan'] ) || isset( $_GET['pay_agree'] ) ) || (int) get_option( 'wordplus_payments_db', 0 ) < 1 ) {
+            return;
+        }
+
+        $payments = wordplus_payments();
+
+        if ( $payments && method_exists( $payments, 'step_page' ) ) {
+            $payments->step_page();
+        }
+    }
+
+    add_action( 'parse_request', 'wordplus_sdk_payments_pages', 0 );
+}
+
+if ( ! function_exists( 'wordplus_sdk_payments_accounts' ) ) {
+    function wordplus_sdk_payments_accounts() {
+        if ( ! class_exists( 'WordPlus_SDK' ) || ! method_exists( 'WordPlus_SDK', 'part_copy' ) || method_exists( 'WordPlus_SDK', 'payments_settle_member' ) ) {
+            return;
+        }
+
+        $copy = WordPlus_SDK::instance()->part_copy( 'payments' );
+
+        if ( '' !== $copy && is_readable( $copy . '/src/class-payments-accounts.php' ) ) {
+            require_once $copy . '/src/class-payments-accounts.php';
+            WordPlus_SDK_Payments_Accounts::listen( WordPlus_SDK::instance() );
+        }
+    }
+
+    if ( did_action( 'plugins_loaded' ) ) {
+        wordplus_sdk_payments_accounts();
+    } else {
+        add_action( 'plugins_loaded', 'wordplus_sdk_payments_accounts', PHP_INT_MIN + 1 );
     }
 }
 

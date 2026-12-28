@@ -68,6 +68,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             }
 
             $table = $this->table();
+            $quiet = $wpdb->suppress_errors( true );
 
             dbDelta( "CREATE TABLE {$table} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -86,7 +87,14 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
   KEY last_seen (last_seen)
 ) " . $wpdb->get_charset_collate() . ';' );
 
+            $error = (string) $wpdb->last_error;
+            $wpdb->suppress_errors( $quiet );
+
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
+                if ( '' !== $error ) {
+                    $wpdb->print_error( $error );
+                }
+
                 return false;
             }
 

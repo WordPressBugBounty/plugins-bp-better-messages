@@ -1253,6 +1253,12 @@ class Better_Messages_Chats
             return new WP_Error( 'not_found', __( 'Chat room not found', 'bp-better-messages' ), array( 'status' => 404 ) );
         }
 
+        $error = Better_Messages()->functions->erase_thread_error( (int) $this->get_chat_thread_id( $chat_id ) );
+
+        if ( $error !== '' ) {
+            return new WP_Error( 'bm_not_erasable', $error, array( 'status' => 409 ) );
+        }
+
         wp_delete_post( $chat_id, true );
 
         return array( 'deleted' => true );
@@ -2248,6 +2254,12 @@ class Better_Messages_Chats
                 $thread_item['chatRoom']['broadcastToken'] = $can_read && ! Better_Messages()->hooks->is_view_restricted( $user_id )
                     ? Better_Messages()->websocket->get_thread_broadcast_token( $thread_id )
                     : '';
+
+                if( (int) $user_id === 0 ){
+                    $thread_item['chatRoom']['visitorPass'] = $this->visitor_may_hear( $thread_id )
+                        ? Better_Messages()->websocket->get_room_visitor_pass( $thread_id )
+                        : '';
+                }
             }
 
             $thread_item['isHidden'] = 1;
@@ -3358,6 +3370,16 @@ class Better_Messages_Chats
         set_transient( $throttle_key, 1, 5 * MINUTE_IN_SECONDS );
 
         return $this->sync_auto_add_users( $chat_id );
+    }
+
+    public function visitor_may_hear( $thread_id ){
+        $thread_id = (int) $thread_id;
+
+        return Better_Messages()->websocket
+            && $this->is_ephemeral_thread( $thread_id )
+            && Better_Messages()->functions->check_access( $thread_id, 0 )
+            && Better_Messages()->functions->can_read_chat_messages( $thread_id, 0 )
+            && ! Better_Messages()->hooks->is_view_restricted( 0 );
     }
 
     public function user_can_read( $user_id, $chat_id ){

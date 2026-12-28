@@ -4,7 +4,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
     class Better_Messages_Rest_Api_DB_Migrate
     {
 
-        private $db_version = 3.11;
+        private $db_version = 3.22;
 
         public static function instance()
         {
@@ -122,7 +122,153 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 bm_get_table('scheduled'),
                 bm_get_table('refused'),
                 bm_get_table('group_calls'),
+                bm_get_table('planned_calls'),
+                bm_get_table('call_line'),
+                bm_get_table('chat_minutes'),
+                bm_get_table('e2e_thread_keys'),
+                bm_get_table('locked_items'),
+                bm_get_table('locked_files'),
+                bm_get_table('locked_sends'),
+                bm_get_table('locked_many'),
+                bm_get_table('locked_opened'),
             ];
+        }
+
+        public function locked_items_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('locked_items') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `seller` bigint(20) NOT NULL,
+                    `buyer` bigint(20) NOT NULL DEFAULT 0,
+                    `request` bigint(20) NOT NULL DEFAULT 0,
+                    `hidden` longtext NOT NULL,
+                    `state` varchar(20) NOT NULL DEFAULT 'offered',
+                    `why` varchar(40) NOT NULL DEFAULT '',
+                    `looks` longtext NOT NULL,
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    `updated_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    KEY `seller_state` (`seller`, `state`),
+                    KEY `state_updated` (`state`, `updated_at`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function locked_files_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('locked_files') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `item` bigint(20) NOT NULL DEFAULT 0,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `seller` bigint(20) NOT NULL,
+                    `path` varchar(190) NOT NULL,
+                    `file_key` varchar(255) NOT NULL,
+                    `name` text NOT NULL,
+                    `mime` varchar(100) NOT NULL DEFAULT '',
+                    `kind` varchar(10) NOT NULL DEFAULT 'file',
+                    `size` bigint(20) NOT NULL DEFAULT 0,
+                    `seconds` int(11) NOT NULL DEFAULT 0,
+                    `width` int(11) NOT NULL DEFAULT 0,
+                    `height` int(11) NOT NULL DEFAULT 0,
+                    `preview` text NOT NULL,
+                    `place` int(11) NOT NULL DEFAULT 0,
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    KEY `item_place` (`item`, `place`),
+                    KEY `seller_item` (`seller`, `item`, `created_at`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function locked_sends_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('locked_sends') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `item` bigint(20) NOT NULL,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `seller` bigint(20) NOT NULL,
+                    `thread_id` bigint(20) NOT NULL DEFAULT 0,
+                    `message_id` bigint(20) NOT NULL DEFAULT 0,
+                    `many` bigint(20) NOT NULL DEFAULT 0,
+                    `teaser` text NOT NULL,
+                    `price` bigint(20) NOT NULL,
+                    `prices` text NOT NULL,
+                    `intent` varchar(64) NOT NULL DEFAULT '',
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `seller_intent` (`seller`, `intent`),
+                    KEY `item_index` (`item`),
+                    KEY `message_index` (`message_id`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function locked_many_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('locked_many') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `item` bigint(20) NOT NULL,
+                    `send` bigint(20) NOT NULL,
+                    `seller` bigint(20) NOT NULL,
+                    `price` bigint(20) NOT NULL,
+                    `who` text NOT NULL,
+                    `people` longtext NOT NULL,
+                    `total` int(11) NOT NULL DEFAULT 0,
+                    `place` int(11) NOT NULL DEFAULT 0,
+                    `sent` int(11) NOT NULL DEFAULT 0,
+                    `late` int(11) NOT NULL DEFAULT 0,
+                    `missed` text NOT NULL,
+                    `state` varchar(20) NOT NULL DEFAULT 'waiting',
+                    `why` varchar(40) NOT NULL DEFAULT '',
+                    `intent` varchar(64) NOT NULL DEFAULT '',
+                    `start_at` bigint(20) NOT NULL DEFAULT 0,
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    `updated_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `seller_intent` (`seller`, `intent`),
+                    KEY `state_start` (`blog_id`, `state`, `start_at`),
+                    KEY `item_index` (`item`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function locked_opened_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('locked_opened') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `item` bigint(20) NOT NULL,
+                    `member` bigint(20) NOT NULL,
+                    `file` bigint(20) NOT NULL DEFAULT 0,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `send` bigint(20) NOT NULL DEFAULT 0,
+                    `message_id` bigint(20) NOT NULL DEFAULT 0,
+                    `try` int(11) NOT NULL DEFAULT 1,
+                    `state` varchar(10) NOT NULL DEFAULT 'asked',
+                    `price` bigint(20) NOT NULL DEFAULT 0,
+                    `whole` bigint(20) NOT NULL DEFAULT 0,
+                    `ticket` varchar(190) NOT NULL DEFAULT '',
+                    `request` bigint(20) NOT NULL DEFAULT 0,
+                    `why` varchar(40) NOT NULL DEFAULT '',
+                    `asked_at` bigint(20) NOT NULL DEFAULT 0,
+                    `opened_at` bigint(20) NOT NULL DEFAULT 0,
+                    `closed_at` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `item_member_file` (`item`, `member`, `file`),
+                    KEY `member_opened` (`member`, `state`, `opened_at`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function e2e_thread_keys_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('e2e_thread_keys') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `thread_id` bigint(20) NOT NULL,
+                    `key_number` int(11) NOT NULL,
+                    `user_id` bigint(20) NOT NULL,
+                    `locked_key` text NOT NULL,
+                    `made_for` varchar(64) NOT NULL DEFAULT '',
+                    `sender_id` bigint(20) NOT NULL,
+                    `sender_key` varchar(255) NOT NULL DEFAULT '',
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    `opened_at` bigint(20) NOT NULL DEFAULT 0,
+                    `reported_at` bigint(20) NOT NULL DEFAULT 0,
+                    `reports` int(11) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `thread_key_user` (`thread_id`, `key_number`, `user_id`),
+                    KEY `user_id_index` (`user_id`)
+                ) ENGINE=InnoDB;";
         }
 
         public function group_calls_table_sql(){
@@ -140,9 +286,105 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                     `recording_id` bigint(20) NOT NULL DEFAULT 0,
                     `credits` decimal(14,4) NOT NULL DEFAULT 0,
                     `sampled_at` bigint(20) NOT NULL DEFAULT 0,
+                    `call_id` varchar(32) DEFAULT NULL,
+                    `counted` tinyint(1) NOT NULL DEFAULT 0,
+                    `planned` bigint(20) NOT NULL DEFAULT 0,
                     PRIMARY KEY (`id`),
+                    UNIQUE KEY `call_id` (`call_id`),
                     KEY `blog_ended` (`blog_id`, `ended_at`),
                     KEY `thread_type` (`thread_id`, `type`, `ended_at`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function call_line_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('call_line') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `person` bigint(20) NOT NULL,
+                    `member` bigint(20) NOT NULL DEFAULT 0,
+                    `kind` varchar(10) NOT NULL,
+                    `thread_id` bigint(20) NOT NULL DEFAULT 0,
+                    `type` varchar(10) NOT NULL DEFAULT '',
+                    `message_id` bigint(20) NOT NULL DEFAULT 0,
+                    `since` bigint(20) NOT NULL DEFAULT 0,
+                    `until` bigint(20) NOT NULL DEFAULT 0,
+                    `turn` bigint(20) NOT NULL DEFAULT 0,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `one` (`person`, `member`, `kind`, `blog_id`),
+                    KEY `member` (`member`),
+                    KEY `message_id` (`message_id`),
+                    KEY `blog_kind` (`blog_id`, `kind`, `until`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function chat_minutes_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('chat_minutes') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `thread_id` bigint(20) NOT NULL,
+                    `member` bigint(20) NOT NULL,
+                    `person` bigint(20) NOT NULL,
+                    `open` tinyint(1) DEFAULT NULL,
+                    `rev` bigint(20) NOT NULL DEFAULT 0,
+                    `state` varchar(10) NOT NULL DEFAULT 'asked',
+                    `why` varchar(12) NOT NULL DEFAULT '',
+                    `since` bigint(20) NOT NULL DEFAULT 0,
+                    `counted` bigint(20) NOT NULL DEFAULT 0,
+                    `upto` bigint(20) NOT NULL DEFAULT 0,
+                    `free` bigint(20) NOT NULL DEFAULT 0,
+                    `funded` bigint(20) NOT NULL DEFAULT 0,
+                    `member_at` bigint(20) NOT NULL DEFAULT 0,
+                    `person_at` bigint(20) NOT NULL DEFAULT 0,
+                    `member_ran` bigint(20) NOT NULL DEFAULT 0,
+                    `person_ran` bigint(20) NOT NULL DEFAULT 0,
+                    `owed` bigint(20) NOT NULL DEFAULT 0,
+                    `typed` bigint(20) NOT NULL DEFAULT 0,
+                    `quiet` bigint(20) NOT NULL DEFAULT 0,
+                    `times` text NOT NULL,
+                    `agreement` varchar(64) NOT NULL DEFAULT '',
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `one` (`member`, `open`, `blog_id`),
+                    KEY `person` (`person`, `open`),
+                    KEY `thread_id` (`thread_id`, `open`),
+                    KEY `blog_open` (`blog_id`, `open`, `since`)
+                ) ENGINE=InnoDB;";
+        }
+
+        public function planned_calls_table_sql(){
+            return "CREATE TABLE `" . bm_get_table('planned_calls') . "` (
+                    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+                    `blog_id` bigint(20) NOT NULL DEFAULT 1,
+                    `thread_id` bigint(20) NOT NULL,
+                    `type` varchar(10) NOT NULL DEFAULT 'video',
+                    `title` text NOT NULL,
+                    `starts_at` bigint(20) NOT NULL DEFAULT 0,
+                    `ends_at` bigint(20) NOT NULL DEFAULT 0,
+                    `host` bigint(20) NOT NULL DEFAULT 0,
+                    `places` int(11) NOT NULL DEFAULT 0,
+                    `state` varchar(20) NOT NULL DEFAULT 'planned',
+                    `call_id` varchar(32) NOT NULL DEFAULT '',
+                    `rules` text NOT NULL,
+                    `created_by` bigint(20) NOT NULL DEFAULT 0,
+                    `created_at` bigint(20) NOT NULL DEFAULT 0,
+                    `updated_at` bigint(20) NOT NULL DEFAULT 0,
+                    `revision` int(11) NOT NULL DEFAULT 0,
+                    `reminded_at` bigint(20) NOT NULL DEFAULT 0,
+                    `started_at` bigint(20) NOT NULL DEFAULT 0,
+                    `ended_at` bigint(20) NOT NULL DEFAULT 0,
+                    `seconds` bigint(20) NOT NULL DEFAULT 0,
+                    `seen_at` bigint(20) NOT NULL DEFAULT 0,
+                    `run_id` varchar(32) NOT NULL DEFAULT '',
+                    `counted` tinyint(1) NOT NULL DEFAULT 0,
+                    `reserve` tinyint(1) NOT NULL DEFAULT 0,
+                    `places_rev` int(11) NOT NULL DEFAULT 0,
+                    `places_at` bigint(20) NOT NULL DEFAULT 0,
+                    `places_said` text NULL,
+                    PRIMARY KEY (`id`),
+                    KEY `blog_state` (`blog_id`, `state`, `starts_at`),
+                    KEY `thread_state` (`thread_id`, `state`, `starts_at`),
+                    KEY `host_state` (`host`, `state`),
+                    KEY `call_id` (`call_id`),
+                    KEY `run_id` (`run_id`)
                 ) ENGINE=InnoDB;";
         }
 
@@ -413,6 +655,15 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                 bm_get_table('scheduled'),
                 bm_get_table('refused'),
                 bm_get_table('group_calls'),
+                bm_get_table('planned_calls'),
+                bm_get_table('call_line'),
+                bm_get_table('chat_minutes'),
+                bm_get_table('e2e_thread_keys'),
+                bm_get_table('locked_items'),
+                bm_get_table('locked_files'),
+                bm_get_table('locked_sends'),
+                bm_get_table('locked_many'),
+                bm_get_table('locked_opened'),
             ];
 
             if ( class_exists( 'Better_Messages_AI_Knowledge' ) && '1' === get_option( Better_Messages_AI_Knowledge::INSTALLED ) ) {
@@ -659,10 +910,36 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
 
                 $this->group_calls_table_sql(),
 
+                $this->planned_calls_table_sql(),
+
+                $this->call_line_table_sql(),
+
+                $this->chat_minutes_table_sql(),
+
+                $this->e2e_thread_keys_table_sql(),
+
+                $this->locked_items_table_sql(),
+
+                $this->locked_files_table_sql(),
+
+                $this->locked_sends_table_sql(),
+
+                $this->locked_many_table_sql(),
+
+                $this->locked_opened_table_sql(),
+
                 $this->ai_failures_table_sql()
             ];
 
             dbDelta($sql);
+
+            if( ! $this->tables_made( $sql ) ){
+                set_transient( self::STEP_FAILED, (string) $this->db_version, 10 * MINUTE_IN_SECONDS );
+
+                return;
+            }
+
+            delete_transient( self::STEP_FAILED );
 
             $this->update_collate();
 
@@ -673,8 +950,20 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
 
             $this->keep_new_defaults_off();
             $this->seed_spam_level();
+            $this->decide_post_quantum();
 
             update_option( 'better_messages_2_db_version', $this->db_version, false );
+        }
+
+        public function decide_post_quantum(){
+            global $wpdb;
+
+            $settings = get_option( 'bp-better-chat-settings', array() );
+            $used     = ( is_array( $settings ) && ( $settings['e2eEncryption'] ?? '0' ) === '1' ) || null !== $wpdb->get_var(
+                "SELECT `meta_id` FROM `" . bm_get_table('threadsmeta') . "` WHERE `meta_key` = 'bm_e2e' LIMIT 1"
+            );
+
+            add_option( 'better_messages_e2e_post_quantum', $used ? 'old' : 'new' );
         }
 
         public function keep_new_defaults_off(){
@@ -1404,32 +1693,105 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
 
                         dbDelta( [ $this->refused_table_sql() ] );
                     }
+                ],
+                '3.13' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->group_calls_table_sql(), $this->planned_calls_table_sql() ] );
+                    }
+                ],
+                '3.15' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->e2e_thread_keys_table_sql() ] );
+                    }
+                ],
+                '3.16' => [
+                    function (){
+                        $this->decide_post_quantum();
+                    }
+                ],
+                '3.17' => [
+                    function (){
+                        global $wpdb;
+
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->planned_calls_table_sql(), $this->group_calls_table_sql() ] );
+
+                        $wpdb->query( "UPDATE `" . bm_get_table('planned_calls') . "` SET `run_id` = MD5( CONCAT( UUID(), RAND(), `id` ) ) WHERE `run_id` = ''" );
+                    }
+                ],
+                '3.18' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->planned_calls_table_sql() ] );
+                    }
+                ],
+                '3.19' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->call_line_table_sql() ] );
+                    }
+                ],
+                '3.21' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->locked_items_table_sql(), $this->locked_files_table_sql(), $this->locked_sends_table_sql(), $this->locked_many_table_sql(), $this->locked_opened_table_sql() ] );
+                    }
+                ],
+                '3.22' => [
+                    function (){
+                        require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+
+                        dbDelta( [ $this->chat_minutes_table_sql() ] );
+                    }
                 ]
             ];
 
-            $sql = [];
+            $reached = $current_version;
+            $failed  = false;
+            $ran     = false;
 
             foreach ($sqls as $version => $queries) {
                 if ($version > $current_version) {
                     foreach ($queries as $query) {
-                        $sql[] = $query;
+                        $ran = true;
+
+                        if( is_string( $query ) ) {
+                            $wpdb->query($query);
+                        }
+                        if( is_callable( $query) ) {
+                            $query();
+                        }
                     }
+
+                    if( ! $this->step_done( (string) $version ) ){
+                        $failed = true;
+                        break;
+                    }
+
+                    $reached = $version;
                 }
             }
 
-            if( count( $sql ) > 0 ){
-                foreach ( $sql as $query ) {
-                    if( is_string( $query ) ) {
-                        $wpdb->query($query);
-                    }
-                    if( is_callable( $query) ) {
-                        $query();
-                    }
-                }
-
+            if( $ran ){
                 $this->update_collate();
             }
 
+            if( $failed ){
+                set_transient( self::STEP_FAILED, (string) $this->db_version, 10 * MINUTE_IN_SECONDS );
+                update_option( 'better_messages_2_db_version', $reached, false );
+
+                return;
+            }
+
+            delete_transient( self::STEP_FAILED );
             update_option( 'better_messages_2_db_version', $this->db_version, false );
         }
 
@@ -1722,11 +2084,56 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
         public function install_tables(){
             $db_2_version = get_option( 'better_messages_2_db_version', 0 );
 
+            if( $db_2_version == $this->db_version || (string) get_transient( self::STEP_FAILED ) === (string) $this->db_version ){
+                return;
+            }
+
             if( $db_2_version === 0 ){
                 $this->first_install();
-            } else if( $db_2_version != $this->db_version) {
+            } else {
                 $this->upgrade( $db_2_version );
             }
+        }
+
+        private function tables_made( array $statements ){
+            global $wpdb;
+
+            foreach( $statements as $statement ){
+                if( preg_match( '/^\s*CREATE TABLE `([^`]+)`/', $statement, $found )
+                    && ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $found[1] ) ) ) ){
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        const STEP_FAILED = 'better_messages_db_step_failed';
+
+        private function step_done( $version ){
+            global $wpdb;
+
+            $needs = [
+                '3.13' => [ 'group_calls' => 'call_id', 'planned_calls' => 'revision' ],
+                '3.15' => [ 'e2e_thread_keys' => 'locked_key' ],
+                '3.17' => [ 'group_calls' => [ 'counted', 'planned' ], 'planned_calls' => [ 'run_id', 'counted' ] ],
+                '3.18' => [ 'planned_calls' => [ 'reserve', 'places_rev', 'places_at', 'places_said' ] ],
+                '3.19' => [ 'call_line' => 'turn' ],
+                '3.21' => [ 'locked_items' => 'request', 'locked_files' => 'preview', 'locked_sends' => 'many', 'locked_many' => 'missed', 'locked_opened' => 'request' ],
+                '3.22' => [ 'chat_minutes' => 'agreement' ],
+            ];
+
+            foreach( isset( $needs[ $version ] ) ? $needs[ $version ] : [] as $table => $columns ){
+                $quiet = $wpdb->suppress_errors();
+                $found = $wpdb->get_col( 'SHOW COLUMNS FROM `' . bm_get_table( $table ) . '`' );
+                $wpdb->suppress_errors( $quiet );
+
+                if( array_diff( (array) $columns, (array) $found ) ){
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         public function migrations(){
@@ -2113,11 +2520,267 @@ if ( !class_exists( 'Better_Messages_Rest_Api_DB_Migrate' ) ):
                         'recording_id' => "bigint(20) NOT NULL DEFAULT 0",
                         'credits'      => "decimal(14,4) NOT NULL DEFAULT 0",
                         'sampled_at'   => "bigint(20) NOT NULL DEFAULT 0",
+                        'call_id'      => "varchar(32) DEFAULT NULL",
+                        'counted'      => "tinyint(1) NOT NULL DEFAULT 0",
+                        'planned'      => "bigint(20) NOT NULL DEFAULT 0",
                     ],
                     'primary_key' => 'id',
+                    'unique_keys' => [
+                        'call_id' => 'call_id',
+                    ],
                     'keys' => [
                         'blog_ended'  => 'blog_id, ended_at',
                         'thread_type' => 'thread_id, type, ended_at',
+                    ],
+                ],
+                'locked_items' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'    => "bigint(20) NOT NULL DEFAULT 1",
+                        'seller'     => "bigint(20) NOT NULL",
+                        'buyer'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'request'    => "bigint(20) NOT NULL DEFAULT 0",
+                        'hidden'     => "longtext NOT NULL",
+                        'state'      => "varchar(20) NOT NULL DEFAULT 'offered'",
+                        'why'        => "varchar(40) NOT NULL DEFAULT ''",
+                        'looks'      => "longtext NOT NULL",
+                        'created_at' => "bigint(20) NOT NULL DEFAULT 0",
+                        'updated_at' => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'keys' => [
+                        'seller_state'  => 'seller, state',
+                        'state_updated' => 'state, updated_at',
+                    ],
+                ],
+                'locked_files' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'item'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'blog_id'    => "bigint(20) NOT NULL DEFAULT 1",
+                        'seller'     => "bigint(20) NOT NULL",
+                        'path'       => "varchar(190) NOT NULL",
+                        'file_key'   => "varchar(255) NOT NULL",
+                        'name'       => "text NOT NULL",
+                        'mime'       => "varchar(100) NOT NULL DEFAULT ''",
+                        'kind'       => "varchar(10) NOT NULL DEFAULT 'file'",
+                        'size'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'seconds'    => "int(11) NOT NULL DEFAULT 0",
+                        'width'      => "int(11) NOT NULL DEFAULT 0",
+                        'height'     => "int(11) NOT NULL DEFAULT 0",
+                        'preview'    => "text NOT NULL",
+                        'place'      => "int(11) NOT NULL DEFAULT 0",
+                        'created_at' => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'keys' => [
+                        'item_place'  => 'item, place',
+                        'seller_item' => 'seller, item, created_at',
+                    ],
+                ],
+                'locked_sends' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'item'       => "bigint(20) NOT NULL",
+                        'blog_id'    => "bigint(20) NOT NULL DEFAULT 1",
+                        'seller'     => "bigint(20) NOT NULL",
+                        'thread_id'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'message_id' => "bigint(20) NOT NULL DEFAULT 0",
+                        'many'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'teaser'     => "text NOT NULL",
+                        'price'      => "bigint(20) NOT NULL",
+                        'prices'     => "text NOT NULL",
+                        'intent'     => "varchar(64) NOT NULL DEFAULT ''",
+                        'created_at' => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'unique_keys' => [
+                        'seller_intent' => 'seller, intent',
+                    ],
+                    'keys' => [
+                        'item_index'    => 'item',
+                        'message_index' => 'message_id',
+                    ],
+                ],
+                'locked_many' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'    => "bigint(20) NOT NULL DEFAULT 1",
+                        'item'       => "bigint(20) NOT NULL",
+                        'send'       => "bigint(20) NOT NULL",
+                        'seller'     => "bigint(20) NOT NULL",
+                        'price'      => "bigint(20) NOT NULL",
+                        'who'        => "text NOT NULL",
+                        'people'     => "longtext NOT NULL",
+                        'total'      => "int(11) NOT NULL DEFAULT 0",
+                        'place'      => "int(11) NOT NULL DEFAULT 0",
+                        'sent'       => "int(11) NOT NULL DEFAULT 0",
+                        'late'       => "int(11) NOT NULL DEFAULT 0",
+                        'missed'     => "text NOT NULL",
+                        'state'      => "varchar(20) NOT NULL DEFAULT 'waiting'",
+                        'why'        => "varchar(40) NOT NULL DEFAULT ''",
+                        'intent'     => "varchar(64) NOT NULL DEFAULT ''",
+                        'start_at'   => "bigint(20) NOT NULL DEFAULT 0",
+                        'created_at' => "bigint(20) NOT NULL DEFAULT 0",
+                        'updated_at' => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'unique_keys' => [
+                        'seller_intent' => 'seller, intent',
+                    ],
+                    'keys' => [
+                        'state_start' => 'blog_id, state, start_at',
+                        'item_index'  => 'item',
+                    ],
+                ],
+                'locked_opened' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'item'       => "bigint(20) NOT NULL",
+                        'member'     => "bigint(20) NOT NULL",
+                        'file'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'blog_id'    => "bigint(20) NOT NULL DEFAULT 1",
+                        'send'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'message_id' => "bigint(20) NOT NULL DEFAULT 0",
+                        'try'        => "int(11) NOT NULL DEFAULT 1",
+                        'state'      => "varchar(10) NOT NULL DEFAULT 'asked'",
+                        'price'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'whole'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'ticket'     => "varchar(190) NOT NULL DEFAULT ''",
+                        'request'    => "bigint(20) NOT NULL DEFAULT 0",
+                        'why'        => "varchar(40) NOT NULL DEFAULT ''",
+                        'asked_at'   => "bigint(20) NOT NULL DEFAULT 0",
+                        'opened_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'closed_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'unique_keys' => [
+                        'item_member_file' => 'item, member, file',
+                    ],
+                    'keys' => [
+                        'member_opened' => 'member, state, opened_at',
+                    ],
+                ],
+                'e2e_thread_keys' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'thread_id'  => "bigint(20) NOT NULL",
+                        'key_number' => "int(11) NOT NULL",
+                        'user_id'    => "bigint(20) NOT NULL",
+                        'locked_key' => "text NOT NULL",
+                        'made_for'   => "varchar(64) NOT NULL DEFAULT ''",
+                        'sender_id'  => "bigint(20) NOT NULL",
+                        'sender_key' => "varchar(255) NOT NULL DEFAULT ''",
+                        'created_at' => "bigint(20) NOT NULL DEFAULT 0",
+                        'opened_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'reported_at' => "bigint(20) NOT NULL DEFAULT 0",
+                        'reports'    => "int(11) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'unique_keys' => [
+                        'thread_key_user' => 'thread_id, key_number, user_id',
+                    ],
+                    'keys' => [
+                        'user_id_index' => 'user_id',
+                    ],
+                ],
+                'call_line' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'    => "bigint(20) NOT NULL DEFAULT 1",
+                        'person'     => "bigint(20) NOT NULL",
+                        'member'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'kind'       => "varchar(10) NOT NULL",
+                        'thread_id'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'type'       => "varchar(10) NOT NULL DEFAULT ''",
+                        'message_id' => "bigint(20) NOT NULL DEFAULT 0",
+                        'since'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'until'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'turn'       => "bigint(20) NOT NULL DEFAULT 0",
+                    ],
+                    'primary_key' => 'id',
+                    'unique_keys' => [
+                        'one' => 'person, member, kind, blog_id',
+                    ],
+                    'keys' => [
+                        'member'     => 'member',
+                        'message_id' => 'message_id',
+                        'blog_kind'  => 'blog_id, kind, until',
+                    ],
+                ],
+                'chat_minutes' => [
+                    'columns' => [
+                        'id'         => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'    => "bigint(20) NOT NULL DEFAULT 1",
+                        'thread_id'  => "bigint(20) NOT NULL",
+                        'member'     => "bigint(20) NOT NULL",
+                        'person'     => "bigint(20) NOT NULL",
+                        'open'       => "tinyint(1) DEFAULT NULL",
+                        'rev'        => "bigint(20) NOT NULL DEFAULT 0",
+                        'state'      => "varchar(10) NOT NULL DEFAULT 'asked'",
+                        'why'        => "varchar(12) NOT NULL DEFAULT ''",
+                        'since'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'counted'    => "bigint(20) NOT NULL DEFAULT 0",
+                        'upto'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'free'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'funded'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'member_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'person_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'member_ran' => "bigint(20) NOT NULL DEFAULT 0",
+                        'person_ran' => "bigint(20) NOT NULL DEFAULT 0",
+                        'owed'       => "bigint(20) NOT NULL DEFAULT 0",
+                        'typed'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'quiet'      => "bigint(20) NOT NULL DEFAULT 0",
+                        'times'      => "text NOT NULL",
+                        'agreement'  => "varchar(64) NOT NULL DEFAULT ''",
+                    ],
+                    'primary_key' => 'id',
+                    'unique_keys' => [
+                        'one' => 'member, open, blog_id',
+                    ],
+                    'keys' => [
+                        'person'    => 'person, open',
+                        'thread_id' => 'thread_id, open',
+                        'blog_open' => 'blog_id, open, since',
+                    ],
+                ],
+                'planned_calls' => [
+                    'columns' => [
+                        'id'          => "bigint(20) NOT NULL AUTO_INCREMENT",
+                        'blog_id'     => "bigint(20) NOT NULL DEFAULT 1",
+                        'thread_id'   => "bigint(20) NOT NULL",
+                        'type'        => "varchar(10) NOT NULL DEFAULT 'video'",
+                        'title'       => "text NOT NULL",
+                        'starts_at'   => "bigint(20) NOT NULL DEFAULT 0",
+                        'ends_at'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'host'        => "bigint(20) NOT NULL DEFAULT 0",
+                        'places'      => "int(11) NOT NULL DEFAULT 0",
+                        'state'       => "varchar(20) NOT NULL DEFAULT 'planned'",
+                        'call_id'     => "varchar(32) NOT NULL DEFAULT ''",
+                        'rules'       => "text NOT NULL",
+                        'created_by'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'created_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'updated_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'revision'    => "int(11) NOT NULL DEFAULT 0",
+                        'reminded_at' => "bigint(20) NOT NULL DEFAULT 0",
+                        'started_at'  => "bigint(20) NOT NULL DEFAULT 0",
+                        'ended_at'    => "bigint(20) NOT NULL DEFAULT 0",
+                        'seconds'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'seen_at'     => "bigint(20) NOT NULL DEFAULT 0",
+                        'run_id'      => "varchar(32) NOT NULL DEFAULT ''",
+                        'counted'     => "tinyint(1) NOT NULL DEFAULT 0",
+                        'reserve'     => "tinyint(1) NOT NULL DEFAULT 0",
+                        'places_rev'  => "int(11) NOT NULL DEFAULT 0",
+                        'places_at'   => "bigint(20) NOT NULL DEFAULT 0",
+                        'places_said' => "text NULL",
+                    ],
+                    'primary_key' => 'id',
+                    'keys' => [
+                        'blog_state'   => 'blog_id, state, starts_at',
+                        'thread_state' => 'thread_id, state, starts_at',
+                        'host_state'   => 'host, state',
+                        'call_id'      => 'call_id',
+                        'run_id'       => 'run_id',
                     ],
                 ],
                 'refused' => [

@@ -5,6 +5,8 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
 
     class Better_Messages_Notifications
     {
+        const ORPHANS_PER_READ = 50;
+
         private $is_sending_notifications = false;
 
         private $sending_thread_id = false;
@@ -62,36 +64,35 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
         public function mark_notification_as_read( $target_thread_id, $user_id ){
             if( ! function_exists( 'bp_notifications_delete_notification' ) ) return false;
 
+            $notifications_table = bm_get_table('notifications');
+
+            if( ! $notifications_table ) return false;
+
             global $wpdb;
 
             $notifications = $wpdb->get_results($wpdb->prepare("
-            SELECT * FROM `" . bm_get_table('notifications') . "` 
-            WHERE `user_id` = %d
-            AND `component_name` = 'messages' 
-            AND `component_action` = 'new_message' 
-            AND `is_new` = 1 
-            ORDER BY `id` DESC", $user_id ));
+            SELECT `notifications`.`id`, `messages`.`thread_id`
+            FROM `" . $notifications_table . "` `notifications`
+            LEFT JOIN `" . bm_get_table('messages') . "` `messages`
+            ON `messages`.`id` = `notifications`.`item_id`
+            WHERE `notifications`.`user_id` = %d
+            AND `notifications`.`component_name` = 'messages'
+            AND `notifications`.`component_action` = 'new_message'
+            AND `notifications`.`is_new` = 1
+            AND ( `messages`.`thread_id` = %d OR `messages`.`id` IS NULL )
+            ORDER BY `notifications`.`id` DESC", $user_id, $target_thread_id ));
 
+            $orphans_left = self::ORPHANS_PER_READ;
 
-            $notifications_ids = array();
-            foreach($notifications as $notification){
-                $thread_id = $wpdb->get_var($wpdb->prepare("SELECT thread_id FROM `" . bm_get_table('messages') . "` WHERE `id` = %d", $notification->item_id));
-                if($thread_id === NULL)
-                {
-                    bp_notifications_delete_notification($notification->id);
-                    continue;
-                } else {
-                    if($thread_id == $target_thread_id) $notifications_ids[] = $notification->id;
-                }
-            }
-
-            if( count($notifications_ids) > 0){
-                $notifications_ids = array_unique($notifications_ids);
-                foreach($notifications_ids as $notification_id){
+            foreach( $notifications as $notification ){
+                if( $notification->thread_id !== null ){
                     BP_Notifications_Notification::update(
                         array( 'is_new' => false ),
-                        array( 'id'     => $notification_id )
+                        array( 'id'     => $notification->id )
                     );
+                } else if( $orphans_left > 0 ){
+                    BP_Notifications_Notification::delete( array( 'id' => $notification->id ) );
+                    $orphans_left--;
                 }
             }
         }
@@ -1232,10 +1233,10 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
         public function get_unsubscribe_url( $user_id ) {
             $token = $this->generate_unsubscribe_token( $user_id );
 
-            return rest_url( 'better-messages/v1/unsubscribe' ) . '?' . http_build_query( array(
+            return add_query_arg( array(
                 'user_id' => $user_id,
                 'token'   => $token,
-            ) );
+            ), rest_url( 'better-messages/v1/unsubscribe' ) );
         }
 
         public function display_unsubscribe_message() {

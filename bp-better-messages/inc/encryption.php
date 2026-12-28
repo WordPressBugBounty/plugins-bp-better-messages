@@ -18,6 +18,7 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
             'pending_args',
             'bm_review_copy',
             'sent_from',
+            'reply_quote',
         );
 
         const SEALED_META_PREFIXES = array( 'url_info_', 'sent_from_' );
@@ -150,6 +151,20 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
                             return 'refused:' . (int) $row->sender_id;
                         },
                     ),
+                    'planned_calls' => (float) get_option( 'better_messages_2_db_version', 0 ) < 3.13 ? null : array(
+                        'table'   => bm_get_table( 'planned_calls' ),
+                        'key'     => 'id',
+                        'column'  => 'title',
+                        'select'  => array( 'thread_id' ),
+                        'where'   => "`title` != ''",
+                        'context' => function ( $row ) {
+                            return 'planned:' . (int) $row->thread_id;
+                        },
+                    ),
+                    'locked_items'   => $this->locked_collection( 'items', 'hidden' ),
+                    'locked_teasers' => $this->locked_collection( 'sends', 'teaser' ),
+                    'locked_names'   => $this->locked_collection( 'files', 'name' ),
+                    'locked_keys'    => $this->locked_collection( 'files', 'file_key' ),
                     'bulk_subjects' => $this->bulk_collection( 'subject' ),
                     'bulk_messages' => $this->bulk_collection( 'message' ),
                     'bulk_selectors' => $this->bulk_collection( 'selectors' ),
@@ -169,6 +184,24 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
                     ),
                 ) ),
             ) );
+        }
+
+        private function locked_collection( $table, $field )
+        {
+            if ( (float) get_option( 'better_messages_2_db_version', 0 ) < Better_Messages_Locked::DB_VERSION ) {
+                return null;
+            }
+
+            return array(
+                'table'   => bm_get_table( 'locked_' . $table ),
+                'key'     => 'id',
+                'column'  => $field,
+                'select'  => array( 'seller' ),
+                'where'   => "`{$field}` != ''",
+                'context' => function ( $row ) {
+                    return 'locked:' . (int) $row->seller;
+                },
+            );
         }
 
         private function bulk_collection( $field )
@@ -769,6 +802,38 @@ if ( ! class_exists( 'Better_Messages_Encryption' ) ) :
         public function open_refused( $text, $sender_id )
         {
             return self::is_sealed( $text ) ? $this->open( $text, 'refused:' . (int) $sender_id ) : $text;
+        }
+
+        public function seal_planned_title( $title, $thread_id )
+        {
+            if ( '' === (string) $title || self::is_sealed( $title ) || ! $this->on() ) {
+                return (string) $title;
+            }
+
+            $sealed = $this->engine()->seal( self::OWNER, (string) $title, 'planned:' . (int) $thread_id );
+
+            return null === $sealed ? $title : $sealed;
+        }
+
+        public function open_planned_title( $title, $thread_id )
+        {
+            return self::is_sealed( $title ) ? $this->open( $title, 'planned:' . (int) $thread_id, '' ) : $title;
+        }
+
+        public function seal_locked( $text, $seller )
+        {
+            if ( '' === (string) $text || self::is_sealed( $text ) || ! $this->on() ) {
+                return (string) $text;
+            }
+
+            $sealed = $this->engine()->seal( self::OWNER, (string) $text, 'locked:' . (int) $seller );
+
+            return null === $sealed ? $text : $sealed;
+        }
+
+        public function open_locked( $text, $seller )
+        {
+            return self::is_sealed( $text ) ? $this->open( $text, 'locked:' . (int) $seller, null ) : (string) $text;
         }
 
         public function seal_meta( $message_id, $meta_key, $value )

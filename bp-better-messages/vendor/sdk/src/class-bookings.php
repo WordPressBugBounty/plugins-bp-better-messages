@@ -22,6 +22,8 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
         const ACTION_PAGE     = 'wordplus_booking_page';
         const ACTION_REPLACED = 'wordplus_booking_replaced';
 
+        const FILTER_SOURCES = 'wordplus_booking_sources';
+
         const SIGNATURE_LENGTH = 32;
 
         const ADAPTERS = array(
@@ -51,6 +53,25 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
             ),
         );
 
+        private static function sources()
+        {
+            $sources = array();
+
+            foreach ( (array) apply_filters( self::FILTER_SOURCES, array() ) as $slug => $source ) {
+                if ( isset( self::ADAPTERS[ $slug ] ) || ! preg_match( '/^[a-z0-9_-]{1,40}$/D', (string) $slug ) || empty( $source['class'] ) || ! is_string( $source['class'] ) || empty( $source['file'] ) || ! is_file( (string) $source['file'] ) ) {
+                    continue;
+                }
+
+                $sources[ $slug ] = array(
+                    'name'  => isset( $source['name'] ) ? (string) $source['name'] : (string) $slug,
+                    'file'  => (string) $source['file'],
+                    'class' => $source['class'],
+                );
+            }
+
+            return $sources;
+        }
+
         private $sdk;
 
         private $adapters = array();
@@ -76,6 +97,10 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
                 }
             }
 
+            foreach ( self::sources() as $slug => $source ) {
+                $names[ $slug ] = $source['name'];
+            }
+
             return $names;
         }
 
@@ -92,14 +117,26 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
                 return $this->adapters[ $slug ];
             }
 
-            if ( ! isset( self::ADAPTERS[ $slug ] ) || ! defined( self::ADAPTERS[ $slug ]['constant'] ) ) {
+            if ( isset( self::ADAPTERS[ $slug ] ) ) {
+                $source = defined( self::ADAPTERS[ $slug ]['constant'] ) ? array( 'file' => __DIR__ . '/bookings/' . self::ADAPTERS[ $slug ]['file'] ) + self::ADAPTERS[ $slug ] : null;
+            } else {
+                $sources = self::sources();
+                $source  = isset( $sources[ $slug ] ) ? $sources[ $slug ] : null;
+            }
+
+            if ( null === $source ) {
                 return null;
             }
 
             require_once __DIR__ . '/bookings/class-booking-adapter.php';
-            require_once __DIR__ . '/bookings/' . self::ADAPTERS[ $slug ]['file'];
+            require_once $source['file'];
 
-            $class                   = self::ADAPTERS[ $slug ]['class'];
+            $class = $source['class'];
+
+            if ( ! is_subclass_of( $class, 'WordPlus_SDK_Booking_Adapter' ) ) {
+                return null;
+            }
+
             $this->adapters[ $slug ] = new $class( $this );
 
             $this->adapters[ $slug ]->hook();
@@ -303,8 +340,9 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
             }
 
             $this->links[ $key ] = array(
-                'label' => isset( $link['label'] ) ? (string) $link['label'] : '',
-                'url'   => $link['url'],
+                'label'  => isset( $link['label'] ) ? (string) $link['label'] : '',
+                'url'    => $link['url'],
+                'button' => isset( $link['button'] ) && is_callable( $link['button'] ) ? $link['button'] : null,
             );
 
             foreach ( $this->adapters as $adapter ) {
@@ -338,6 +376,7 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
                 'label'    => isset( $meeting['label'] ) ? (string) $meeting['label'] : $key,
                 'url'      => $meeting['url'],
                 'personal' => isset( $meeting['personal'] ) && is_callable( $meeting['personal'] ) ? $meeting['personal'] : null,
+                'ready'    => isset( $meeting['ready'] ) && is_callable( $meeting['ready'] ) ? $meeting['ready'] : null,
             );
 
             foreach ( $this->adapters as $adapter ) {
@@ -348,6 +387,11 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
         public function meetings()
         {
             return $this->meetings;
+        }
+
+        public function meeting_ready( $key, ?array $booking = null )
+        {
+            return isset( $this->meetings[ $key ] ) && ( null === $this->meetings[ $key ]['ready'] || (bool) call_user_func( $this->meetings[ $key ]['ready'], $booking ) );
         }
 
         public function meeting_url( $key, array $booking )
@@ -412,14 +456,16 @@ if ( ! class_exists( 'WordPlus_SDK_Bookings' ) ) {
         public function placeholders( $key, array $slugs )
         {
             $placeholders = array();
+            $names        = $this->available();
 
             foreach ( $slugs as $slug ) {
-                $adapter = $this->adapter( (string) $slug );
+                $adapter     = $this->adapter( (string) $slug );
+                $placeholder = null === $adapter ? '' : (string) $adapter->placeholder( $key );
 
-                if ( null !== $adapter ) {
+                if ( '' !== $placeholder ) {
                     $placeholders[ $slug ] = array(
-                        'name'        => self::ADAPTERS[ $slug ]['name'],
-                        'placeholder' => $adapter->placeholder( $key ),
+                        'name'        => isset( $names[ $slug ] ) ? $names[ $slug ] : (string) $slug,
+                        'placeholder' => $placeholder,
                     );
                 }
             }

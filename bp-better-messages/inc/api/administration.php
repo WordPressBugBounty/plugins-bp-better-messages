@@ -511,6 +511,12 @@ if ( ! class_exists( 'Better_Messages_Rest_Api_Administration' ) ) :
                 return new WP_Error( 'bm_not_erasable', _x( 'This conversation belongs to a chat room, a group, a course or a booking, and is deleted with it', 'WP Admin', 'bp-better-messages' ), array( 'status' => 400 ) );
             }
 
+            $error = Better_Messages()->functions->erase_thread_error( (int) $row['id'] );
+
+            if ( $error !== '' ) {
+                return new WP_Error( 'bm_not_erasable', $error, array( 'status' => 409 ) );
+            }
+
             return null;
         }
 
@@ -767,7 +773,8 @@ if ( ! class_exists( 'Better_Messages_Rest_Api_Administration' ) ) :
             if ( count( $recipients ) === 1 && $subject === '' ) {
                 $existing = Better_Messages()->functions->get_pm_thread_id( $recipients[0], $sender, false );
 
-                if ( isset( $existing['result'], $existing['thread_id'] ) && $existing['result'] === 'thread_found' ) {
+                if ( isset( $existing['result'], $existing['thread_id'] ) && $existing['result'] === 'thread_found'
+                    && ! Better_Messages()->functions->is_encrypted_thread( $existing['thread_id'] ) ) {
                     $args['thread_id']  = (int) $existing['thread_id'];
                     $args['new_thread'] = false;
                     unset( $args['subject'], $args['recipients'] );
@@ -813,7 +820,18 @@ if ( ! class_exists( 'Better_Messages_Rest_Api_Administration' ) ) :
             $rows   = $wpdb->get_results( $wpdb->prepare( "SELECT `messages`.`id`, `messages`.`thread_id`, `messages`.`sender_id`, `messages`.`message`, `messages`.`created_at` FROM `{$meta}` `calls` {$joins} WHERE {$sql} ORDER BY `messages`.`id` DESC LIMIT %d, %d", $offset, self::PER_PAGE ) );
             $calls  = array_map( array( $this, 'call_row' ), (array) $rows );
 
-            return array(
+            $known   = apply_filters( 'better_messages_private_call_charges', null, array_column( $calls, 'id' ) );
+            $charges = is_array( $known ) && is_string( $known['name'] ?? null ) ? $known['name'] : '';
+
+            foreach ( $calls as $key => $call ) {
+                $paid = '' !== $charges ? $known['calls'][ $call['id'] ] ?? '' : '';
+
+                if ( is_string( $paid ) && '' !== $paid ) {
+                    $calls[ $key ]['paid'] = $paid;
+                }
+            }
+
+            return ( '' !== $charges ? array( 'charges' => $charges ) : array() ) + array(
                 'total' => $total,
                 'page'  => $page,
                 'pages' => (int) ceil( $total / self::PER_PAGE ),

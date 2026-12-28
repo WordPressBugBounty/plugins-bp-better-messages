@@ -47,6 +47,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                 'web-search'   => array( 'log' => 'wordplus_web_search_log', 'name' => __( 'Web search', 'wordplus-sdk' ) ),
                 'recording'    => array( 'log' => 'wordplus_recording_log', 'name' => __( 'Recordings', 'wordplus-sdk' ) ),
                 'media'        => array( 'log' => 'wordplus_media_log', 'name' => __( 'Video processing', 'wordplus-sdk' ) ),
+                'app-stores'   => array( 'log' => 'wordplus_app_stores_log', 'name' => __( 'Sales in the mobile apps', 'wordplus-sdk' ) ),
             );
 
             $services = apply_filters( 'wordplus_services', $services );
@@ -290,7 +291,14 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
             if ( '' !== (string) $which ) {
                 $parts = array( 'search' => __( 'place search', 'wordplus-sdk' ), 'tiles' => __( 'map tiles', 'wordplus-sdk' ), 'stickers' => __( 'stickers', 'wordplus-sdk' ) );
                 $known = self::PROVIDERS + $parts;
-                $of    = (string) apply_filters( 'wordplus_service_provider_name', $known[ $which ] ?? (string) $which, (string) $service, (string) $which );
+
+                if ( 0 === strpos( (string) $which, 'payouts:' ) ) {
+                    $product         = class_exists( 'WordPlus_SDK' ) ? WordPlus_SDK::instance()->product( substr( (string) $which, 8 ) ) : null;
+                    /* translators: %s: a plugin's name */
+                    $known[ $which ] = sprintf( __( 'payouts, as %s cannot say whether they may be made', 'wordplus-sdk' ), $product ? (string) $product->get( 'name' ) : substr( (string) $which, 8 ) );
+                }
+
+                $of    = (string) apply_filters( 'wordplus_service_provider_name', $known[ $which ] ?? $known[ explode( ':', (string) $which )[0] ] ?? (string) $which, (string) $service, (string) $which );
                 /* translators: 1: a service's name, 2: its provider's name */
                 $name = sprintf( __( '%1$s (%2$s)', 'wordplus-sdk' ), $name, $of );
             }
@@ -304,7 +312,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
 
         private static function error_of( array $failure )
         {
-            return array_intersect_key( $failure, array_flip( array( 'at', 'code', 'text', 'kind', 'status', 'provider', 'part' ) ) );
+            return array_intersect_key( $failure, array_flip( array( 'at', 'code', 'text', 'own', 'kind', 'status', 'provider', 'part' ) ) );
         }
 
         private function tell( $what, $id, array $entry, array $failure, $count )
@@ -361,6 +369,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                 /* translators: %s: what a service answered, in its own words */
                 ? sprintf( __( 'It said: “%s”', 'wordplus-sdk' ), $text )
                 : '';
+            $said  = empty( $error['own'] ) ? $said : $text;
 
             return trim( ( $kinds[ $kind ] ?? '' ) . ' ' . $said );
         }

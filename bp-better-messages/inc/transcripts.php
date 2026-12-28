@@ -347,13 +347,26 @@ if ( ! class_exists( 'Better_Messages_Transcripts' ) ) :
                 LIMIT %d OFFSET %d
             ", $limit, $offset ) ), $thread_id );
 
-            $rows = array();
+            $rows   = array();
+            $closed = $viewer ? Better_Messages_Points_Reading::closed( wp_list_pluck( $messages, 'id' ), array( $viewer ) ) : array();
 
             foreach ( $messages as $message ) {
                 $user_id = (int) $message->sender_id;
 
                 if ( ! isset( $names[ $user_id ] ) ) {
                     $names[ $user_id ] = $this->name_of( $user_id, $overrides );
+                }
+
+                if ( isset( $closed[ (int) $message->id ] ) ) {
+                    $rows[] = array(
+                        'date_sent'   => $message->date_sent,
+                        'user_id'     => $user_id,
+                        'name'        => $names[ $user_id ],
+                        'content'     => Better_Messages_Points_Reading::sentence(),
+                        'attachments' => array(),
+                    );
+
+                    continue;
                 }
 
                 $rows[] = array(

@@ -90,6 +90,10 @@ if ( !class_exists( 'Better_Messages_Abilities_Messaging' ) ):
                 return new WP_Error( 'empty_message', 'Message content cannot be empty.' );
             }
 
+            if ( Better_Messages()->functions->is_encrypted_thread( $thread_id ) ) {
+                return new WP_Error( 'encrypted_conversation', 'This conversation is end-to-end encrypted, so it can only be written in from the messenger.' );
+            }
+
             $content = Better_Messages()->functions->filter_message_content( $message );
 
             $result = Better_Messages()->functions->new_message( array(
@@ -331,6 +335,10 @@ if ( !class_exists( 'Better_Messages_Abilities_Messaging' ) ):
 
             if ( ! $existing || intval( $existing->thread_id ) !== $thread_id ) {
                 return new WP_Error( 'not_found', 'Message not found.' );
+            }
+
+            if ( Better_Messages()->functions->is_encrypted_thread( $thread_id ) ) {
+                return new WP_Error( 'encrypted_conversation', 'This conversation is end-to-end encrypted, so its messages can only be edited in the messenger.' );
             }
 
             $content = Better_Messages()->functions->filter_message_content( $message );

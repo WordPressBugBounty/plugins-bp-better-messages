@@ -12,9 +12,16 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
         const CHECKED       = 'bm_group_calls_checked';
         const CHECK_EVERY_S = 30;
 
-        private $ready = null;
+        const CONNECTING_S = 60;
+
+        public $clock = 0;
+
+        private $columns = null;
         private $rooms = array();
-        private $credits_ready = null;
+
+        private $read = array();
+
+        private $counted = array();
 
         public static function instance() {
             static $instance = null;
@@ -27,7 +34,7 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
         }
 
         public function __construct() {
-            add_action( 'better_messages_group_call_joined', array( $this, 'joined' ), 10, 4 );
+            add_action( 'better_messages_group_call_joined', array( $this, 'joined' ), 10, 5 );
             add_action( 'init', array( $this, 'register_task' ) );
             add_action( self::TASK, array( $this, 'close_ended' ) );
             add_action( 'better_messages_cleaner_job', array( $this, 'clean' ) );
@@ -41,15 +48,35 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             return bm_get_table( 'group_calls' );
         }
 
-        public function ready() {
-            if ( null === $this->ready ) {
+        public function now() {
+            return $this->clock > 0 ? (int) $this->clock : time();
+        }
+
+        private function has( $column ) {
+            if ( null === $this->columns ) {
                 global $wpdb;
 
-                $table       = $this->table();
-                $this->ready = $table && $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
+                $table  = $this->table();
+                $silent = $wpdb->suppress_errors( true );
+
+                $this->columns = $table ? (array) $wpdb->get_col( "SHOW COLUMNS FROM `{$table}` WHERE `Field` IN ('id', 'credits', 'call_id', 'planned')" ) : array();
+
+                $wpdb->suppress_errors( $silent );
             }
 
-            return $this->ready;
+            return in_array( $column, $this->columns, true );
+        }
+
+        public function ready() {
+            return $this->has( 'id' );
+        }
+
+        public function has_ids() {
+            return $this->has( 'call_id' );
+        }
+
+        public function keeps_counted() {
+            return $this->has( 'planned' );
         }
 
         public function keep_days() {
@@ -81,9 +108,107 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             return is_array( $people ) ? array_values( array_unique( array_map( 'intval', $people ) ) ) : array();
         }
 
-        public function joined( $thread_id, $type, $user_id, $first = false ) {
+        private function limits() {
+            $limits = function_exists( 'Better_Messages_Calls_Limits' ) ? Better_Messages_Calls_Limits() : null;
+
+            return $limits && $limits->active() ? $limits : null;
+        }
+
+        private function next_id( $thread_id, $type, $last ) {
+            $after = $last ? (int) $last->id . ':' . (int) $last->started_at : gmdate( 'Ymd', $this->now() );
+
+            return $this->hash_id( array( 'next', (int) get_current_blog_id(), (int) $thread_id, $type, $after ) );
+        }
+
+        public function id_of( $row ) {
+            return ! empty( $row->call_id ) ? (string) $row->call_id : $this->hash_id( array( 'row', (int) $row->id, (int) $row->started_at ) );
+        }
+
+        private function hash_id( array $of ) {
+            return substr( hash_hmac( 'sha256', 'bm-group-call|' . implode( '|', $of ), wp_salt( 'auth' ) ), 0, 32 );
+        }
+
+        private function planned() {
+            $planned = function_exists( 'Better_Messages_Planned_Calls' ) ? Better_Messages_Planned_Calls() : null;
+
+            return $planned && $planned->active() ? $planned : null;
+        }
+
+        public function ids( $thread_id, $type ) {
+            if ( ! $this->has_ids() ) {
+                return array();
+            }
+
+            $thread_id = (int) $thread_id;
+            $type      = 'audio' === $type ? 'audio' : 'video';
+            $row       = $this->last( $thread_id, $type );
+            $next      = $this->next_id( $thread_id, $type, $row );
+
+            $this->read[ $thread_id . '|' . $type ] = $row;
+
+            if ( ! $row ) {
+                return array( 'call_id' => $next, 'new_call_id' => $next );
+            }
+
+            $id      = $this->id_of( $row );
+            $planned = $this->planned();
+
+            if ( $planned && $planned->goes_on( $id, $thread_id, $type ) ) {
+                return array( 'call_id' => $id, 'new_call_id' => $id );
+            }
+
+            if ( (int) $row->ended_at > 0 ) {
+                return array( 'call_id' => $next, 'new_call_id' => $next );
+            }
+
+            return array( 'call_id' => $id, 'new_call_id' => (int) $row->started_at > $this->now() - self::CONNECTING_S ? $id : $next );
+        }
+
+        public function last_read( $thread_id, $type ) {
+            $key = (int) $thread_id . '|' . $type;
+
+            return isset( $this->read[ $key ] ) ? $this->read[ $key ] : null;
+        }
+
+        public function id_after( $call_id, $thread_id, $type ) {
+            $row = $this->call( $call_id );
+
+            return $row ? $this->next_id( (int) $thread_id, $type, $row ) : $this->hash_id( array( 'after', (string) $call_id ) );
+        }
+
+        public function count_call( $call_id, $planned_id ) {
+            $this->counted[ (string) $call_id ] = (int) $planned_id;
+        }
+
+        public function last_of_plan( array $planned ) {
             global $wpdb;
 
+            return $this->keeps_counted() ? $wpdb->get_row( $wpdb->prepare(
+                "SELECT * FROM `{$this->table()}` WHERE `thread_id` = %d AND `type` = %s AND `planned` = %d AND `blog_id` = %d ORDER BY `id` DESC LIMIT 1",
+                (int) $planned['thread_id'], $planned['type'], (int) $planned['id'], (int) get_current_blog_id()
+            ) ) : null;
+        }
+
+        public function has_counted() {
+            global $wpdb;
+
+            return $this->keeps_counted() && (bool) $wpdb->get_var( $wpdb->prepare(
+                "SELECT 1 FROM `{$this->table()}` WHERE `counted` = 1 AND ( `ended_at` = 0 OR `ended_at` > %d ) AND `blog_id` = %d LIMIT 1",
+                $this->now() - 15 * MINUTE_IN_SECONDS, (int) get_current_blog_id()
+            ) );
+        }
+
+        public function call( $call_id ) {
+            global $wpdb;
+
+            if ( '' === (string) $call_id || ! $this->has_ids() ) {
+                return null;
+            }
+
+            return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$this->table()}` WHERE `call_id` = %s", (string) $call_id ) );
+        }
+
+        public function joined( $thread_id, $type, $user_id, $first = false, $call_id = '' ) {
             if ( ! $this->ready() ) {
                 return;
             }
@@ -91,23 +216,102 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             $thread_id = (int) $thread_id;
             $user_id   = (int) $user_id;
             $type      = $type === 'audio' ? 'audio' : 'video';
-            $row       = $this->open_row( $thread_id, $type );
+            $call_id   = $this->has_ids() ? (string) $call_id : '';
+            $limits    = $this->limits();
+            $key       = $thread_id . '|' . $type;
 
-            if ( ! $row ) {
-                $wpdb->insert( $this->table(), array(
-                    'blog_id'    => (int) get_current_blog_id(),
-                    'thread_id'  => $thread_id,
-                    'type'       => $type,
-                    'started_by' => $user_id,
-                    'started_at' => time(),
-                    'ended_at'   => 0,
-                    'joined'     => 1,
-                    'peak'       => 1,
-                    'people'     => wp_json_encode( array( $user_id ) ),
-                ) );
+            if ( ! $limits || ! $limits->limited( $thread_id ) ) {
+                $read = '' !== $call_id && array_key_exists( $key, $this->read );
+                $row  = $read ? $this->read[ $key ] : $this->written( $thread_id, $type, $call_id );
 
-                return;
+                $this->write_joined( $thread_id, $type, $user_id, $call_id, $row );
+            } else {
+                Better_Messages()->functions->with_lock( $limits->lock_key( $thread_id, $type ), function () use ( $limits, $thread_id, $type, $user_id, $call_id ) {
+                    $this->write_joined( $thread_id, $type, $user_id, $call_id, $this->written( $thread_id, $type, $call_id ), $limits );
+                }, 3 );
             }
+
+            unset( $this->read[ $key ] );
+        }
+
+        private function written( $thread_id, $type, $call_id ) {
+            if ( '' === $call_id ) {
+                return $this->open_row( $thread_id, $type );
+            }
+
+            $row = $this->call( $call_id );
+
+            return $row ? $row : $this->last( $thread_id, $type );
+        }
+
+        private function write_joined( $thread_id, $type, $user_id, $call_id, $row, $limits = null ) {
+            for ( $try = 0; $try < 5; $try++ ) {
+                $same = $row && ( '' === $call_id ? 0 === (int) $row->ended_at : $this->id_of( $row ) === $call_id );
+
+                if ( $same ) {
+                    $done = $this->add_person( $row, $user_id );
+                } else {
+                    if ( $row && 0 === (int) $row->ended_at ) {
+                        $this->close( $row );
+                    }
+
+                    $done = $this->add_call( $thread_id, $type, $user_id, $call_id, $limits );
+                }
+
+                if ( $done ) {
+                    return;
+                }
+
+                $row = $this->written( $thread_id, $type, $call_id );
+            }
+        }
+
+        private function add_call( $thread_id, $type, $user_id, $call_id, $limits ) {
+            global $wpdb;
+
+            $new = array(
+                'blog_id'    => (int) get_current_blog_id(),
+                'thread_id'  => $thread_id,
+                'type'       => $type,
+                'started_by' => $limits ? $limits->starter( $thread_id, $type, $user_id ) : $user_id,
+                'started_at' => $this->now(),
+                'ended_at'   => 0,
+                'joined'     => 1,
+                'peak'       => 1,
+                'people'     => wp_json_encode( array( $user_id ) ),
+            );
+
+            if ( '' === $call_id ) {
+                $added = $wpdb->insert( $this->table(), $new );
+            } else if ( isset( $this->counted[ $call_id ] ) ) {
+                $new += array( 'call_id' => $call_id, 'counted' => 1, 'planned' => $this->counted[ $call_id ] );
+
+                $added = $wpdb->query( $wpdb->prepare(
+                    "INSERT IGNORE INTO `{$this->table()}` (`blog_id`, `thread_id`, `type`, `started_by`, `started_at`, `ended_at`, `joined`, `peak`, `people`, `call_id`, `counted`, `planned`) VALUES (%d, %d, %s, %d, %d, %d, %d, %d, %s, %s, %d, %d)",
+                    array_values( $new )
+                ) );
+            } else {
+                $new['call_id'] = $call_id;
+
+                $added = $wpdb->query( $wpdb->prepare(
+                    "INSERT IGNORE INTO `{$this->table()}` (`blog_id`, `thread_id`, `type`, `started_by`, `started_at`, `ended_at`, `joined`, `peak`, `people`, `call_id`) VALUES (%d, %d, %s, %d, %d, %d, %d, %d, %s, %s)",
+                    array_values( $new )
+                ) );
+            }
+
+            if ( ! $added ) {
+                return false;
+            }
+
+            if ( $limits ) {
+                $limits->started( (object) array_merge( $new, array( 'id' => (int) $wpdb->insert_id ) ) );
+            }
+
+            return true;
+        }
+
+        private function add_person( $row, $user_id ) {
+            global $wpdb;
 
             $people = $this->people_of( $row );
 
@@ -115,11 +319,35 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 $people[] = $user_id;
             }
 
-            $wpdb->update( $this->table(), array(
+            $new = array(
                 'joined' => max( (int) $row->joined, count( $people ) ),
                 'peak'   => max( (int) $row->peak, 2 ),
                 'people' => wp_json_encode( $people ),
-            ), array( 'id' => (int) $row->id ) );
+            );
+
+            if ( $this->has_ids() && empty( $row->call_id ) ) {
+                $new['call_id'] = $this->id_of( $row );
+            }
+
+            if ( (int) $row->ended_at > 0 ) {
+                $new['ended_at'] = 0;
+
+                if ( $this->counts_credits() ) {
+                    $new['sampled_at'] = $this->now();
+                }
+            }
+
+            $changes = false;
+
+            foreach ( $new as $field => $value ) {
+                $changes = $changes || ! isset( $row->$field ) || (string) $row->$field !== (string) $value;
+            }
+
+            if ( ! $changes ) {
+                return true;
+            }
+
+            return (bool) $wpdb->update( $this->table(), $new, array( 'id' => (int) $row->id, 'people' => (string) $row->people, 'ended_at' => (int) $row->ended_at ) );
         }
 
         public function close_ended() {
@@ -131,14 +359,22 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 return;
             }
 
-            $rows = $wpdb->get_results( $wpdb->prepare(
-                "SELECT * FROM `{$this->table()}` WHERE `ended_at` = 0 AND `blog_id` = %d ORDER BY `id` ASC LIMIT 50",
+            $limits = $this->limits();
+
+            $order = $limits && $this->counts_credits() ? '`sampled_at` ASC, `id` ASC' : '`id` ASC';
+            $rows  = $wpdb->get_results( $wpdb->prepare(
+                "SELECT * FROM `{$this->table()}` WHERE `ended_at` = 0 AND `blog_id` = %d ORDER BY {$order} LIMIT 50",
                 (int) get_current_blog_id()
             ) );
 
-            $open = array();
+            $open    = array();
+            $counted = $this->counted_among( (array) $rows );
 
             foreach ( (array) $rows as $row ) {
+                if ( $counted && ! empty( $row->counted ) && ! $counted->follow( $row ) ) {
+                    continue;
+                }
+
                 $state = $calls->room_state( (int) $row->thread_id, (string) $row->type );
 
                 if ( $state === null ) {
@@ -148,10 +384,18 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 $this->rooms[ (int) $row->id ] = $state;
                 $count = (int) $state['count'];
 
+                $arriving = $limits && $limits->limited( (int) $row->thread_id )
+                    ? $limits->still_arriving( $row )
+                    : (int) $row->started_at > $this->now() - self::CONNECTING_S;
+
+                if ( $count === 0 && ( $arriving || ( $counted && ! empty( $row->counted ) && $counted->goes_on( $row ) ) ) ) {
+                    continue;
+                }
+
                 if ( $count === 0 ) {
-                    $wpdb->update( $this->table(), array( 'ended_at' => time() ), array( 'id' => (int) $row->id ) );
+                    $wpdb->update( $this->table(), array( 'ended_at' => $this->now() ), array( 'id' => (int) $row->id ) );
                 } else {
-                    $open[] = array( 'row' => $row, 'count' => $count );
+                    $open[] = array( 'row' => $row, 'count' => $count, 'people' => is_array( $state['people'] ) ? $state['people'] : $this->people_of( $row ) );
 
                     if ( $count > (int) $row->peak ) {
                         $wpdb->update( $this->table(), array( 'peak' => $count ), array( 'id' => (int) $row->id ) );
@@ -159,9 +403,52 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 }
             }
 
-            $this->count_credits( $open );
+            $seconds = $this->count_credits( $open );
 
             set_transient( self::CHECKED, time(), self::CHECK_EVERY_S );
+
+            do_action( 'better_messages_group_calls_checked', $open, $seconds );
+        }
+
+        private function counted_among( array $rows ) {
+            $ids = array();
+
+            foreach ( $rows as $row ) {
+                if ( ! empty( $row->counted ) ) {
+                    $ids[] = $this->id_of( $row );
+                }
+            }
+
+            if ( ! $ids || ! function_exists( 'Better_Messages_Counted_Calls' ) ) {
+                return null;
+            }
+
+            Better_Messages_Counted_Calls()->look( $ids );
+
+            return Better_Messages_Counted_Calls();
+        }
+
+        public function running( $thread_id, $type ) {
+            return $this->ready() ? $this->open_row( $thread_id, 'audio' === $type ? 'audio' : 'video' ) : null;
+        }
+
+        public function last( $thread_id, $type, $before = 0 ) {
+            global $wpdb;
+
+            if ( ! $this->ready() ) {
+                return null;
+            }
+
+            return $wpdb->get_row( $wpdb->prepare(
+                "SELECT * FROM `{$this->table()}` WHERE `thread_id` = %d AND `type` = %s AND `blog_id` = %d AND `id` < %d ORDER BY `id` DESC LIMIT 1",
+                (int) $thread_id, 'audio' === $type ? 'audio' : 'video', (int) get_current_blog_id(), $before > 0 ? (int) $before : PHP_INT_MAX
+            ) );
+        }
+
+        public function close( $row, $at = 0 ) {
+            global $wpdb;
+
+            $wpdb->update( $this->table(), array( 'ended_at' => $at > 0 ? (int) $at : $this->now() ), array( 'id' => (int) $row->id, 'ended_at' => 0 ) );
         }
 
         public function close_ended_soon() {
@@ -181,13 +468,7 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
         }
 
         private function counts_credits() {
-            if ( null === $this->credits_ready ) {
-                global $wpdb;
-
-                $this->credits_ready = $this->ready() && (bool) $wpdb->get_var( "SHOW COLUMNS FROM `{$this->table()}` LIKE 'credits'" );
-            }
-
-            return $this->credits_ready;
+            return $this->has( 'credits' );
         }
 
         private function unmetered() {
@@ -200,11 +481,13 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
         private function count_credits( array $open ) {
             global $wpdb;
 
+            $seconds = array();
+
             if ( empty( $open ) || ! $this->counts_credits() ) {
-                return;
+                return $seconds;
             }
 
-            $now   = time();
+            $now   = $this->now();
             $free  = $this->unmetered();
             $video = 0;
             $audio = 0;
@@ -233,11 +516,17 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                     ? ( $audio > 0 ? $above_audio * $call['count'] / $audio : 0 )
                     : ( $video > 0 ? $above_video * $call['count'] / $video : 0 );
 
-                $wpdb->query( $wpdb->prepare(
-                    "UPDATE `{$this->table()}` SET `credits` = `credits` + %f, `sampled_at` = %d WHERE `id` = %d",
-                    $rate * $minutes, $now, (int) $row->id
+                $taken = $wpdb->query( $wpdb->prepare(
+                    "UPDATE `{$this->table()}` SET `credits` = `credits` + %f, `sampled_at` = %d WHERE `id` = %d AND `sampled_at` = %d",
+                    $rate * $minutes, $now, (int) $row->id, (int) $row->sampled_at
                 ) );
+
+                if ( $taken ) {
+                    $seconds[ (int) $row->id ] = max( 0, $now - $since );
+                }
             }
+
+            return $seconds;
         }
 
         public function clean() {
@@ -251,7 +540,7 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
 
             $wpdb->query( $wpdb->prepare(
                 "DELETE FROM `{$this->table()}` WHERE `ended_at` > 0 AND `ended_at` < %d LIMIT 1000",
-                time() - $days * DAY_IN_SECONDS
+                $this->now() - $days * DAY_IN_SECONDS
             ) );
         }
 
@@ -259,6 +548,12 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
             global $wpdb;
 
             if ( $this->ready() ) {
+                if ( function_exists( 'Better_Messages_Counted_Calls' ) ) {
+                    foreach ( array( 'video', 'audio' ) as $type ) {
+                        Better_Messages_Counted_Calls()->end_here( (int) $thread_id, $type );
+                    }
+                }
+
                 $wpdb->delete( $this->table(), array( 'thread_id' => (int) $thread_id ) );
             }
         }
@@ -492,9 +787,13 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
                 return new WP_Error( 'rest_not_found', _x( 'This group call is not running', 'WP Admin', 'bp-better-messages' ), array( 'status' => 404 ) );
             }
 
-            $calls->end_room( (int) $row->thread_id, (string) $row->type, $this->people_of( $row ) );
+            if ( false === $calls->end_room( (int) $row->thread_id, (string) $row->type, $this->people_of( $row ) ) ) {
+                return new WP_Error( 'call_server_refused', __( 'The call server could not do this. Please try again.', 'bp-better-messages' ), array( 'status' => 502 ) );
+            }
 
-            $wpdb->update( $this->table(), array( 'ended_at' => time() ), array( 'id' => (int) $row->id ) );
+            $wpdb->update( $this->table(), array( 'ended_at' => $this->now() ), array( 'id' => (int) $row->id ) );
+
+            do_action( 'better_messages_group_call_ended_for_everyone', (int) $row->thread_id, (string) $row->type );
 
             return array( 'result' => true );
         }

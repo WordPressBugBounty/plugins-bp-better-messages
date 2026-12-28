@@ -41,6 +41,8 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
             add_action('rest_api_init',  array( $this, 'rest_api_init' ) );
             add_action('better_messages_clean_expired_ban', array( $this, 'clean_expired_ban'), 10, 2 );
             add_action('better_messages_message_sent', array( $this, 'mark_user_as_approved_sender' ), 10, 1 );
+            add_action('better_messages_message_sent', array( $this, 'title_approved' ), 1, 1 );
+            add_action('better_messages_message_sent', array( $this, 'show_approved_title' ), 100, 1 );
             add_action('better_messages_message_pending', array( $this, 'notify_pending_message' ), 10, 1 );
             add_action('init', array( $this, 'schedule_held_digest' ), 20 );
             add_action('better_messages_held_digest', array( $this, 'send_held_digest' ), 10, 0 );
@@ -62,6 +64,45 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
 
             add_action( 'better_messages_message_pending', array( $this, 'review_queue_changed' ), 20, 0 );
             add_action( 'better_messages_before_message_delete', array( $this, 'review_message_deleting' ), 10, 1 );
+        }
+
+        const TITLE_HELD = 'bm_title_held';
+
+        private $titles_approved = array();
+
+        public function hold_title( int $thread_id, int $sender_id ): void
+        {
+            Better_Messages()->functions->update_thread_meta( $thread_id, self::TITLE_HELD, $sender_id );
+        }
+
+        public function is_title_held( int $thread_id, int $user_id = 0 ): bool
+        {
+            $sender_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, self::TITLE_HELD );
+
+            return 0 !== $sender_id && $sender_id !== $user_id && ! ( $user_id > 0 && user_can( $user_id, 'bm_can_administrate' ) );
+        }
+
+        public function title_approved( $message ): void
+        {
+            $thread_id = (int) $message->thread_id;
+
+            if ( 0 === (int) $message->sender_id || (int) Better_Messages()->functions->get_thread_meta( $thread_id, self::TITLE_HELD ) !== (int) $message->sender_id ) {
+                return;
+            }
+
+            Better_Messages()->functions->delete_thread_meta( $thread_id, self::TITLE_HELD );
+            $this->titles_approved[ $thread_id ] = true;
+        }
+
+        public function show_approved_title( $message ): void
+        {
+            $thread_id = (int) $message->thread_id;
+
+            if ( isset( $this->titles_approved[ $thread_id ] ) ) {
+                unset( $this->titles_approved[ $thread_id ] );
+                do_action( 'better_messages_thread_updated', $thread_id );
+                do_action( 'better_messages_info_changed', $thread_id );
+            }
         }
 
         public function can_review_messages(): bool
@@ -1635,22 +1676,27 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
             wp_cache_delete( $this->thread_cache_key( $thread_id ), 'bm_messages' );
         }
 
-        public function approve_message( int $message_id, ?int $approver_user_id = null ): bool
+        public function approve_message( int $message_id, ?int $approver_user_id = null, bool $unpaid = false ): bool
+        {
+            return true === $this->try_approve_message( $message_id, $approver_user_id, $unpaid );
+        }
+
+        public function try_approve_message( int $message_id, ?int $approver_user_id = null, bool $unpaid = false )
         {
             global $wpdb;
 
             $message = Better_Messages()->functions->get_message( $message_id );
 
             if( ! $message ){
-                return false;
+                return new WP_Error( 'not_found', 'Message not found', array( 'status' => 404 ) );
             }
 
-            if( $message->is_pending === 0 ){
-                return false;
+            if( (int) $message->is_pending === 0 ){
+                return new WP_Error( 'not_waiting', 'The message does not wait for approval', array( 'status' => 409 ) );
             }
 
             if( $this->review_copy( $message_id ) ){
-                return false;
+                return new WP_Error( 'not_approved', 'The message was deleted', array( 'status' => 409 ) );
             }
 
             if( Better_Messages()->anti_spam->restore_message( $message_id ) ){
@@ -1664,8 +1710,29 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
             $table = bm_get_table( 'messages');
             $new_time = Better_Messages()->functions->get_microtime();
 
-            $sql = $wpdb->prepare( "UPDATE $table SET is_pending = 0, created_at = %d, updated_at = %d WHERE id = %d", $new_time, $new_time, $message_id );
-            $wpdb->query( $sql );
+            $let_out = static function () use ( $wpdb, $table, $new_time, $message_id ) {
+                return $wpdb->query( $wpdb->prepare( "UPDATE $table SET is_pending = 0, created_at = %d, updated_at = %d WHERE id = %d AND is_pending <> 0", $new_time, $new_time, $message_id ) );
+            };
+
+            $priced = apply_filters( 'better_messages_approve_message', null, $message, $let_out, $unpaid );
+
+            if( is_wp_error( $priced ) ){
+                if( 'message_unpaid' === $priced->get_error_code() ){
+                    Better_Messages()->functions->update_message_meta( $message->id, 'bm_unpaid', time() );
+                }
+
+                return $priced;
+            }
+
+            if( null === $priced && ! $let_out() ){
+                return new WP_Error( 'not_waiting', 'The message does not wait for approval', array( 'status' => 409 ) );
+            }
+
+            if( 'unpaid' === $priced || ( null === $priced && $unpaid && Better_Messages()->functions->get_message_meta( $message->id, 'bm_unpaid' ) ) ){
+                Better_Messages()->functions->update_message_meta( $message->id, 'approved_unpaid', array( 'by' => $approver_user_id, 'at' => time() ) );
+            }
+
+            Better_Messages()->functions->delete_message_meta( $message->id, 'bm_unpaid' );
 
             Better_Messages()->functions->update_message_meta( $message->id, 'original_sent_time', $message->created_at );
             Better_Messages()->functions->update_message_meta( $message->id, 'approver_user_id', $approver_user_id );
@@ -1708,6 +1775,11 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
 
         public function approve_all_pending_messages_from_user( int $user_id, ?int $approver_user_id = null ): int
         {
+            return $this->try_approve_all_from_user( $user_id, $approver_user_id )['approved'];
+        }
+
+        public function try_approve_all_from_user( int $user_id, ?int $approver_user_id = null ): array
+        {
             global $wpdb;
 
             $table = bm_get_table( 'messages');
@@ -1717,19 +1789,19 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
                 $user_id
             ));
 
-            if( empty( $message_ids ) ){
-                return 0;
-            }
-
-            $approved_count = 0;
+            $counts = array( 'approved' => 0, 'unpaid' => 0 );
 
             foreach( $message_ids as $message_id ){
-                if( $this->approve_message( (int) $message_id, $approver_user_id ) ){
-                    $approved_count++;
+                $result = $this->try_approve_message( (int) $message_id, $approver_user_id );
+
+                if( true === $result ){
+                    $counts['approved']++;
+                } else if( 'message_unpaid' === $result->get_error_code() ){
+                    $counts['unpaid']++;
                 }
             }
 
-            return $approved_count;
+            return $counts;
         }
 
         public function delete_all_pending_messages_from_user( int $user_id ): int

@@ -7,7 +7,7 @@ if (!class_exists('Better_Messages_Mobile_App_Database')):
     class Better_Messages_Mobile_App_Database
     {
 
-        public $db_version = 0.4;
+        public $db_version = 0.5;
 
         public static function instance()
         {
@@ -73,6 +73,7 @@ if (!class_exists('Better_Messages_Mobile_App_Database')):
                     'app_id'            => "varchar(50) DEFAULT ''",
                     'core_channel'      => "varchar(20) NOT NULL DEFAULT ''",
                     'core_revision'     => "int(11) NOT NULL DEFAULT 0",
+                    'has_store'         => "tinyint(1) NOT NULL DEFAULT 0",
                     'push_token'        => "varchar(255) NOT NULL DEFAULT ''",
                     'push_token_voip'   => "varchar(255) NOT NULL DEFAULT ''",
                     'device_public_key' => "text NOT NULL",
@@ -138,12 +139,25 @@ if (!class_exists('Better_Messages_Mobile_App_Database')):
                 }
             }
 
+            if( $current_version < 0.5 ){
+                $columns = $wpdb->get_col( "SHOW COLUMNS FROM `{$table}`" );
+
+                if( is_array( $columns ) && ! in_array( 'has_store', $columns, true ) ){
+                    $wpdb->query( "ALTER TABLE `{$table}` ADD COLUMN `has_store` tinyint(1) NOT NULL DEFAULT 0 AFTER `core_revision`" );
+                }
+            }
+
             update_option( 'better_messages_mobile_app_db_version', $this->db_version, false );
         }
 
         public function has_core_columns(): bool
         {
             return (float) get_option( 'better_messages_mobile_app_db_version', 0 ) >= 0.4;
+        }
+
+        public function has_store_column(): bool
+        {
+            return (float) get_option( 'better_messages_mobile_app_db_version', 0 ) >= 0.5;
         }
 
         public function add_tables( $tables )
@@ -199,6 +213,7 @@ if (!class_exists('Better_Messages_Mobile_App_Database')):
                   `app_id` varchar(50) DEFAULT '',
                   `core_channel` varchar(20) NOT NULL DEFAULT '',
                   `core_revision` int(11) NOT NULL DEFAULT 0,
+                  `has_store` tinyint(1) NOT NULL DEFAULT 0,
                   `push_token` varchar(255) NOT NULL DEFAULT '',
                   `push_token_voip` varchar(255) NOT NULL DEFAULT '',
                   `device_public_key` text NOT NULL,

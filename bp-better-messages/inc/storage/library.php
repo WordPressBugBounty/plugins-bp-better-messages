@@ -181,17 +181,12 @@ if ( ! class_exists( 'Better_Messages_Storage_Library' ) ):
             return implode( ' AND ', $where );
         }
 
-        private function admin_token()
-        {
-            return Better_Messages_Files()->access_token( get_current_user_id() );
-        }
-
-        public function file_urls( $attachment_id, $token )
+        public function file_urls( $attachment_id )
         {
             $storage = $this->storage();
 
             if ( Better_Messages()->encryption->files()->is_encrypted( $attachment_id ) && function_exists( 'Better_Messages_Files' ) ) {
-                $url = add_query_arg( 'token', rawurlencode( $token ), Better_Messages_Files()->get_proxy_url( $attachment_id ) );
+                $url = Better_Messages_Files()->signed_proxy_url( (int) $attachment_id );
 
                 return array( 'view' => $url, 'download' => $url );
             }
@@ -213,7 +208,7 @@ if ( ! class_exists( 'Better_Messages_Storage_Library' ) ):
             }
 
             if ( Better_Messages()->settings['attachmentsProxy'] === '1' ) {
-                $url = add_query_arg( 'token', rawurlencode( $token ), Better_Messages_Files()->get_proxy_url( $attachment_id ) );
+                $url = Better_Messages_Files()->signed_proxy_url( (int) $attachment_id );
 
                 return array( 'view' => $url, 'download' => $url );
             }
@@ -308,7 +303,6 @@ if ( ! class_exists( 'Better_Messages_Storage_Library' ) ):
             $storage->prime( wp_list_pluck( $rows, 'attachment_id' ) );
 
             $labels = $this->place_labels();
-            $token  = $this->admin_token();
             $users  = array();
             $files  = array();
 
@@ -328,7 +322,7 @@ if ( ! class_exists( 'Better_Messages_Storage_Library' ) ):
                 }
 
                 $place  = in_array( $state, array( 'stored', 'deleting', 'removing', 'delete_failed' ), true ) ? (string) $row->o_location : '';
-                $urls   = $exists ? $this->file_urls( $attachment_id, $token ) : array( 'view' => '', 'download' => '' );
+                $urls   = $exists ? $this->file_urls( $attachment_id ) : array( 'view' => '', 'download' => '' );
                 $target = $row->o_target === null ? null : (string) $row->o_target;
 
                 $files[] = array(

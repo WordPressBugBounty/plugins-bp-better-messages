@@ -35,6 +35,14 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
                 'listed'  => true,
                 'domains' => array( 'wordplus-live-stream', 'wordplus-stream' ),
             ),
+            'wordplus-payments'    => array(
+                'name'    => 'WordPlus Payments',
+                'url'     => 'https://payments.wordplus.cloud/',
+                'php'     => '7.4',
+                'wp'      => '6.9',
+                'listed'  => false,
+                'domains' => array( 'wordplus-payments' ),
+            ),
         );
 
         public static function instance()
@@ -206,13 +214,14 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
                 'evo-support'          => defined( 'EVO_SUPPORT_VERSION' ),
                 'poly-community'       => function_exists( 'Poly_Community' ),
                 'wordplus-live-stream' => defined( 'WORDPLUS_STREAM_VERSION' ),
+                'wordplus-payments'    => defined( 'WORDPLUS_PAYMENTS_PLUGIN_FILE' ),
             );
 
             $installed = $this->installed_related();
             $plugins   = array();
 
             foreach ( self::RELATED as $slug => $plugin ) {
-                if ( empty( $active[ $slug ] ) && version_compare( PHP_VERSION, $plugin['php'], '<' ) ) {
+                if ( empty( $active[ $slug ] ) && ! ( is_php_version_compatible( $plugin['php'] ) && is_wp_version_compatible( isset( $plugin['wp'] ) ? $plugin['wp'] : '' ) ) ) {
                     continue;
                 }
 

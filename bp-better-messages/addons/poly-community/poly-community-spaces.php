@@ -28,6 +28,7 @@ if ( ! class_exists( 'Better_Messages_Poly_Community_Spaces' ) ) {
             add_filter( 'poly_community_space_tabs', array( $this, 'space_tabs' ), 30, 2 );
             add_filter( 'poly_community_space_tab_markup', array( $this, 'space_tab_markup' ), 10, 3 );
             add_filter( 'better_messages_is_valid_group', array( $this, 'is_valid_group' ), 10, 2 );
+            add_filter( 'better_messages_payments_context', array( $this, 'payment_context' ), 10, 3 );
             add_filter( 'better_messages_has_access_to_group_chat', array( $this, 'has_access_to_group_chat' ), 10, 3 );
             add_filter( 'better_messages_groups_active', array( $this, 'groups_active' ) );
             add_filter( 'better_messages_get_groups', array( $this, 'get_groups' ), 10, 2 );
@@ -78,6 +79,18 @@ if ( ! class_exists( 'Better_Messages_Poly_Community_Spaces' ) ) {
             $space = $this->space_of_thread( $thread_id );
 
             return $space ? $this->in_space( $space->id, $user_id ) : $allowed;
+        }
+
+        public function payment_context( $context, $thread_id, $user_id )
+        {
+            if ( is_wp_error( $context ) || ! Better_Messages()->functions->get_thread_meta( $thread_id, self::THREAD_META ) ) {
+                return $context;
+            }
+            $answer = apply_filters( 'poly_community_messaging_payment_context', $context, $thread_id, $user_id );
+            if ( is_wp_error( $answer ) || 'space' === ( $answer['kind'] ?? '' ) ) {
+                return $answer;
+            }
+            return new WP_Error( 'message_space', __( 'The space could not confirm access to this chat.', 'bp-better-messages' ) );
         }
 
         public function seam_space_chat( $default, $space )

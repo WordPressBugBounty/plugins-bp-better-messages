@@ -1124,6 +1124,13 @@ if ( ! class_exists( 'Better_Messages_System_Messages' ) ):
                     'notification'    => array(
                         'title' => $title,
                         'body'  => wp_strip_all_tags( html_entity_decode( Better_Messages()->functions->get_thread_title( $thread_id ) ) ),
+                        'call'  => array(
+                            'user_id' => $user_id,
+                            'holds'   => 'name',
+                            'plain'   => $call_type === 'audio'
+                                ? _x( 'A group audio call has started', 'Push notification', 'bp-better-messages' )
+                                : _x( 'A group video call has started', 'Push notification', 'bp-better-messages' ),
+                        ),
                     ),
                     'notify_everyone' => true,
                     'notify_exclude'  => array( $user_id ),
@@ -1134,7 +1141,7 @@ if ( ! class_exists( 'Better_Messages_System_Messages' ) ):
                 $this->record_call_alert( $thread_id, $user_id );
             }
 
-            Better_Messages()->functions->send_system_message( $thread_id, 'call_started', $data, $overrides );
+            Better_Messages()->functions->send_system_message( $thread_id, 'call_started', $data, $overrides + array( 'is_call' => true ) );
         }
 
         public function call_alert_allowed( $thread_id, $user_id )

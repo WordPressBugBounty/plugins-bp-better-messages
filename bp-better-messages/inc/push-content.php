@@ -272,12 +272,18 @@ if ( ! class_exists( 'Better_Messages_Push_Content' ) ):
             $thread_id = (int) $message->thread_id;
             $sender_id = (int) $message->sender_id;
             $own       = $this->own_notification( $message );
+
+            if ( $this->is_call_notice( $own ) ) {
+                return $this->for_call_notice( $own, $thread_id, $user_id, $url );
+            }
+
             $custom    = ! empty( $own['title'] );
             $icon_user = ( $sender_id === 0 && $custom ) ? Better_Messages()->functions->get_current_user_id() : $sender_id;
 
             $name         = $this->shows( 'name' ) ? Better_Messages()->functions->get_plain_name( $sender_id ) : '';
             $conversation = $this->shows( 'conversation' ) ? $this->conversation_name( $thread_id ) : '';
-            $text         = $this->shows( 'text' ) && ! ( (int) $user_id === 0 && Better_Messages()->functions->role_list_active( 'restrictViewMessages' ) ) ? $this->message_text( $message, $user_id ) : '';
+            $kept         = (int) $user_id === 0 && ( Better_Messages()->functions->role_list_active( 'restrictViewMessages' ) || Better_Messages_Points_Reading::covers( $thread_id ) );
+            $text         = $this->shows( 'text' ) && ! $kept ? $this->message_text( $message, $user_id ) : '';
 
             if ( $custom && $name !== '' ) {
                 $title = $own['title'];
@@ -306,6 +312,55 @@ if ( ! class_exists( 'Better_Messages_Push_Content' ) ):
                 'tag'   => 'bp-better-messages-thread-' . $thread_id,
                 'data'  => array( 'url' => $url ),
             );
+        }
+
+        private function for_call_notice( array $own, $thread_id, $user_id, $url )
+        {
+            $call         = $own['call'];
+            $shown        = $this->shows( $this->call_notice_holds( $call ) ) && $this->may_read_call_notice( $call, $user_id );
+            $conversation = $this->shows( 'conversation' ) ? $this->conversation_name( $thread_id ) : '';
+
+            return array(
+                'title' => $this->cut( $this->plain_text( $shown || empty( $call['plain'] ) ? $own['title'] : $call['plain'] ), self::TEXT_LENGTH ),
+                'body'  => $conversation !== '' ? $conversation : _x( 'Open the conversation to join the call', 'Push notification', 'bp-better-messages' ),
+                'icon'  => $this->icon( isset( $call['user_id'] ) ? (int) $call['user_id'] : 0 ),
+                'tag'   => 'bp-better-messages-thread-' . (int) $thread_id,
+                'data'  => array( 'url' => $url ),
+            );
+        }
+
+        private function call_notice_holds( array $call )
+        {
+            return isset( $call['holds'] ) && 'name' === $call['holds'] ? 'name' : 'text';
+        }
+
+        private function may_read_call_notice( array $call, $user_id )
+        {
+            if ( 'text' !== $this->call_notice_holds( $call ) ) {
+                return true;
+            }
+
+            $functions = Better_Messages()->functions;
+
+            return (int) $user_id === 0 ? ! $functions->role_list_active( 'restrictViewMessages' ) : ! $functions->role_list_restricts( 'restrictViewMessages', (int) $user_id );
+        }
+
+        public function is_call_notice( $own )
+        {
+            return is_array( $own ) && ! empty( $own['title'] ) && ! empty( $own['call'] ) && is_array( $own['call'] );
+        }
+
+        public function app_line( $own, $user_id )
+        {
+            if ( ! is_array( $own ) ) {
+                return '';
+            }
+
+            if ( $this->is_call_notice( $own ) ) {
+                return (string) ( empty( $own['call']['plain'] ) || $this->may_read_call_notice( $own['call'], $user_id ) ? $own['title'] : $own['call']['plain'] );
+            }
+
+            return isset( $own['body'] ) ? (string) $own['body'] : '';
         }
 
         public function for_call( $kind, $call_type, $caller_id, $thread_id, $url )

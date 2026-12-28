@@ -640,7 +640,8 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam_Admin' ) ):
 
             switch ( $action ) {
                 case 'approve':
-                    $count = Better_Messages()->moderation->approve_all_pending_messages_from_user( $user_id, $admin );
+                    $approved = Better_Messages()->moderation->try_approve_all_from_user( $user_id, $admin );
+                    $count    = $approved['approved'];
                     break;
                 case 'reject':
                     $count = Better_Messages()->moderation->delete_all_pending_messages_from_user( $user_id );
@@ -688,6 +689,7 @@ if ( ! class_exists( 'Better_Messages_Anti_Spam_Admin' ) ):
             return array(
                 'result' => true,
                 'count'  => isset( $count ) ? (int) $count : 0,
+                'unpaid' => isset( $approved ) ? $approved['unpaid'] : 0,
                 'review' => $this->review(),
             );
         }

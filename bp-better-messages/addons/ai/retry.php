@@ -104,6 +104,22 @@ if ( ! class_exists( 'Better_Messages_AI_Retry' ) ) {
 
         public function retry( $ai_message_id, $late = false )
         {
+            $functions = Better_Messages()->functions;
+            $lock      = $functions->lock( 'ai_retry|' . (int) $ai_message_id, 0 );
+
+            if ( $lock === false ) {
+                return new WP_Error( 'bm_ai_retry_busy', _x( 'The bot is answering already', 'AI answer', 'bp-better-messages' ), array( 'status' => 409 ) );
+            }
+
+            try {
+                return $this->ask_again( (int) $ai_message_id, $late );
+            } finally {
+                $functions->unlock( $lock );
+            }
+        }
+
+        private function ask_again( $ai_message_id, $late )
+        {
             $functions  = Better_Messages()->functions;
             $ai         = Better_Messages()->ai;
             $ai_message = $functions->get_message( (int) $ai_message_id );
@@ -131,6 +147,18 @@ if ( ! class_exists( 'Better_Messages_AI_Retry' ) ) {
 
             if ( empty( $bot_settings['enabled'] ) || '1' !== (string) $bot_settings['enabled'] ) {
                 return new WP_Error( 'bm_ai_retry_refused', _x( 'This bot is turned off', 'AI answer', 'bp-better-messages' ), array( 'status' => 400 ) );
+            }
+
+            if ( ! Better_Messages_Points_AI_Replies::asks( $message_id, $bot_id ) ) {
+                return new WP_Error( 'bm_ai_retry_refused', _x( 'This answer cannot be tried again', 'AI answer', 'bp-better-messages' ), array( 'status' => 400 ) );
+            }
+
+            $allowed = apply_filters( 'better_messages_ai_retry_allowed', true, $bot_id, $message_id, $ai_message_id, $late );
+
+            if ( is_wp_error( $allowed ) ) {
+                Better_Messages_Points_AI_Replies::over( $message_id, $bot_id );
+
+                return $allowed;
             }
 
             $functions->update_message_meta( $message_id, 'ai_retry_count', $this->tries( $message_id ) + 1 );
@@ -174,28 +202,35 @@ if ( ! class_exists( 'Better_Messages_AI_Retry' ) ) {
 
         public function late( $bot_id, $message_id )
         {
+            if ( true !== $this->try_late( $message_id ) ) {
+                Better_Messages_Points_AI_Replies::over( $message_id, $bot_id, 'later' );
+            }
+        }
+
+        private function try_late( $message_id )
+        {
             global $wpdb;
 
             $functions = Better_Messages()->functions;
             $message   = $functions->get_message( (int) $message_id );
 
             if ( ! $message || ! empty( $functions->get_message_meta( $message_id, 'ai_late_retried' ) ) ) {
-                return;
+                return false;
             }
 
             $ai_message_id = (int) $functions->get_message_meta( $message_id, 'ai_response_id' );
 
             if ( $ai_message_id <= 0 || ! $this->can_retry( $ai_message_id ) ) {
-                return;
+                return false;
             }
 
             $newest = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(`id`) FROM `' . bm_get_table( 'messages' ) . '` WHERE `thread_id` = %d', (int) $message->thread_id ) );
 
             if ( $newest !== $ai_message_id && $newest !== (int) $message_id ) {
-                return;
+                return false;
             }
 
-            $this->retry( $ai_message_id, true );
+            return $this->retry( $ai_message_id, true );
         }
 
         public function rest_api_init()

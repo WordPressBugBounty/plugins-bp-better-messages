@@ -134,7 +134,7 @@ if ( !class_exists( 'Better_Messages_Abilities_Moderation' ) ):
         {
             wp_register_ability( 'better-messages/approve-message', array(
                 'label'       => 'Approve Message',
-                'description' => 'Approves a pending message so it becomes visible to all participants.',
+                'description' => 'Approves a pending message so it becomes visible to all participants. One whose price went back to the sender goes on waiting for a person, with the error message_unpaid.',
                 'category'    => 'better-messages',
                 'input_schema' => array(
                     'type'       => 'object',
@@ -177,10 +177,14 @@ if ( !class_exists( 'Better_Messages_Abilities_Moderation' ) ):
             }
 
             $user_id = Better_Messages()->functions->get_current_user_id();
-            $result  = Better_Messages()->moderation->approve_message( $message_id, $user_id );
+            $result  = Better_Messages()->moderation->try_approve_message( $message_id, $user_id );
 
-            if ( ! $result ) {
-                return new WP_Error( 'approve_failed', 'Failed to approve message. It may not be pending.' );
+            if ( is_wp_error( $result ) ) {
+                if ( in_array( $result->get_error_code(), array( 'not_found', 'not_waiting', 'not_approved' ), true ) ) {
+                    return new WP_Error( 'approve_failed', 'Failed to approve message. It may not be pending.' );
+                }
+
+                return $result;
             }
 
             return array( 'approved' => true );

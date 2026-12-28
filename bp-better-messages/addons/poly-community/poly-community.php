@@ -99,10 +99,12 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
             require_once __DIR__ . '/poly-community-spaces.php';
             require_once __DIR__ . '/poly-community-kits.php';
             require_once __DIR__ . '/poly-community-statuses.php';
+            require_once __DIR__ . '/poly-community-stories.php';
 
             Better_Messages_Poly_Community_Spaces::instance();
             Better_Messages_Poly_Community_Kits::instance();
             Better_Messages_Poly_Community_Statuses::instance();
+            Better_Messages_Poly_Community_Stories::instance();
         }
 
         public function profile( $user_id )

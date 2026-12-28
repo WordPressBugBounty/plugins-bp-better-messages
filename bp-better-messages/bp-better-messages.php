@@ -4,7 +4,7 @@
     Plugin Name: Better Messages
     Plugin URI: https://www.wordplus.org
     Description: Realtime private messaging system for WordPress
-    Version: 3.3.7
+    Version: 3.3.8
     Author: WordPlus
     Author URI: https://www.wordplus.org
     Requires PHP: 7.4
@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 if ( ! class_exists( 'Better_Messages' ) ) {
     class Better_Messages
     {
-        public  $version = '3.3.7';
+        public  $version = '3.3.8';
 
         public  $db_version = '3.0.0';
 
@@ -214,6 +214,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             require_once __DIR__ . '/inc/scheduled-messages.php';
             require_once __DIR__ . '/inc/refused-messages.php';
             require_once __DIR__ . '/inc/message-addresses.php';
+            require_once __DIR__ . '/inc/message-quotes.php';
             require_once __DIR__ . '/inc/transcripts.php';
             require_once __DIR__ . '/inc/group-calls-log.php';
             require_once __DIR__ . '/inc/moderation.php';
@@ -227,6 +228,10 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             require_once __DIR__ . '/inc/get-started.php';
             require_once __DIR__ . '/addons/urls.php';
             require_once __DIR__ . '/addons/files.php';
+            require_once __DIR__ . '/addons/locked/files.php';
+            require_once __DIR__ . '/addons/locked/many.php';
+            require_once __DIR__ . '/addons/locked/requests.php';
+            require_once __DIR__ . '/addons/locked/locked.php';
             require_once __DIR__ . '/inc/storage/storage.php';
             require_once __DIR__ . '/inc/storage/admin.php';
             require_once __DIR__ . '/inc/storage/direct-upload.php';
@@ -300,6 +305,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             Better_Messages_Scheduled_Messages();
             Better_Messages_Refused_Messages();
             Better_Messages_Message_Addresses();
+            Better_Messages_Message_Quotes();
             Better_Messages_Transcripts();
             Better_Messages_Group_Calls_Log();
             $this->moderation   = Better_Messages_Moderation();
@@ -331,6 +337,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
 
             if ( file_exists($this->path . 'addons/calls.php') && Better_Messages()->functions->can_use_premium_code_premium_only() ) {
                 require_once $this->path . 'addons/calls.php';
+                Better_Messages_Calls::agreed_calls();
             }
 
             if ( file_exists($this->path . 'addons/calls-group.php') && Better_Messages()->functions->can_use_premium_code_premium_only() ) {
@@ -363,6 +370,42 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 Better_Messages_Calls_Recording();
             }
 
+            if ( function_exists( 'Better_Messages_Calls_Group' ) && file_exists( $this->path . 'addons/calls-limits.php' ) ) {
+                require_once $this->path . 'addons/calls-limits.php';
+                Better_Messages_Calls_Limits();
+            }
+
+            if ( function_exists( 'Better_Messages_Calls_Group' ) && file_exists( $this->path . 'addons/calls-planned.php' ) ) {
+                require_once $this->path . 'addons/calls-planned.php';
+                Better_Messages_Planned_Calls();
+            }
+
+            if ( function_exists( 'Better_Messages_Calls_Group' ) && file_exists( $this->path . 'addons/calls-counted.php' ) ) {
+                require_once $this->path . 'addons/calls-counted.php';
+                Better_Messages_Counted_Calls();
+            }
+
+            if ( function_exists( 'Better_Messages_Counted_Calls' ) && function_exists( 'Better_Messages_Planned_Calls' ) && file_exists( $this->path . 'addons/calls-places.php' ) ) {
+                require_once $this->path . 'addons/calls-places.php';
+                Better_Messages_Call_Places();
+            }
+
+            if ( file_exists( $this->path . 'addons/calls-line.php' ) ) {
+                require_once $this->path . 'addons/calls-line.php';
+                Better_Messages_Call_Line();
+            }
+
+            if ( function_exists( 'Better_Messages_Call_Line' ) && file_exists( $this->path . 'addons/chat-minutes.php' ) ) {
+                require_once $this->path . 'addons/chat-clock.php';
+                require_once $this->path . 'addons/chat-minutes.php';
+                Better_Messages_Chat_Minutes();
+            }
+
+            if ( $this->calls && file_exists( $this->path . 'addons/calls-offers.php' ) ) {
+                require_once $this->path . 'addons/calls-offers.php';
+                Better_Messages_Call_Offers();
+            }
+
             if ( file_exists($this->path . 'inc/mobile-app/mobile-app.php') ) {
                 require_once __DIR__ . '/inc/mobile-app/mobile-app.php';
                 $this->mobile_app = Better_Messages_Mobile_App();
@@ -372,6 +415,10 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 require_once __DIR__ . '/addons/polls.php';
                 Better_Messages_Polls::instance();
             }
+
+            Better_Messages_Locked_Many();
+            Better_Messages_Locked_Requests();
+            Better_Messages_Locked();
         }
 
         public function load_options()
@@ -413,6 +460,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 Better_Messages_Worker::MIGRATED,
                 Better_Messages_Storage::OPTION,
                 Better_Messages_Design::OPTION_DARK_MODE,
+                Better_Messages_Translations::FILES_OPTION,
             );
 
             if ( class_exists( 'WordPlus_SDK' ) && method_exists( 'WordPlus_SDK', 'page_options' ) ) {
@@ -927,8 +975,8 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             'suggestedConversations',
             'voiceMaxDuration',
             'unreadCounter',
-            'ws', 'socket_server', 'api_server', 'realtimeWorker', 'rtcClient', 'rtcWorker', 'realtimeEffects', 'realtimeNoise', 'callBackgrounds', 'callBuiltInBackgrounds', 'callOwnBackgrounds', 'callNoiseDefault', 'callReactions', 'recordingPlayer', 'recordingHls', 'recordingStrings', 'turn_server', 'video_server', 'site_id', 'secret_key',
-            'callRequestTimeLimit', 'fast', 'le', 'encryption', 'rkeys',
+            'ws', 'socket_server', 'api_server', 'realtimeWorker', 'rtcClient', 'rtcWorker', 'realtimeEffects', 'realtimeNoise', 'callBackgrounds', 'callBuiltInBackgrounds', 'callOwnBackgrounds', 'callNoiseDefault', 'callReactions', 'recordingPlayer', 'recordingHls', 'recordingStrings', 'callRecordingTranscripts', 'turn_server', 'video_server', 'site_id', 'secret_key',
+            'callRequestTimeLimit', 'callsAskTwice', 'fast', 'le', 'encryption', 'rkeys',
             'vapidPublicKey', 'PNworker', 'PNsdk',
             'badWords',
             'fileSigningKey',
@@ -1010,8 +1058,10 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             $db_roles  = $this->functions->get_user_roles( get_current_user_id() );
             $db_access = serialize( $db_roles );
 
-            if ( array_intersect( $db_roles, (array) $this->settings['restrictViewMessages'] ) ) {
-                $db_access .= ':restrictViewMessages';
+            $db_reads  = ! $this->hooks->is_view_restricted( $this->functions->get_current_user_id() );
+
+            if ( ! $db_reads ) {
+                $db_access .= ':restrictViewMessages:files';
             }
 
             $script_variables = array(
@@ -1075,7 +1125,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'replies'               => ( $this->settings['enableReplies'] == '1' ? '1' : '0' ),
                 'selfReplies'           => ( $this->settings['enableSelfReplies'] == '1' ? '1' : '0' ),
                 'privateReplies'        => ( $this->settings['privateReplies'] == '1' ? '1' : '0' ),
-                'forwardMessages'       => ( $this->settings['enableForwardMessages'] == '1' ? '1' : '0' ),
+                'forwardMessages'       => ( $this->settings['enableForwardMessages'] == '1' && $db_reads ? '1' : '0' ),
                 'systemMessagesShowActor' => ( ( $this->settings['systemMessagesShowActor'] ?? '0' ) === '1' ? '1' : '0' ),
                 'editMessageTimeLimit'  => (int) $this->settings['editMessageTimeLimit'],
                 'deleteMethod'          => ( $this->settings['deleteMethod'] === 'replace' ? 'replace' : 'delete' ),
@@ -1272,8 +1322,9 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             }
             if ( $hasBalance && is_user_logged_in() && class_exists( 'Better_Messages_Points' ) ) {
                 $provider = Better_Messages_Points()->get_provider();
-                if ( $provider ) {
-                    $script_variables['pointsBalance'] = (float) $provider->get_user_balance( get_current_user_id() );
+                $balance = $provider ? $provider->get_user_balance( get_current_user_id() ) : null;
+                if ( null !== $balance ) {
+                    $script_variables['pointsBalance'] = (float) $balance;
                 }
                 if ( ! empty( $this->settings['pointsBalanceUrl'] ) ) {
                     $script_variables['pointsBalanceUrl'] = $this->settings['pointsBalanceUrl'];
@@ -1393,7 +1444,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             $script_variables['ukey'] = $ukey;
 
             if ( get_current_user_id() > 0 && Better_Messages_Files()->addresses_are_signed() ) {
-                $script_variables['fileSigningKey'] = hash_hmac( 'sha256', $ukey, wp_salt( 'auth' ) );
+                $script_variables['fileSigningKey'] = Better_Messages_Files()->signing_key( get_current_user_id() );
             }
 
             if ( better_messages_is_websocket_build() ) {
@@ -1427,6 +1478,9 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                         if ( ! empty( $recording['strings'] ) ) {
                             $script_variables['recordingStrings'] = $recording['strings'];
                         }
+                        if ( Better_Messages_Calls_Recording::makes_transcripts() ) {
+                            $script_variables['callRecordingTranscripts'] = '1';
+                        }
                     }
                     if ( apply_filters( 'better_messages_presence_all', false ) ) {
                         $script_variables['presenceAll'] = '1';
@@ -1441,6 +1495,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                     }
 
                     $script_variables['callRequestTimeLimit'] = $this->settings['callRequestTimeLimit'];
+                    $script_variables['callsAskTwice']        = '1';
                     $script_variables['callsRevertIcons']     = ( $this->settings['callsRevertIcons'] === '1' ? '0' : '1' );
                     $script_variables['callsMutedHint']       = ( ( $this->settings['callsMutedHint'] ?? '1' ) === '1' ? '1' : '0' );
                     $script_variables['callsEnabled']         = ( $this->settings['audioCalls'] === '1' || $this->settings['videoCalls'] === '1' ? '1' : '0' );
@@ -1458,7 +1513,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                         $script_variables[ $local_key ] = in_array( $local_who, array( 'nobody', 'moderators', 'everyone' ), true ) ? $local_who : 'moderators';
                     }
                     $local_tell = $this->settings['callsLocalCaptureTell'] ?? 'recording';
-                    $script_variables['callsLocalCaptureTell'] = in_array( $local_tell, array( 'none', 'recording', 'all' ), true ) ? $local_tell : 'recording';
+                    $script_variables['callsLocalCaptureTell'] = in_array( $local_tell, array( 'none', 'recording', 'all', 'ask' ), true ) ? $local_tell : 'recording';
                     $call_reactions = Better_Messages_Options::call_reactions( $this->settings );
                     if ( $call_reactions !== null ) {
                         $script_variables['callReactions'] = $call_reactions;
@@ -1585,6 +1640,24 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                     return $bp_prefix . 'bm_refused_messages';
                 case 'group_calls' :
                     return $bp_prefix . 'bm_group_calls';
+                case 'planned_calls' :
+                    return $bp_prefix . 'bm_planned_calls';
+                case 'chat_minutes' :
+                    return $bp_prefix . 'bm_chat_minutes';
+                case 'call_line' :
+                    return $bp_prefix . 'bm_call_line';
+                case 'e2e_thread_keys' :
+                    return $bp_prefix . 'bm_e2e_thread_keys';
+                case 'locked_items' :
+                    return $bp_prefix . 'bm_locked_items';
+                case 'locked_files' :
+                    return $bp_prefix . 'bm_locked_files';
+                case 'locked_sends' :
+                    return $bp_prefix . 'bm_locked_sends';
+                case 'locked_many' :
+                    return $bp_prefix . 'bm_locked_many';
+                case 'locked_opened' :
+                    return $bp_prefix . 'bm_locked_opened';
             }
         } else {
             switch ( $table ){
@@ -1635,6 +1708,24 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                     return $bp_prefix . 'bm_refused_messages';
                 case 'group_calls' :
                     return $bp_prefix . 'bm_group_calls';
+                case 'planned_calls' :
+                    return $bp_prefix . 'bm_planned_calls';
+                case 'chat_minutes' :
+                    return $bp_prefix . 'bm_chat_minutes';
+                case 'call_line' :
+                    return $bp_prefix . 'bm_call_line';
+                case 'e2e_thread_keys' :
+                    return $bp_prefix . 'bm_e2e_thread_keys';
+                case 'locked_items' :
+                    return $bp_prefix . 'bm_locked_items';
+                case 'locked_files' :
+                    return $bp_prefix . 'bm_locked_files';
+                case 'locked_sends' :
+                    return $bp_prefix . 'bm_locked_sends';
+                case 'locked_many' :
+                    return $bp_prefix . 'bm_locked_many';
+                case 'locked_opened' :
+                    return $bp_prefix . 'bm_locked_opened';
             }
         }
 
@@ -1704,6 +1795,17 @@ if ( ! class_exists( 'Better_Messages' ) ) {
 
     require_once trailingslashit(dirname(__FILE__)) . 'addons/uncanny/uncanny-automator-better-messages.php';
     require_once trailingslashit(dirname(__FILE__))     . 'addons/automatorwp/automatorwp.php';
+
+    function better_messages_translation_file_opened( $file, $domain = '', $locale = '' )
+    {
+        if ( 'bp-better-messages' === $domain && is_string( $file ) && '' !== $file ) {
+            $GLOBALS['better_messages_translation_files'][ (string) $locale ][ $file ] = true;
+        }
+
+        return $file;
+    }
+
+    add_filter( 'load_translation_file', 'better_messages_translation_file_opened', PHP_INT_MAX, 3 );
 
     add_action( 'plugins_loaded', 'Better_Messages_Init', 20 );
 

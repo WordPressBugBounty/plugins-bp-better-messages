@@ -230,6 +230,7 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
                 'sender_id'     => (int) $job->sender_id,
                 'subject'       => sanitize_text_field( $job->subject ),
                 'content'       => $job->message,
+                'return'        => 'both',
                 'error_type'    => 'wp_error',
                 'bulk_hide'     => (bool) $job->hide_thread,
                 'recipients'    => $user_ids,
@@ -238,14 +239,14 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
                 'skip_moderation' => true,
             );
 
-            $thread_id = Better_Messages()->functions->new_message( $args );
+            $result = Better_Messages()->functions->new_message( $args );
 
             if ( $disable_check ) {
                 remove_filter( 'better_messages_ensure_file_is_not_from_other_gallery', '__return_false' );
             }
 
-            if ( is_wp_error( $thread_id ) ) {
-                $this->log_error( $job->id, 0, $thread_id->get_error_message() );
+            if ( is_wp_error( $result ) ) {
+                $this->log_error( $job->id, 0, $result->get_error_message() );
                 $wpdb->update( $table, [
                     'status'       => 'failed',
                     'error_count'  => 1,
@@ -253,12 +254,12 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
                 return;
             }
 
-            $thread_id = (int) $thread_id;
+            $thread_id = (int) $result['thread_id'];
 
             $wpdb->insert( $threads_table, [
                 'job_id'     => $job->id,
                 'thread_id'  => $thread_id,
-                'message_id' => 0,
+                'message_id' => (int) $result['message_id'],
                 'user_id'    => 0,
             ] );
 

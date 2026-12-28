@@ -172,7 +172,7 @@ if ( ! class_exists( 'WordPlus_SDK_Trial' ) ) {
                 '<div class="notice notice-info wordplus-sdk-trial"><p><strong>%1$s</strong></p><p>%2$s</p><p class="wordplus-notice-actions"><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
                 esc_html( sprintf(
                     /* translators: %s: the plugin's name */
-                    __( 'How do you like %s so far?', 'wordplus-sdk' ),
+                    __( 'How do you like %s?', 'wordplus-sdk' ),
                     $this->product->name()
                 ) ),
                 esc_html( '' !== $pitch ? $pitch . ' ' . $trial : $trial ),

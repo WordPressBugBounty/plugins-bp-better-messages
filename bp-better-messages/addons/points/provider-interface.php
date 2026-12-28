@@ -23,6 +23,14 @@ if ( ! class_exists( 'Better_Messages_Points_Provider' ) ) {
             return false === $this->deduct_points( $user_id, $amount, $reference, $log_entry ) ? 0.0 : (float) $amount;
         }
 
+        public function charge_point_type() {
+            return '';
+        }
+
+        public function for_point_type( $point_type ) {
+            return (string) $point_type === $this->charge_point_type() ? $this : null;
+        }
+
         public function get_user_charge_rate( $user_id, $setting_key ) {
             if ( $user_id < 0 ) return 0;
 

@@ -37,6 +37,27 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
             return array( 'audio' => class_exists( 'BP_Better_Messages_Voice_Messages' ) );
         }
 
+        public function get_models()
+        {
+            return $this->without_stopping( parent::get_models() );
+        }
+
+        public function get_models_fresh()
+        {
+            return $this->without_stopping( parent::get_models_fresh() );
+        }
+
+        private function without_stopping( $models )
+        {
+            if ( ! is_array( $models ) ) {
+                return $models;
+            }
+
+            return array_values( array_filter( $models, function ( $model ) {
+                return ! Better_Messages_AI::audio_model_stops( $model );
+            } ) );
+        }
+
         public function getResponseGenerator( $bot_id, $bot_user, $message, $ai_message_id, $stream = true )
         {
             $settings = Better_Messages()->ai->get_bot_settings( $bot_id );
@@ -101,7 +122,7 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
             }
 
             $options = array(
-                'model'  => Better_Messages()->settings['voiceTranscriptionModel'] ?: 'gpt-4o-mini-transcribe',
+                'model'  => Better_Messages()->settings['voiceTranscriptionModel'] ?: Better_Messages_Options::TRANSCRIPTION_MODEL,
                 'prompt' => trim( Better_Messages()->settings['voiceTranscriptionPrompt'] ?? '' ),
             );
 
@@ -145,7 +166,15 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
         {
             $sdk = $this->sdk();
 
-            return $sdk ? $sdk->transcription_models() : self::unavailable();
+            $models = $sdk ? $sdk->transcription_models() : self::unavailable();
+
+            if ( is_wp_error( $models ) ) {
+                return $models;
+            }
+
+            return array_values( array_filter( $models, function ( $model ) {
+                return ! Better_Messages_Options::transcription_model_stops( $model ) && ! preg_match( '/live|realtime/', $model );
+            } ) );
         }
 
         public function audioProvider( $bot_id, $bot_user, $message ) {
@@ -314,6 +343,10 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
 
             $audio_meta = $answer['meta'];
 
+            if ( $this->answer_was_stopped( $bot_id, $message->id, $ai_response_id, $audio_meta, $message->sender_id, $message->thread_id ) ) {
+                return false;
+            }
+
             if ( ! empty( $answer['audio'] ) ) {
                 $audio = $answer['audio'];
 
@@ -339,16 +372,16 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
                     Better_Messages()->functions->update_message_meta($ai_response_id, 'openai_audio_transcript', $audio['transcript']);
                     Better_Messages()->functions->update_message_meta($ai_response_id, 'openai_audio_expires_at', $audio['expires_at']);
                     Better_Messages()->functions->update_message_meta($ai_response_id, 'openai_audio_voice', $voice);
-                    Better_Messages()->functions->update_message_meta($ai_response_id, 'ai_response_status', 'completed');
                     Better_Messages()->functions->update_message_meta($ai_response_id, 'ai_provider', $this->get_provider_id());
-                    Better_Messages()->functions->update_message_meta($ai_response_id, 'ai_provider_meta', json_encode($audio_meta));
+                    Better_Messages()->functions->update_message_meta($ai_response_id, 'ai_provider_meta', wp_slash( (string) json_encode($audio_meta) ));
+                    Better_Messages()->functions->update_message_meta($ai_response_id, 'ai_response_status', 'completed');
                     Better_Messages()->functions->update_message_meta($ai_response_id, 'ai_response_finish', time());
                     Better_Messages()->functions->delete_message_meta($message->id, 'ai_waiting_for_response');
                     Better_Messages()->functions->delete_thread_meta($message->thread_id, 'ai_waiting_for_response');
 
-                    Better_Messages()->ai->calculate_and_store_cost( $ai_response_id, $audio_meta, $bot_id, $message->sender_id, $message->thread_id );
+                    $cost_data = Better_Messages()->ai->calculate_and_store_cost( $ai_response_id, $audio_meta, $bot_id, $message->sender_id, $message->thread_id );
 
-                    do_action( 'better_messages_ai_response_completed', $ai_response_id, $message->id, [], $bot_id, $message->sender_id );
+                    do_action( 'better_messages_ai_response_completed', $ai_response_id, $message->id, $cost_data, $bot_id, $message->sender_id );
                     do_action('better_messages_thread_self_update', $message->thread_id, $message->sender_id);
                     do_action('better_messages_thread_updated', $message->thread_id, $message->sender_id);
                 } finally {
@@ -369,16 +402,16 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
 
             Better_Messages()->functions->update_message( $args );
 
-            Better_Messages()->functions->update_message_meta( $ai_response_id, 'ai_response_status', 'completed' );
             Better_Messages()->functions->update_message_meta( $ai_response_id, 'ai_provider', $this->get_provider_id() );
-            Better_Messages()->functions->update_message_meta( $ai_response_id, 'ai_provider_meta', json_encode( $audio_meta ) );
+            Better_Messages()->functions->update_message_meta( $ai_response_id, 'ai_provider_meta', wp_slash( (string) json_encode( $audio_meta ) ) );
+            Better_Messages()->functions->update_message_meta( $ai_response_id, 'ai_response_status', 'completed' );
             Better_Messages()->functions->update_message_meta( $ai_response_id, 'ai_response_finish', time() );
             Better_Messages()->functions->delete_message_meta( $message->id, 'ai_waiting_for_response' );
             Better_Messages()->functions->delete_thread_meta( $message->thread_id, 'ai_waiting_for_response' );
 
-            Better_Messages()->ai->calculate_and_store_cost( $ai_response_id, $audio_meta, $bot_id, $message->sender_id, $message->thread_id );
+            $cost_data = Better_Messages()->ai->calculate_and_store_cost( $ai_response_id, $audio_meta, $bot_id, $message->sender_id, $message->thread_id );
 
-            do_action( 'better_messages_ai_response_completed', $ai_response_id, $message->id, [], $bot_id, $message->sender_id );
+            do_action( 'better_messages_ai_response_completed', $ai_response_id, $message->id, $cost_data, $bot_id, $message->sender_id );
             do_action( 'better_messages_thread_self_update', $message->thread_id, $message->sender_id );
             do_action( 'better_messages_thread_updated', $message->thread_id, $message->sender_id );
 
@@ -613,6 +646,11 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
                     if( ! $message ){
                         Better_Messages()->functions->delete_message_meta( $message_id, 'openai_response_status' );
                         Better_Messages()->functions->delete_message_meta( $message_id, 'ai_response_status' );
+                        continue;
+                    }
+
+                    if ( Better_Messages()->functions->get_message_meta( $message_id, 'ai_response_status' ) === 'completed' ) {
+                        Better_Messages()->functions->update_message_meta( $message_id, 'openai_response_status', 'completed' );
                         continue;
                     }
 

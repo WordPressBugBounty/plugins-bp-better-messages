@@ -308,6 +308,29 @@ if ( !class_exists( 'Better_Messages_BuddyPress' ) ) {
             return $is_verified;
         }
 
+        private function fallback_send( $args ){
+            if( Better_Messages()->functions->is_encrypted_thread( $args['thread_id'] ?? 0 ) ) {
+                if( function_exists( 'bp_core_add_message' ) ) {
+                    bp_core_add_message( _x( 'This conversation is end-to-end encrypted. Please write in it on the Messages page.', 'E2E Encryption', 'bp-better-messages' ), 'error' );
+                }
+
+                return;
+            }
+
+            $agreement = class_exists( 'Better_Messages_Points_Agreements', false ) && Better_Messages_Points_Agreements::active();
+
+            if( $agreement ) {
+                Better_Messages_Points_Agreements::member( $args );
+                $args['error_type'] = 'wp_error';
+            }
+
+            $sent = Better_Messages()->functions->new_message( $args );
+
+            if( $agreement && is_wp_error( $sent ) && function_exists( 'bp_core_add_message' ) ) {
+                bp_core_add_message( $sent->get_error_message(), 'error' );
+            }
+        }
+
         public function fallback_to_messages_new_message( $message ){
             $backtrace = debug_backtrace();
 
@@ -323,7 +346,7 @@ if ( !class_exists( 'Better_Messages_BuddyPress' ) ) {
                 if ($message->thread_id) {
                     $args['thread_id'] = $message->thread_id;
 
-                    Better_Messages()->functions->new_message($args);
+                    $this->fallback_send( $args );
                     $message->recipients = [];
                 } else if (isset($message->recipients) && is_array($message->recipients) && !empty($message->recipients)) {
                     $recipients = $message->recipients;
@@ -338,7 +361,7 @@ if ( !class_exists( 'Better_Messages_BuddyPress' ) ) {
                     $limit = Better_Messages()->functions->get_max_participants( (int) $message->sender_id );
 
                     if( $limit === 0 || count( Better_Messages()->functions->new_participant_ids( $bm_recipients, array( (int) $message->sender_id ) ) ) + 1 <= $limit ) {
-                        Better_Messages()->functions->new_message($args);
+                        $this->fallback_send( $args );
                     }
                     $message->recipients = [];
                 }

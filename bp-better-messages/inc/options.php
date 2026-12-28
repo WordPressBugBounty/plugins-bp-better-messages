@@ -15,6 +15,10 @@ class Better_Messages_Options
         'bp-better-messages-contact'    => 'better-messages-contact',
     );
 
+    const TRANSCRIPTION_MODEL = 'gpt-transcribe';
+
+    const STOPPING_TRANSCRIPTION_MODELS = '/^(whisper-|gpt-4o-(mini-)?transcribe)/';
+
     public static function instance()
     {
         static  $instance = null ;
@@ -244,6 +248,9 @@ class Better_Messages_Options
             'e2eDefault'                  => '0',
             'e2eForceSend'                => '0',
             'e2eAllowGuests'              => '0',
+            'e2eUnlockPassword'           => '1',
+            'e2eUnlockPasskey'            => '1',
+            'e2eUnlockDevice'             => '1',
             'stickersProvider'            => '',
             'stickerPacksHash'            => '',
             'stickerSuggestions'          => '0',
@@ -392,6 +399,15 @@ class Better_Messages_Options
             'groupAudioCallsLocalRecord'  => 'moderators',
             'groupAudioCallsLocalScreenshot' => 'moderators',
             'groupCallsHandsForAll'       => '0',
+            'groupCallLimits'             => [],
+            'groupCallMinutesUnit'        => 'people',
+            'groupCallQuotaEnds'          => 'finish',
+            'groupCallLimitsRooms'        => 'none',
+            'plannedCalls'                => '0',
+            'plannedCallsRoles'           => [],
+            'plannedCallsModerators'      => '0',
+            'plannedCallsReminder'        => '1',
+            'plannedCallsEnd'             => 'continue',
             'callReactionsPrivate'        => '1',
             'callReactionsGroupVideo'     => '1',
             'callReactionsGroupAudio'     => '1',
@@ -413,6 +429,7 @@ class Better_Messages_Options
             'hidePossibleBreakingElements'  => '0',
 
             'pointsSystem'                  => 'none',
+            'pointsAgreementPolicy'         => [],
             'myCredPointType'               => '',
 
             'myCredNewMessageCharge'        => [],
@@ -656,6 +673,7 @@ class Better_Messages_Options
             'bookingsLatePoint'             => '0',
             'bookingsFluentBooking'         => '0',
             'bookingsSSA'                   => '0',
+            'bookingsWordPlus'              => '0',
             'bookingsSupportUser'           => 0,
             'bookingsGroupChats'            => '1',
             'bookingsCallMinutes'           => 10,
@@ -739,7 +757,7 @@ class Better_Messages_Options
             'voiceTranscriptionAuto'        => '0',
             'voiceTranscriptionProvider'    => 'openai',
             'voiceTranscriptionLanguage'    => '',
-            'voiceTranscriptionModel'       => 'gpt-4o-mini-transcribe',
+            'voiceTranscriptionModel'       => self::TRANSCRIPTION_MODEL,
             'voiceTranscriptionPrompt'      => '',
 
             'voiceMessagesMaxDuration'      => 0,
@@ -767,6 +785,7 @@ class Better_Messages_Options
             'aiModerationEnabled'           => '0',
             'aiModerationAction'            => 'flag',
             'aiModerationImages'            => '0',
+            'aiModerationLocked'            => '1',
             'aiModerationCategories'        => ['hate', 'harassment', 'sexual', 'violence', 'self-harm', 'illicit'],
             'aiModerationSiteContext'       => '',
             'aiModerationCustomRules'       => '',
@@ -876,6 +895,10 @@ class Better_Messages_Options
             $settings['callReactionsList'] = self::default_call_reactions();
         }
 
+        if ( self::transcription_model_stops( $settings['voiceTranscriptionModel'] ) ) {
+            $settings['voiceTranscriptionModel'] = self::TRANSCRIPTION_MODEL;
+        }
+
         $previous_email_colors = array(
             'emailPrimaryColor'    => array( '#21759b', '' ),
             'emailBackgroundColor' => array( '#f6f6f6', '#f4f4f5' ),
@@ -889,6 +912,11 @@ class Better_Messages_Options
         }
 
         return $settings;
+    }
+
+    public static function transcription_model_stops( $model )
+    {
+        return is_string( $model ) && preg_match( self::STOPPING_TRANSCRIPTION_MODELS, $model ) === 1;
     }
 
     public function with_conversations_tab( $order )
@@ -1318,6 +1346,9 @@ class Better_Messages_Options
             'licenseCheck'       => $license_check,
             'design'             => Better_Messages_Design::instance()->get_init_data(),
             'isSsl'              => is_ssl() || defined('BM_DEV'),
+            'postQuantum'        => get_option( 'better_messages_e2e_post_quantum', 'new' ),
+            'groupCallLimits'    => class_exists( 'Better_Messages_Calls_Limits' ) && Better_Messages_Calls_Limits::offered(),
+            'lockedMessages'     => null !== Better_Messages_Locked()->wallet(),
             'hasBuddyPress'      => $has_buddypress,
             'bpUnreadEmailUrl'   => $has_buddypress ? $this->bp_unread_email_url() : '',
             'hasBuddyBoss'       => $has_buddyboss,
@@ -1442,7 +1473,8 @@ class Better_Messages_Options
             'myCredPointTypes'   => $mycred_point_types,
             'hasGamiPress'       => function_exists( 'gamipress_get_points_types' ),
             'pointsProviders'    => class_exists( 'Better_Messages_Points' ) ? array_values( array_map( function ( $provider ) {
-                return [ 'id' => $provider->get_provider_id(), 'name' => $provider->get_provider_name(), 'available' => (bool) $provider->is_available() ];
+                return [ 'id' => $provider->get_provider_id(), 'name' => $provider->get_provider_name(),
+                    'available' => (bool) $provider->is_available(), 'editor' => Better_Messages_Points_Agreements::editor( $provider ) ];
             }, array_filter( Better_Messages_Points::providers(), function ( $provider ) {
                 return $provider instanceof Better_Messages_Points_External_Provider;
             } ) ) ) : [],
@@ -1532,6 +1564,7 @@ class Better_Messages_Options
             'pointsSystemProvider' => ( class_exists( 'Better_Messages_Points' ) && Better_Messages_Points()->get_provider() )
                 ? Better_Messages_Points()->get_provider()->get_provider_id()
                 : '',
+            'pointsSystemAgreement' => class_exists( 'Better_Messages_Points' ) && Better_Messages_Points()->get_provider() instanceof Better_Messages_Points_Agreement_Provider,
             'roles'              => array_map( function( $role_key, $role_data ) {
                 return array( 'key' => $role_key, 'name' => translate_user_role( $role_data['name'] ) );
             }, array_keys( get_editable_roles() ), array_values( get_editable_roles() ) ),
@@ -1540,7 +1573,7 @@ class Better_Messages_Options
         ?>
         <style>:root { --bm-radius-avatar: <?php echo esc_html( Better_Messages_Design::instance()->avatar_radius_css() ); ?>; }</style>
         <script type="text/javascript">
-            window.BM_AI_Bots_Data = <?php echo wp_json_encode( $data ); ?>;
+            window.BM_AI_Bots_Data = <?php echo wp_json_encode( $data, JSON_HEX_TAG ); ?>;
         </script>
         <div id="bm-ai-bots-new"></div>
         <?php
@@ -1591,7 +1624,7 @@ class Better_Messages_Options
         ?>
         <style>:root { --bm-radius-avatar: <?php echo esc_html( Better_Messages_Design::instance()->avatar_radius_css() ); ?>; }</style>
         <script type="text/javascript">
-            window.BM_Chat_Rooms_Data = <?php echo wp_json_encode( $data ); ?>;
+            window.BM_Chat_Rooms_Data = <?php echo wp_json_encode( $data, JSON_HEX_TAG ); ?>;
         </script>
         <div id="bm-chat-rooms-new"></div>
         <?php
@@ -1698,7 +1731,7 @@ class Better_Messages_Options
 
         ?>
         <script type="text/javascript">
-            window.BM_Viewer_Data = <?php echo wp_json_encode( $data ); ?>;
+            window.BM_Viewer_Data = <?php echo wp_json_encode( $data, JSON_HEX_TAG ); ?>;
         </script>
         <div id="bm-viewer-new"></div>
         <?php
@@ -1719,6 +1752,28 @@ class Better_Messages_Options
         foreach ( (array) $modes as $key => $mode ) {
             if ( is_string( $key ) && isset( $lists[ $key ] ) && in_array( $mode, array( 'restrict', 'allow' ), true ) ) {
                 $sanitized[ $key ] = $mode;
+            }
+        }
+
+        return $sanitized;
+    }
+
+    public function sanitize_group_call_limits( $limits ) {
+        $sanitized = array();
+
+        foreach ( (array) $limits as $role => $row ) {
+            $role = sanitize_text_field( (string) $role );
+
+            if ( $role === '' || ! is_array( $row ) ) {
+                continue;
+            }
+
+            foreach ( array( 'people', 'length', 'calls', 'minutes' ) as $field ) {
+                $sanitized[ $role ][ $field ] = isset( $row[ $field ] ) && is_numeric( $row[ $field ] ) ? max( 0, (int) $row[ $field ] ) : 0;
+            }
+
+            if ( $sanitized[ $role ]['people'] === 1 ) {
+                $sanitized[ $role ]['people'] = 2;
             }
         }
 
@@ -2491,6 +2546,10 @@ class Better_Messages_Options
             $settings['aiModerationEnabled'] = '0';
         }
 
+        if( ! isset( $settings['aiModerationLocked'] ) || $settings['aiModerationLocked'] !== '0' ){
+            $settings['aiModerationLocked'] = '1';
+        }
+
         if( $settings['aiModerationEnabled'] !== '1' ) {
             $existing = $this->settings;
             if( ! isset( $settings['aiModerationAction'] ) ){
@@ -3104,7 +3163,7 @@ class Better_Messages_Options
             $settings['jetEngineAvatars'] = '0';
         }
 
-        foreach ( array( 'bookingsAmelia', 'bookingsLatePoint', 'bookingsFluentBooking', 'bookingsSSA', 'groupCallsBookings', 'groupAudioCallsBookings' ) as $booking_switch ) {
+        foreach ( array( 'bookingsAmelia', 'bookingsLatePoint', 'bookingsFluentBooking', 'bookingsSSA', 'bookingsWordPlus', 'groupCallsBookings', 'groupAudioCallsBookings' ) as $booking_switch ) {
             if ( ! isset( $settings[ $booking_switch ] ) ) {
                 $settings[ $booking_switch ] = '0';
             }
@@ -3370,8 +3429,8 @@ class Better_Messages_Options
             }
         }
 
-        if( ! isset( $settings['callsLocalCaptureTell'] ) || ! in_array( $settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all' ), true ) ) {
-            $settings['callsLocalCaptureTell'] = isset( $this->settings['callsLocalCaptureTell'] ) && in_array( $this->settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all' ), true ) ? $this->settings['callsLocalCaptureTell'] : 'recording';
+        if( ! isset( $settings['callsLocalCaptureTell'] ) || ! in_array( $settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all', 'ask' ), true ) ) {
+            $settings['callsLocalCaptureTell'] = isset( $this->settings['callsLocalCaptureTell'] ) && in_array( $this->settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all', 'ask' ), true ) ? $this->settings['callsLocalCaptureTell'] : 'recording';
         }
 
         if( ! isset( $settings['groupCallAlerts'] ) ) {
@@ -3481,6 +3540,10 @@ class Better_Messages_Options
 
         if( ! isset( $settings['transcriptRestrictRoles'] ) ) {
             $settings['transcriptRestrictRoles'] = [];
+        }
+
+        if( ! isset( $settings['plannedCallsRoles'] ) ) {
+            $settings['plannedCallsRoles'] = [];
         }
 
         if( ! isset( $settings['transcriptKinds'] ) || ! is_array( $settings['transcriptKinds'] ) ) {
@@ -3635,6 +3698,12 @@ class Better_Messages_Options
         if ( class_exists( 'Better_Messages_Points' ) ) {
             $points_systems = array_merge( ['none'], array_keys( Better_Messages_Points::providers() ) );
         }
+        $settings['pointsAgreementPolicy'] = $this->settings['pointsAgreementPolicy'] ?? [];
+        if ( class_exists( 'Better_Messages_Points_Agreements', false ) &&
+             Better_Messages_Points_Agreements::needs_review( $settings['pointsSystem'] ?? 'none' ) ) {
+            $settings['pointsSystem'] = $this->settings['pointsSystem'] ?? 'none';
+        }
+        $points_systems[] = $this->settings['pointsSystem'] ?? 'none';
         if( ! isset( $settings['pointsSystem'] ) || ! in_array( $settings['pointsSystem'], $points_systems, true ) ) {
             $settings['pointsSystem'] = 'none';
         }
@@ -3657,6 +3726,22 @@ class Better_Messages_Options
 
         if( ! isset( $settings['FCheaderIconPosition'] ) || ! in_array( $settings['FCheaderIconPosition'], ['start', 'end'], true ) ) {
             $settings['FCheaderIconPosition'] = 'end';
+        }
+
+        $group_call_choices = [
+            'groupCallMinutesUnit' => [ 'people', 'call' ],
+            'groupCallQuotaEnds'   => [ 'finish', 'refuse', 'end' ],
+            'groupCallLimitsRooms' => [ 'none', 'people', 'all' ],
+            'plannedCalls'         => [ '0', '1' ],
+            'plannedCallsModerators' => [ '0', '1' ],
+            'plannedCallsReminder' => [ '1', '0' ],
+            'plannedCallsEnd'      => [ 'continue', 'end' ],
+        ];
+
+        foreach ( $group_call_choices as $key => $choices ) {
+            if ( ! isset( $settings[ $key ] ) || ! in_array( $settings[ $key ], $choices, true ) ) {
+                $settings[ $key ] = $choices[0];
+            }
         }
 
         if( ! isset( $settings['suggestedConversations'] ) ) {
@@ -3775,6 +3860,7 @@ class Better_Messages_Options
             'pollsRestrictRoles',
             'scheduledRestrictRoles',
             'transcriptRestrictRoles',
+            'plannedCallsRoles',
             'transcriptKinds',
             'aiTranslationRoles',
             'invisibleModeRoles',
@@ -3809,7 +3895,9 @@ class Better_Messages_Options
                 $this->settings[$key] = Better_Messages_Navigation::sanitize_tab_labels( $value );
             } else if ( $key === 'roleListModes' ) {
                 $this->settings[$key] = $this->sanitize_role_list_modes( $value );
-            } else if ( $key === 'aiAccountCaps' ) {
+            } else if ( $key === 'groupCallLimits' ) {
+                $this->settings[$key] = $this->sanitize_group_call_limits( $value );
+            } else if ( $key === 'aiAccountCaps' || $key === 'pointsAgreementPolicy' ) {
                 $this->settings[$key] = is_array( $value ) ? $value : array();
             } else if ( $key === 'callReactionsPlacement' ) {
                 $this->settings[$key] = self::call_reaction_placement( $value );
@@ -3852,6 +3940,14 @@ class Better_Messages_Options
                 }
 
             }
+        }
+
+        foreach ( array( 'e2eUnlockPassword', 'e2eUnlockPasskey', 'e2eUnlockDevice' ) as $key ) {
+            $this->settings[ $key ] = '1' === (string) $this->settings[ $key ] ? '1' : '0';
+        }
+
+        if ( $this->settings['e2eUnlockPassword'] !== '1' && $this->settings['e2eUnlockPasskey'] !== '1' ) {
+            $this->settings['e2eUnlockPassword'] = '1';
         }
 
         $sounds_keys = [

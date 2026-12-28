@@ -4,7 +4,7 @@ Tags: BuddyPress, chat room, video chat, group chat, private message
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.3.7
+Stable tag: 3.3.8
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -192,6 +192,7 @@ Better Messages works on **any** WordPress site out of the box, and plugs straig
 * [ProfileGrid](https://www.better-messages.com/docs/integrations/profile-grid/)
 * [UsersWP](https://www.better-messages.com/docs/integrations/userswp/)
 * [WP User Manager](https://www.better-messages.com/docs/integrations/wp-user-manager/)
+* [Poly Community](https://www.better-messages.com/docs/integrations/poly-community/) — Messages as a page of the community and a group chat for each space
 * Block, Suspend, Report for BuddyPress — its blocks apply to conversations too
 
 **Learning Management Systems (LMS)** — course chat rooms, instructor messaging, and student-to-student conversations:
@@ -243,6 +244,7 @@ Better Messages works on **any** WordPress site out of the box, and plugs straig
 
 * [GamiPress](https://www.better-messages.com/docs/integrations/gamipress/)
 * [MyCRED](https://www.better-messages.com/docs/integrations/mycred/)
+* [WordPlus Payments](https://www.better-messages.com/docs/integrations/wordplus-payments/) — members buy Coins and pay each other for messages, chats by the minute, locked photos and calls
 
 **Automation & Page Builders:**
 
@@ -476,6 +478,86 @@ Besides WordPlus Cloud, the plugin uses these services, each as described:
 
 **Noticed something wrong after updating?** Email [support@better-messages.com](mailto:support@better-messages.com) or open a topic on the [support forum](https://wordpress.org/support/plugin/bp-better-messages/).
 
+= 3.3.8 =
+* What is new in 3.3.8, with pictures: [Better Messages 3.3.8: Paid Messages and Calls, Post-Quantum Encryption and Passkeys](https://www.better-messages.com/blog/better-messages-3-3-8-paid-messages-calls-post-quantum-encryption-passkeys/)
+* Added paid messages, chats by the minute, locked photos and files, paid calls and tickets for planned group calls, with **WordPlus Payments**, a separate free plugin. Members buy Coins and pay each other with them, at your prices or their own, and your site keeps a commission that you choose. Sites without it keep working as before — [docs](https://www.better-messages.com/docs/integrations/wordplus-payments/)
+* Added **passkeys** for end-to-end encrypted conversations: members open their messages on a new device with a fingerprint, their face or the screen lock, and need no encryption password — [docs](https://www.better-messages.com/docs/websocket/e2e-encryption/#passkeys) (WebSocket version)
+* Added a one-time code for encrypted conversations: a device that reads the messages shows six digits and a QR code, and the new device enters or scans them. The mobile app needs to be built again to have it — [docs](https://www.better-messages.com/docs/websocket/e2e-encryption/#a-code-from-another-device) (WebSocket version)
+* Added **Ways to Unlock Messages** to **Settings → Messaging → Encryption**: choose if members use a passkey, a password or a code from another device (WebSocket version)
+* Added post-quantum encryption, which protects encrypted conversations against future quantum computers. Sites that already use end-to-end encryption move over with **Start Migration**. Version 3.3.7 and older cannot open a conversation that has moved, including its earlier messages — [docs](https://www.better-messages.com/docs/websocket/e2e-encryption/#post-quantum-encryption) (WebSocket version)
+* Added **Planned Group Calls**, off by default: members plan a group video or audio call ahead, the conversation shows its time and reminds everyone 10 minutes before. In **Settings → Group Calls** — [docs](https://www.better-messages.com/docs/websocket/planned-group-calls/) (WebSocket version)
+* Added **Ask Everyone First** to **Settings → Calls**: everyone in a call is asked before somebody records it on their own computer, and whoever does not agree is left out of the recording — [docs](https://www.better-messages.com/docs/websocket/record-on-computer/#asking-everyone-first) (WebSocket version)
+* Added group call recordings without a transcript, for one recording or for all of a conversation — [docs](https://www.better-messages.com/docs/websocket/call-recording/#turning-the-transcript-off) (WebSocket version)
+* Added **Ringing...** to private calls: the caller sees when a device of the other person rings (WebSocket version)
+* Added quoting a part of a message: select words in a message and press **Quote**. On a phone, hold the message and choose **Quote part**. The mobile app needs to be built again to have it — [docs](https://www.better-messages.com/docs/features/reply-edit-forward/#quote-a-part-of-a-message)
+* Added replies to the stories of **Poly Community**: a reply is sent as a private message with a card of the story
+* Improved the end of a call: whoever did not end it reads why it ended, such as no answer or a lost connection (WebSocket version)
+* Improved answering: the caller is told at once, and **Answer** on the notification of a call answers it without a second press (WebSocket version)
+* Improved calls on a weak connection: the voice keeps its place, the picture gets smaller instead of freezing, and a warning mark shows whose upload cannot keep up. The mobile app needs to be built again to have all of it (WebSocket version)
+* Improved shared screens: sharper from a computer with a fast upload, and a shared browser tab in a group call also reaches people on a slow connection (WebSocket version)
+* Improved calls on a page with a header above the messenger: the call's buttons come into view when a call rings or starts (WebSocket version)
+* Improved the mobile app: larger buttons for an incoming call on Android, and everyone is told 5 minutes before a planned group call is ended. The app needs to be built again (WebSocket version)
+* Improved WordPress Multisite on subdomains: messages, calls and online status are live between all sites of the network. Each subdomain still counts as one site of the license (WebSocket version)
+* Improved the dialogs of end-to-end encryption on a new device and after a forgotten password: they say what will happen to the messages before anything changes (WebSocket version)
+* Improved the note about HTTPS on the Encryption settings: it names a proxy as the cause and shows the lines for wp-config.php (WebSocket version)
+* Improved the speed of every page that loads the messenger — [docs](https://www.better-messages.com/hooks/php-filters/#better_messages_i18n_cache)
+* Improved the first visit of a member with many unread conversations: they are loaded 50 at a time
+* Improved reading a conversation on BuddyPress and BuddyBoss for members with many unread notifications, which was slow. Notifications of deleted messages now go away
+* Improved approving a message that waits for review: when it cannot be approved, you see the reason
+* Improved the hint in an empty conversation: a click on it puts the cursor in the message field
+* Improved installs and updates: a table the database could not create is tried again
+* Changed what happens to encrypted conversations when the license ends or encryption is turned off: members can still read them, on new devices too, and nobody can write in them until it is on again (WebSocket version)
+* Changed what members see in an encrypted conversation opened over http://: a note that it needs a secure (HTTPS) connection (WebSocket version)
+* Changed the models for voice messages, as OpenAI shuts down the older ones in January and February 2027: `gpt-transcribe` for transcription and `gpt-audio-1.5` for AI chat bots. Sites and bots on an old model move by themselves
+* Changed who can stop the answer of an AI chat bot: only the member who asked, and it stops at once
+* Changed the `better_messages_points_call_charge_rate` filter: it now gets the ID of the person called too (WebSocket version)
+* Removed the `better_messages_mobile_app_web_auth` action and the sign-in link it belonged to, which the mobile app does not use
+* Fixed calls that ended or did not start when a request got lost, for example as a phone changed from Wi-Fi to mobile data. The mobile app needs to be built again (WebSocket version)
+* Fixed calls between Firefox and other browsers or the mobile app staying silent for up to 24 seconds after a short loss of connection. The mobile app needs to be built again (WebSocket version)
+* Fixed people staying in a call for a while after they hung up offline, closed the tab or followed a link (WebSocket version)
+* Fixed calls failing on a site with its own address for calls when that address cannot be reached (WebSocket version)
+* Fixed the messenger disappearing when the code of a call could not be loaded (WebSocket version)
+* Fixed calls shown wrongly in the conversation and the conversations list, such as a finished or declined call saying "Missed", or a call that was over still running (WebSocket version)
+* Fixed the notification of a started group call not saying who started it (WebSocket version)
+* Fixed people in the call of a presence-based chat room not being told that it is recorded (WebSocket version)
+* Fixed the settings of a group conversation showing other choices for its group calls than the saved ones after a page reload (WebSocket version)
+* Fixed presence-based chat rooms showing no new messages to visitors who only read them, such as the viewers of a live stream (WebSocket version)
+* Fixed "joined" and "left" lines and call recordings mixed up between the sites of a WordPress Multisite network (WebSocket version)
+* Fixed messages of an encrypted conversation staying locked on some devices until they were tapped, the page was reloaded or another member came online (WebSocket version)
+* Fixed new encrypted conversations that nobody could read or write in, after a lost connection, on http:// pages, or when their first message was held for review (WebSocket version)
+* Fixed files in new encrypted conversations that nobody could open, or that were sent unencrypted when another file had failed (WebSocket version)
+* Fixed the right encryption password being called incorrect when the connection was lost, and keys saved only in part when the database failed (WebSocket version)
+* Fixed a reset of the encryption password being undone by another device, and the message field staying open after a reset although nothing could be sent (WebSocket version)
+* Fixed "Encrypted conversation started" appearing again each time a private message button opened the conversation (WebSocket version)
+* Fixed **MyCRED** and **GamiPress** not asking for the price of the first message in a new conversation. It now needs the new conversation price and the message price together
+* Fixed private calls costing the price of a message with **MyCRED** or **GamiPress**, also when they were missed or declined. A call now costs its **Private Call Pricing** alone (WebSocket version)
+* Fixed messages and minutes of a call sometimes being charged twice with **MyCRED** or **GamiPress**
+* Fixed a new conversation being created twice, or its first message losing its files, when the connection was lost and it was sent again
+* Fixed a message going out a minute and a half late when the page was closed while it was being sent
+* Fixed a draft staying in other open tabs after its message was sent
+* Fixed the clock of scheduled messages still counting a message that was already sent, until the next message or a page reload
+* Fixed the **Private Message** button opening a wrong address in windows up to 800 pixels wide (WebSocket version)
+* Fixed the old name or photo of a member coming back for everyone online while another page of that member was still open (WebSocket version)
+* Fixed names in system messages sitting too high in their label
+* Fixed **Strip Metadata** leaving the location in JPEG and PNG photos on some servers, when the browser had not removed it before sending
+* Fixed links and pictures in emails and push notifications starting with http:// on an https:// site
+* Fixed the messenger's requests and the unsubscribe link in emails on sites with plain permalinks
+* Fixed every page load of a member sending a request about moving guest conversations
+* Fixed the messenger turning English when the free version is deleted beside the WebSocket version (WebSocket version)
+* Fixed a database error about the `bm_ai_failures` table after an update
+* Fixed "Load failed" in the mobile app after blocking a member, adding Stipop stickers or pressing **Generate now**. The app does not need to be built again (WebSocket version)
+* Fixed the mobile app not signing out when the site refused its device, and paid calls going on in older builds of the app after the points ran out (WebSocket version)
+* Fixed **Settings → Appearance** still saying "Unsaved" after an imported file was saved
+* Security improvement: with **File Protection Proxy** on, a link to a file opens that one file only, and a file that was not sent yet or whose message was deleted opens only for its uploader
+* Security improvement: a member's links to files stop working for others when the member changes their password
+* Security improvement: a member whose role may not read messages can no longer open their files and polls, or forward them
+* Security improvement: messages that wait for review no longer appear in the search or give away the title of a new conversation
+* Security improvement: a member who has not joined a chat room, or has left it, can no longer read its latest messages, react to them or join its group calls
+* Security improvement: **Force for All Conversations** is enforced by the site too, and nothing readable gets into an encrypted conversation past the messenger (WebSocket version)
+* Security improvement: the first message of an encrypted conversation takes only the files its sender uploaded for it (WebSocket version)
+* Security improvement: **Administration → Messages** and **Review** clean the HTML of a message as the messenger does
+* Security improvement: a file sent with resumable uploads can no longer be larger than **Max File Size**
+
 = 3.3.7 =
 * What is new in 3.3.7, with pictures: [Better Messages 3.3.7: Automatic Away, ProfileGrid Group Chats and a Refreshed Mobile App Page](https://www.better-messages.com/blog/better-messages-3-3-7-automatic-away-profilegrid-group-chats/)
 * Added **Automatic Away** to **Settings → Messaging → Messages**, off by default: members who have not used any of their open pages or apps for the time you set show as Away, and as Online again the moment they use one. A status they picked themselves always stays, and you can let members choose their own time (WebSocket version) — [docs](https://www.better-messages.com/docs/websocket/presence-indicator/#automatic-away)
@@ -514,79 +596,6 @@ Besides WordPlus Cloud, the plugin uses these services, each as described:
 * Fixed the mobile app on Android leaving a large white space above the keyboard now and then, such as on the login screen. Apps already installed get it with this update (WebSocket version)
 * Fixed call reactions being drawn with the device's own emoji: they now use the emoji set chosen in the settings, as the chat does (WebSocket version)
 * Fixed a reaction on a member's avatar in a group audio chat looking squashed (WebSocket version)
-
-= 3.3.5 - 3.3.6 =
-* What is new in 3.3.6, with pictures: [Better Messages 3.3.6: Call Reactions, Recording on Your Computer and Words Held for Review](https://www.better-messages.com/blog/better-messages-3-3-6-call-reactions-recording-words-held-for-review/)
-* 3.3.6 is 3.3.5 with the fixes below for its call reactions. 3.3.5 was available for a few hours from WordPlus Cloud only
-* Added **Words Held for Review** to the Bad Words Filter (**Settings → Moderation → Content**): a message with one of these words waits for a moderator in **Administration → Review**, which shows the word that matched, instead of being refused — [docs](https://www.better-messages.com/docs/features/bad-words-filter/#hold-a-message-instead-of-refusing-it)
-* Added wildcards to the lines of the Bad Words Filter: `*` stands for any letters, so `crypto*` also matches "cryptocurrency" and `ca*no` "casino", and `?` for one character, so `cas?no` also matches "cas1no". A `*` or `?` already in a list keeps matching the sign: the settings page shows it with a backslash, as in `crypto\*`, and without the backslash it is a wildcard — [docs](https://www.better-messages.com/docs/features/bad-words-filter/#wildcards)
-* Added regular expressions to the Bad Words Filter: a line between two slashes, such as `/buy (\w+ )?followers/`, for phone numbers, letters with spaces between them and the like. They run on the site and are never sent to the browsers of members. A line with a mistake in it, or one that matches every message, is skipped, and the settings page names it — [docs](https://www.better-messages.com/docs/features/bad-words-filter/#regular-expressions)
-* Added **Skip Roles** to the Bad Words Filter, for the roles that can send the words of its lists, and **Try a Message**, which shows the line that matches a message typed on the settings page before the lists are saved
-* Added **Refused** to **Administration → Review**: the messages the Bad Words Filter refused, with who sent them and the word that matched, for moderators to see why a message did not go through. They are deleted after 30 days, or the days set in **Settings → Moderation → Content → Keep Refused Messages**, where the switch turns the record off. Until now nothing of a refused message was stored — [docs](https://www.better-messages.com/docs/features/bad-words-filter/#see-what-was-refused)
-* Added emoji reactions to one-to-one calls, group video chats and group audio chats: a reaction rises over the call screen with the name of who sent it and shows on their tile, and the same emoji sent again keeps its badge without playing the animation again. **Hide Reactions** in the call hides them for whoever turns it on, and the moderators of a group call can block reactions for one person or for everyone. **Settings → Calls → Reactions** sets the calls that have them, the emoji offered, up to 12, **Any Emoji**, which lets people send any other emoji from the site's emoji picker, **Reaction Placement** (**Random** by default, **Left**, **Center** or **Right**) and **Reaction Frequency** (**Low** by default, one reaction every five seconds for each person, **Normal**, **High** or **Unlimited**). The mobile app shows them once it is built again (WebSocket version) — [docs](https://www.better-messages.com/docs/websocket/call-reactions/)
-* Added **Record on This Computer** and **Take Screenshot** to calls on the website: from **More** in the call, a person records it or saves a picture of it in their browser, and the file is saved on their computer with nothing sent to the site or to WordPlus Cloud. **Settings → Calls → Recording and Screenshots on the Computer** sets who has them in one-to-one calls, group video chats and group audio chats, and whether the others in the call on the website see REC with the name of whoever records, and a note for each screenshot. People in the call from the mobile app are not told yet (WebSocket version) — [docs](https://www.better-messages.com/docs/websocket/record-on-computer/)
-* Added Poly Community friends and spaces to the Friends and Groups widgets, switched on in **Settings → Appearance → Widgets** for the widget bar, the side panel and the mobile tab bar
-* Added the `section` key to the groups of the `better_messages_user_config` filter, and the JavaScript filter `better_messages_user_settings_section`, to show options of your own in a section of **Settings** — [docs](https://www.better-messages.com/docs/development/guides/custom-user-settings/#sections-of-the-settings-screen)
-* Improved the message shown when the Bad Words Filter refuses a message: it names the word that matched
-* Improved messages of only emoji: up to eight emoji are now shown larger and without a bubble, as a sticker is. A message with more emoji, or with any text, looks as before
-* Improved the **Settings** members open in the messenger: the options are now in sections, Notifications, Privacy, Messages, Calls and chat rooms, and Devices, the options that turn something on or off are switches, and the two sound options say what they do ("Play a sound when a new message arrives") where they turned the sound off when ticked. A change is marked **Saved** beside the title of its section in place of a notice in the corner of the page
-* Improved the list of blocked people in **Settings → Privacy**: each person shows with their photo and the date they were blocked, the most recent first, and a search field appears once there are eight or more — [docs](https://www.better-messages.com/docs/features/user-block/#the-list-of-blocked-people)
-* Improved **Administration → Messages**: each message now shows the IP address and the place it was sent from, kept with the message, so it stays the same when its sender connects from another address or someone else logs in to their account. Until now every message showed where its sender last connected from, and messages sent before the update still do, marked **Last seen**. The addresses of messages are kept for the days of **Keep addresses** in **Settings → Integrations → Locations** and are in the personal data export — [docs](https://www.better-messages.com/docs/features/locations/#administration--messages)
-* Improved new messages during a call on the messages page of a computer with mini chats on: the card of a message from another conversation now comes up over the call, and its click opens that conversation as a mini chat, over the call while it fills the window. While the screen is shared, the cards wait until the sharing stops, so the others in the call don't see them. A call in the messenger opened over another page still keeps the cards until it ends (WebSocket version) — [docs](https://www.better-messages.com/docs/websocket/mini-chats/#opening-the-full-messenger)
-* Improved the card of a call that is ringing or going on: its pulse no longer has the browser draw the page again many times a second for the whole call, which made the call reactions and the call less smooth on a busy computer (WebSocket version)
-* Fixed the reactions of a one-to-one call in 3.3.5: the row of emoji opened out of sight, below the call, and a reaction stayed at the bottom of the call instead of rising over it (WebSocket version)
-* Fixed call reactions showing `&#x0;` in place of their emoji on a site that saved its settings with an earlier version after updating: such a list offers the default six emoji again (WebSocket version)
-* Fixed a line of the Bad Words List with only punctuation, such as `...`, refusing every message with that punctuation in it. Such a line is now skipped, and the settings page says so
-* Fixed the Bad Words Filter reading the last word of a line and the first word of the next one as a single word: a listed word at the end of a line was let through, and two allowed words could be refused together
-* Fixed lines of the Bad Words List with `&`, such as `AT&T`, never refusing a message typed in the messenger, and lines such as "class" or "span" refusing every message that mentions a member
-* Fixed the message box warning about words the Bad Words Filter allows, such as "class" with "ass" on the list, and missing lines with signs, such as `c++` (WebSocket version)
-* Fixed **Unblock** in the list of blocked people taking the person off the list when the confirmation was cancelled or the site refused, while they were still blocked
-* Fixed the options of the messenger's **Settings** being out of reach of the keyboard: Tab now reaches the switches and the choices, Space turns a switch on or off, and the arrow keys move between choices
-* Fixed **Browser push notifications** in the messenger's **Settings** showing no button in a browser that refuses the push worker of the site, such as one that blocks service workers, and losing its **Enable** button after the browser refused a subscription. Such a browser now reads "Not available in this browser", and **Enable** stays after a refusal (WebSocket version)
-* Fixed links with `&` in their address, such as `https://example.com/?page=2&sort=new`, opening the wrong page since 3.2.3: the message showed `&amp;` in place of each `&`, and the link opened with it. Links sent before the update open correctly too
-* Fixed photos, voice messages and other files showing "Could not download media." to members, on the website and in the mobile app, on sites with **Stored Data Encryption** on, **File Protection Proxy** off and no private cloud storage. Files sent before the update open again too (WebSocket version)
-* Fixed **Edit profile** in the mobile app saying "Your profile could not be loaded": members can change their name and photo from the app again (WebSocket version)
-* Fixed videos and video players, such as YouTube's, staying narrower than their message when it has a long text: they now take the full width of the message
-* Fixed the call buttons of Poly Community, on profiles and hover cards, showing to members who cannot call: they now follow **Friends Only** and **Restricted Roles** in **Settings → Calls** (WebSocket version)
-* Fixed the message of a one-to-one call longer than an hour showing its length without the hours, such as 02:14 for a call of 1:02:14 (WebSocket version)
-* Fixed one-to-one calls taking no more points after their first hour with **Private Call Pricing** (WebSocket version)
-* Fixed calls of a booking outside its call window being refused only by the buttons of the messenger: the site now refuses them too (WebSocket version)
-* Fixed a minute of a one-to-one call with **Private Call Pricing** counting as paid when the points plugin did not take its price: GamiPress takes less when the balance runs out at that moment or another plugin refuses the deduction, and myCRED refuses it for a member it excludes. A minute is now paid by the points taken, and the call ends when they fall short (WebSocket version)
-* Fixed a one-to-one call trying to reconnect the camera and microphone to a previous call after it ended (WebSocket version)
-* Fixed **Show Chat** leaving the controls of a call after **Expand**: the conversation now stays beside the call when it fills the browser window or the screen, and its menus, the emoji picker and pictures open over the call (WebSocket version)
-* Fixed the banner of a group call in a narrow mini chat taking much of its height, with its count apart from its words and **Join** alone under them: the faces, the sentence and **Join** now stand one under the other, centred (WebSocket version)
-* Fixed the mobile app ending a new one-to-one call when the points of an earlier call ran out with **Private Call Pricing**: the end of a call now ends only that call, once the app is built again (WebSocket version)
-* Fixed the `better_messages_private_call_allowed_error` filter refusing only the calls placed through the route of the 2.0 messenger: it now refuses any one-to-one call it answers with a message, from the messenger or the mobile app, gets `0` as the person called when the conversation has more than two people, and gets the type of the call as a fifth argument (WebSocket version) — [docs](https://www.better-messages.com/hooks/php-filters/#better_messages_private_call_allowed_error)
-* Fixed the AI assistant on **Better Messages → Support** answering as if a long setting, or one named like a key, were empty or off, such as a long Bad Words List: it is now told that such a setting is set and how long it is, never its value, and a list of up to 1,000 characters is sent whole
-* Fixed the licence reading as not active where another plugin answers the site's requests to WordPlus Cloud in its place, as some nulled plugins do: such an answer is no longer kept, and the licence page and **Activate** name the plugin that answered
-* Fixed the unsubscribe link of the unread messages email since 3.3.0: on PHP 8 it opened an error page and the member stayed subscribed. It turns the emails off again, for guests who got the email through a booking too
-* Security improvement: the question of a poll is now written into its message as typed text is, so a member can no longer put a link, a picture or styling of their own into **Administration → Messages** or the unread messages email through it. Polls sent before are corrected when an administrator next opens WP Admin
-* Security improvement: a tag written in a message with attributes of its own, such as a span with a style, now reaches the unread messages email as its words. The email sent with the BuddyPress template drew it as written
-* Security improvement: a one-to-one call can no longer be placed through the route of the 2.0 messenger, which skipped the price and balance checks of **Private Call Pricing** (WebSocket version)
-
-= 3.3.4 =
-* Added **Edit poll** to the menu of a poll's message, for its creator: the poll opens in its form, where everything can change while nobody has voted, the question, the options, the switches and the end time. Once someone has voted, the poll has ended or a member added an option, the question, the text of each option and the explanation of a quiz can still be corrected, and every option keeps its place and its votes. An edited poll reads as edited, and on an ended poll the line with its results takes the new words. The **Edit Messages** and **Edit Time Limit** settings apply to it as to any message — [docs](https://www.better-messages.com/docs/features/polls/#editing-a-poll)
-* Added dots beside each option of the **New poll** form to put the options in order: drag an option by them, or press Alt with the up or down arrow in its field — [docs](https://www.better-messages.com/docs/features/polls/#creating-a-poll)
-* Added polls to end-to-end encrypted conversations: the question, the options and the explanation of a quiz are encrypted in the browser with the conversation's key, and the site counts the votes without reading the words. Members cannot add options there — [docs](https://www.better-messages.com/docs/features/polls/#polls-in-encrypted-conversations)
-* Added **Choices per person** to the **New poll** form of a poll with **Multiple answers**: each member can choose up to the number set, such as two of thirty entries in a contest. The poll says "Choose up to 2 options" under its question, and once a member has picked that many, the other options wait until they untick one. A member can still change their votes while the poll is open — [docs](https://www.better-messages.com/docs/features/polls/#choices-per-person)
-* Added polls of up to 255 options, where 12 was the most: a poll of more than ten options shows its first eight, your own choices and, once it has ended, its winners, with **Show all 30 options** (the poll's number) below them to open the rest in the message. Pasting several lines into an option of the **New poll** form makes an option of each line — [docs](https://www.better-messages.com/docs/features/polls/#long-polls)
-* Added one emoji choice for every WordPlus plugin on the site: the emoji set and where its pictures load from (**Settings → Privacy & GDPR → Emoji Images Source**) are the same in Poly Community, which shows them in its Settings → Posts → Pictures and files. A change made in either plugin shows in the other, and where the two first meet with different choices, the one that keeps the pictures on the site wins
-* Added **Watch** to the group calls running in **Administration → Calls**, for administrators to watch and listen to any group call unseen, video or audio, in WP Admin: nobody in the call sees a tile, a count or a face for them, nothing records the watch, and they can mute, remove or ban people from it. The site's suggested privacy policy text says so — [docs](https://www.better-messages.com/docs/websocket/group-video-chat/#watching-a-call-unseen)
-* Added the calls running now, group and one-to-one, to the top of **Administration → Calls**, whichever list is open, and their number next to **Calls** in the Administration menu while any run — [docs](https://www.better-messages.com/docs/features/administration/#calls)
-* Fixed a file the site refused to take saying only "Request failed with status code 403" on its chip, in a new conversation or a scheduled message: it says the reason the site gave, such as a file type WordPress does not allow
-* Fixed a large file or video failing in Firefox with "Request failed with status code 400" when it took more than a minute to upload: the waiting message no longer stores the whole file again each time it is updated, which made Firefox drop the copy being uploaded. A file the browser can no longer read now stops with a message asking to attach it again, instead of sending broken pieces
-* Fixed an interrupted file upload starting again from the beginning on its next try on WordPress.com hosting and other hosts that turn HEAD requests into GET, instead of carrying on from where it stopped
-* Fixed a video sent in a conversation showing no upload progress while it goes up: its player in the sent message now shows the percentage, as a photo does
-* Fixed the "Message not sent" card over a message the site refused, and the "Awaiting moderator approval" card over a held one, standing off to the right of the message when your own messages are on the left (**Message side** set to "Mine on the left" or "All on one side", a chat room's own layout, or the **Classic** message design): each card now lines up with its message. The approval card also no longer sticks out past the edge of a narrow conversation
-* Fixed the recipient and subject fields of **New conversation** running past the right edge of the messenger with themes that make every label full width, such as Ollie
-* Fixed open tabs asking the site for message keys every few seconds, all day, when the login of the tab had ended (logged out in another tab, or the login ran out): the site refused each request, and on a busy site they added up to a lot of server load. A tab whose login has ended now asks for no keys, a key the site does not give is asked for once per browser instead of once per tab, and a tab the site refuses the keys request waits ten minutes before it asks again (WebSocket version)
-* Fixed the site icon disappearing from the browser tab while anything was unread, leaving the badge of **Settings → Notifications → Browser Tab** on an empty square, when the icon is served from another domain that does not allow reading it, such as a CDN: the badge is now drawn on another icon the page declares, those of the site's own domain first, such as its Apple touch icon, and when no icon can be read the site icon stays as it is and the title shows the count
-* Fixed **Settings → Attachments → Max File Size by Type** breaking "MB" over two lines beside each field: each type's name now stands above its field, four to a row, two on a phone
-* Fixed the **Vote** button of a poll with **Multiple answers** sticking out a few pixels past the right edge of the poll for members who cannot end it, and past its left edge on a narrow poll: it now lines up with the edge
-* Fixed a profile of Poly Community still showing the video and audio call buttons after calls were turned off in Better Messages, when the profile was opened from the community's navigation: its page files are now made again when a Better Messages setting or its licence changes
-* Fixed the map card of a shared location standing narrower than its caption, or than a picture sent with it, so their edges did not line up: the card now takes their width, and the map keeps its pin in the middle when the card widens
-* Fixed a new message alerting twice in one browser when **Settings → Notifications → Push → Send Push Notifications** is "When offline or message is unread for 5 seconds": a browser with no tab of the site in front showed the messenger's own notification at once and the push of the same message five seconds later. A browser that showed the notification now gets no push of it, and the member's other browsers and phones still do (WebSocket version)
-* Fixed a one-to-one call that could not go directly between the two browsers and ran through the call servers instead reading as ended in its conversation about two minutes in, while both people were still talking: such a call now stays in progress for as long as it runs, and is closed with its length once it stops (WebSocket version)
 
 [See the full changelog](https://www.better-messages.com/changelog/) for every earlier version.
 

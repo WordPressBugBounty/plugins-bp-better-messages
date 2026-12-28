@@ -623,7 +623,7 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
         }
 
         private function end_data( array $poll ) {
-            if ( null !== $this->sealed_of( (int) $poll['object_id'] ) ) {
+            if ( null !== $this->sealed_of( (int) $poll['object_id'] ) || Better_Messages_Points_Reading::covers( (int) $poll['scope_id'] ) ) {
                 return array(
                     'message_id' => (int) $poll['object_id'],
                     'e2e'        => true,
@@ -845,7 +845,9 @@ if ( ! class_exists( 'Better_Messages_Polls' ) ) {
             }
 
             return Better_Messages()->functions->check_access( $thread_id, $user_id )
-                && Better_Messages()->functions->can_read_chat_messages( $thread_id, $user_id );
+                && Better_Messages()->functions->can_read_chat_messages( $thread_id, $user_id )
+                && ! Better_Messages()->hooks->is_view_restricted( $user_id )
+                && ! Better_Messages_Points_Reading::closed_to( (int) $message->id, $user_id );
         }
 
         public function can_end( $poll, $user_id ) {

@@ -775,7 +775,7 @@ if ( ! class_exists( 'Better_Messages_RealHomes' ) ) {
 
 			if ( empty( $payloads ) ) return;
 
-			echo '<script type="application/json" id="bm-realhomes-property-payloads">' . wp_json_encode( $payloads ) . '</script>';
+			echo '<script type="application/json" id="bm-realhomes-property-payloads">' . wp_json_encode( $payloads, JSON_HEX_TAG ) . '</script>';
 			?>
 			<script>
 				document.addEventListener('DOMContentLoaded', function () {
@@ -1063,7 +1063,7 @@ if ( ! class_exists( 'Better_Messages_RealHomes' ) ) {
 				: '.agent-card, article.agent, .rh-ultra-agent-card, .rh-agent-card';
 			$list_selector = $type === 'agency' ? '.agency-contacts-list, .agent-contacts-list' : '.agent-contacts-list';
 			$item_class    = 'bm-realhomes-' . $type . '-contact-item';
-			echo '<script id="' . esc_attr( $data_id ) . '" type="application/json">' . wp_json_encode( $payload ) . '</script>';
+			echo '<script id="' . esc_attr( $data_id ) . '" type="application/json">' . wp_json_encode( $payload, JSON_HEX_TAG ) . '</script>';
 			?>
 			<script>
 				(function () {

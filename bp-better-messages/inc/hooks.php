@@ -229,6 +229,13 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
             require_once Better_Messages()->path . 'addons/points/points.php';
             Better_Messages_Points();
 
+            if( defined( 'WORDPLUS_PAYMENTS_PLUGIN_FILE' ) ) {
+                require_once Better_Messages()->path . 'addons/points/wallet-facts.php';
+                Better_Messages_Wallet_Facts::instance();
+                require_once Better_Messages()->path . 'addons/points/wallet-rewards.php';
+                Better_Messages_Wallet_Rewards::instance();
+            }
+
             if( Better_Messages()->settings['pinnedMessages'] === '1' ) {
                 require_once Better_Messages()->path . 'addons/pinned-message.php';
                 Better_Messages_Pinned_Message::instance();
@@ -351,7 +358,7 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 Better_Messages_TutorLMS::instance();
             }
 
-            if( defined('AMELIA_VERSION') || defined('LATEPOINT_VERSION') || defined('FLUENT_BOOKING_VERSION') || defined('SSA_PLUGIN_BASENAME') ){
+            if( defined('AMELIA_VERSION') || defined('LATEPOINT_VERSION') || defined('FLUENT_BOOKING_VERSION') || defined('SSA_PLUGIN_BASENAME') || has_filter('wordplus_booking_sources') ){
                 require_once Better_Messages()->path . 'addons/bookings.php';
                 Better_Messages_Bookings::instance();
             }
@@ -2176,7 +2183,7 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
         public function hide_text_meta( $meta ){
             $meta = (array) $meta;
 
-            foreach( array( 'translation', 'translations', 'translationSkipped', 'translationsSkipped', 'translationPending', 'translationsPending', 'transcription', 'transcribing', 'voiceUnreadable', 'poll' ) as $key ){
+            foreach( array( 'translation', 'translations', 'translationSkipped', 'translationsSkipped', 'translationPending', 'translationsPending', 'transcription', 'transcribing', 'voiceUnreadable', 'poll', 'replyQuote', 'e2eReplyQuote', 'files', 'e2eFileKeys', 'location', 'e2eLocation', 'aiSources', 'locked' ) as $key ){
                 unset( $meta[ $key ] );
             }
 
@@ -2184,11 +2191,32 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 $meta['canTranscribe'] = false;
             }
 
+            if( isset( $meta['systemType'], $meta['systemData'] ) && $meta['systemType'] === 'poll_ended' ){
+                $meta['systemData'] = array_intersect_key( (array) $meta['systemData'], array( 'message_id' => 1, 'quiz' => 1, 'voters' => 1 ) ) + array( 'e2e' => true );
+            }
+
             return $meta;
         }
 
+        public function whole( $make ){
+            $before = $this->whole;
+            $this->whole = true;
+
+            try {
+                return $make();
+            } finally {
+                $this->whole = $before;
+            }
+        }
+
+        private $whole = false;
+
+        public function is_whole(){
+            return $this->whole;
+        }
+
         public function hide_text_meta_for_restricted_role( $meta, $message_id, $thread_id, $content ){
-            if( ! is_array( $meta ) || ! $this->is_view_restricted( Better_Messages()->functions->get_current_user_id() ) ){
+            if( ! is_array( $meta ) || $this->whole || ! $this->is_view_restricted( Better_Messages()->functions->get_current_user_id() ) ){
                 return $meta;
             }
 
@@ -2425,7 +2453,14 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 }
 
 
-                $result = Better_Messages()->functions->get_pm_thread_id($to->ID);
+                $in_messenger = apply_filters( 'better_messages_start_in_messenger', false, (int) $to->ID, Better_Messages()->functions->get_current_user_id() );
+
+                $result = Better_Messages()->functions->get_pm_thread_id( $to->ID, null, ! $in_messenger );
+
+                if( $result['result'] === 'new_thread' ){
+                    wp_redirect( Better_Messages()->functions->create_conversation_link( (int) $to->ID ) );
+                    exit;
+                }
 
                 $url = Better_Messages()->functions->get_link( Better_Messages()->functions->get_current_user_id() ) ;
 

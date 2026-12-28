@@ -111,11 +111,11 @@ if ( !class_exists( 'Better_Messages_Stickers' ) ):
                 $existing_message_id = Better_Messages_Rest_Api()->get_temp_id_message( $thread_id, $temp_id, $user_id );
 
                 if( $existing_message_id > 0 ){
-                    wp_send_json( array(
+                    return array(
                         'result'   => $existing_message_id,
                         'update'   => Better_Messages_Rest_Api()->get_message_update( $thread_id, $existing_message_id ),
                         'redirect' => false
-                    ) );
+                    );
                 }
             }
 
@@ -161,18 +161,18 @@ if ( !class_exists( 'Better_Messages_Stickers' ) ):
                     $redirect = false;
                 }
 
-                wp_send_json( array(
+                return array(
                     'result'   => false,
                     'errors'   => $errors,
                     'redirect' => $redirect
-                ) );
-            } else {
-                wp_send_json( array(
-                    'result'   => $message_id,
-                    'update'   => Better_Messages_Rest_Api()->get_message_update( $thread_id, (int) $message_id ),
-                    'redirect' => false
-                ) );
+                );
             }
+
+            return array(
+                'result'   => $message_id,
+                'update'   => Better_Messages_Rest_Api()->get_message_update( $thread_id, (int) $message_id ),
+                'redirect' => false
+            );
         }
 
 

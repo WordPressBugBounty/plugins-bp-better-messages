@@ -48,6 +48,18 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder' ) ) {
 
         const APPLE_API = 'https://api.appstoreconnect.apple.com/v1/';
 
+        const APPLE_HOST = 'https://api.appstoreconnect.apple.com/';
+
+        const STORE_CALLS = array(
+            'GET'    => array( 'v1/apps', 'v1/territories', 'v1/apps/{id}/inAppPurchasesV2', 'v2/inAppPurchases/{id}/(?:versions|pricePoints|inAppPurchaseAvailability|appStoreReviewScreenshot)',
+                'v1/inAppPurchaseVersions/{id}/localizations', 'v1/inAppPurchasePriceSchedules/{id}/(?:manualPrices|baseTerritory)' ),
+            'POST'   => array( 'v2/inAppPurchases', 'v1/inAppPurchaseVersions', 'v2/inAppPurchaseLocalizations', 'v1/inAppPurchaseAvailabilities', 'v1/inAppPurchasePriceSchedules', 'v1/inAppPurchaseAppStoreReviewScreenshots' ),
+            'PATCH'  => array( 'v1/apps/{id}', 'v1/inAppPurchaseAppStoreReviewScreenshots/{id}' ),
+            'DELETE' => array( 'v1/inAppPurchaseAppStoreReviewScreenshots/{id}' ),
+        );
+
+        const STORE_NOTICES = array( 'subscriptionStatusUrl', 'subscriptionStatusUrlVersion', 'subscriptionStatusUrlForSandbox', 'subscriptionStatusUrlVersionForSandbox' );
+
         const STORE_CLOSED = array( 'ACCEPTED', 'PENDING_APPLE_RELEASE', 'PENDING_DEVELOPER_RELEASE', 'PROCESSING_FOR_DISTRIBUTION', 'PROCESSING_FOR_APP_STORE', 'READY_FOR_DISTRIBUTION', 'READY_FOR_SALE', 'REPLACED_WITH_NEW_VERSION', 'REMOVED_FROM_SALE', 'DEVELOPER_REMOVED_FROM_SALE' );
 
         const STORE_EDITABLE = array( 'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY' );
@@ -74,7 +86,7 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder' ) ) {
 
         const POLY = 'poly-app';
 
-        const API = 1;
+        const API = 2;
 
         const PRODUCT = '/^[a-z0-9-]{2,40}$/D';
 
@@ -1953,6 +1965,73 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder' ) ) {
             }
             $answer = json_decode( (string) wp_remote_retrieve_body( $response ), true );
             return is_array( $answer ) ? $answer : array();
+        }
+
+        private static function connect_host( $sdk, $identifier )
+        {
+            foreach ( '' === (string) $identifier ? array() : self::hosts() as $host ) {
+                $builder = new self( $sdk, $host );
+                if ( in_array( strtolower( (string) $identifier ), array_map( 'strtolower', $builder->ios_ids() ), true ) && null !== $builder->credentials() ) {
+                    return $builder;
+                }
+            }
+            return null;
+        }
+
+        public static function has_app_store( $sdk, $identifier )
+        {
+            return null !== self::connect_host( $sdk, $identifier );
+        }
+
+        public static function app_store( $sdk, $identifier, $method, $path, array $with = array() )
+        {
+            if ( ! self::may_ask_store( $method, $path, $with ) ) {
+                return new WP_Error( 'app_builder_request', __( 'That is nothing to ask App Store Connect from here.', 'wordplus-sdk' ), array( 'status' => 400 ) );
+            }
+            $ask     = array( 'service' => 'apple', 'part' => 'app-builder', 'credentials' => 'live', 'does' => 'GET' === $method ? 'read' : 'change' );
+            $allowed = WordPlus_SDK::gate( $ask );
+            if ( is_wp_error( $allowed ) ) {
+                return $allowed;
+            }
+            $builder = current_user_can( 'manage_options' ) ? self::connect_host( $sdk, $identifier ) : null;
+            if ( ! current_user_can( 'manage_options' ) || ( $builder && ! $builder->can() ) ) {
+                return new WP_Error( 'app_builder_rights', __( 'Only an administrator can do this.', 'wordplus-sdk' ), array( 'status' => 403 ) );
+            }
+            $key = $builder ? $builder->credentials() : null;
+            $jwt = $key ? self::store_token( $key['apiKey'], $key['keyID'], $key['issuerID'] ) : '';
+            if ( '' === $jwt ) {
+                return new WP_Error( 'app_builder_key', __( 'The app builder has no App Store Connect key for this app.', 'wordplus-sdk' ), array( 'status' => 409 ) );
+            }
+            $args = array( 'method' => $method, 'timeout' => 15, 'redirection' => 0, 'headers' => array( 'Authorization' => 'Bearer ' . $jwt, 'Accept' => 'application/json' ) );
+            if ( 'GET' !== $method && $with ) {
+                $args['headers']['Content-Type'] = 'application/json';
+                $args['body']                    = (string) wp_json_encode( $with );
+            }
+            $query    = 'GET' === $method && $with ? '?' . http_build_query( $with, '', '&', PHP_QUERY_RFC3986 ) : '';
+            $response = WordPlus_SDK::remote( 'REQUEST', self::APPLE_HOST . $path . $query, $args, $ask );
+            if ( is_wp_error( $response ) ) {
+                return 'wordplus_staging_copy' === $response->get_error_code() ? $response : new WP_Error( 'apple_unreachable', __( 'The site could not reach Apple. Try again in a moment.', 'wordplus-sdk' ), array( 'status' => 503 ) );
+            }
+            $said = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+            return array( 'status' => (int) wp_remote_retrieve_response_code( $response ), 'said' => is_array( $said ) ? $said : array() );
+        }
+
+        private static function may_ask_store( $method, $path, array $with )
+        {
+            if ( ! is_string( $method ) || ! is_string( $path ) || ! isset( self::STORE_CALLS[ $method ] ) ) {
+                return false;
+            }
+            $id   = '[A-Za-z0-9_-]{1,100}';
+            $path = array_filter( self::STORE_CALLS[ $method ], static function ( $allowed ) use ( $path, $id ) {
+                return 1 === preg_match( '~^' . str_replace( '{id}', $id, $allowed ) . '$~D', $path );
+            } ) ? $path : '';
+            if ( '' === $path || 'PATCH' !== $method || 0 !== strpos( $path, 'v1/apps/' ) ) {
+                return '' !== $path;
+            }
+            $data = is_array( $with['data'] ?? null ) ? $with['data'] : array();
+            return array( 'data' ) === array_keys( $with ) && ! array_diff_key( $data, array( 'type' => 1, 'id' => 1, 'attributes' => 1 ) ) &&
+                'apps' === ( $data['type'] ?? '' ) && 'v1/apps/' . ( is_string( $data['id'] ?? null ) ? $data['id'] : '' ) === $path &&
+                is_array( $data['attributes'] ?? null ) && $data['attributes'] && ! array_diff( array_keys( $data['attributes'] ), self::STORE_NOTICES );
         }
 
         private static function link( $url, $scheme )

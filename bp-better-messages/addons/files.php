@@ -42,6 +42,10 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             add_action( 'bp_better_chat_settings_updated', array($this, 'create_index_file') );
             add_action( 'bp_better_chat_settings_updated', array( $this, 'update_htaccess_protection' ) );
 
+            add_action( 'wp_set_password', array( $this, 'on_password_set' ), 10, 3 );
+            add_action( 'profile_update', array( $this, 'on_profile_update' ), 10, 2 );
+            add_action( 'after_password_reset', array( $this, 'on_password_reset' ), 10, 1 );
+
             add_action( 'wp_ajax_bm_ffmpeg_wasm', array( __CLASS__, 'serve_ffmpeg_wasm' ) );
             add_action( 'wp_ajax_nopriv_bm_ffmpeg_wasm', array( __CLASS__, 'serve_ffmpeg_wasm' ) );
             add_action( 'wp_ajax_bm_libheif_wasm', array( __CLASS__, 'serve_libheif_wasm' ) );
@@ -50,6 +54,9 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
 
         private string $subfolder = '';
         private string $tus_version = '1.0.0';
+        private array $password_seen_for = array();
+
+        const SIGNING_KEY_META = 'bm_file_signing_key';
 
         const HTACCESS_CONTENT = "Options -Indexes\n";
         const INDEX_CONTENT = "<?php\n// Silence is golden.";
@@ -347,7 +354,9 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             $active_type = '';
             $counts_data = null;
 
-            if ( ! Better_Messages()->functions->can_read_chat_messages( $thread_id, Better_Messages()->functions->get_current_user_id() ) ) {
+            $user_id = Better_Messages()->functions->get_current_user_id();
+
+            if ( ! Better_Messages()->functions->can_read_chat_messages( $thread_id, $user_id ) || Better_Messages()->hooks->is_view_restricted( $user_id ) ) {
                 $empty = array(
                     'files'   => array(),
                     'hasMore' => false,
@@ -363,6 +372,13 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             }
 
             $thread_files = $this->get_thread_files( $thread_id );
+            $closed       = Better_Messages_Points_Reading::closed( array_column( $thread_files, 'message_id' ), array( $user_id ) );
+
+            if ( ! empty( $closed ) ) {
+                $thread_files = array_values( array_filter( $thread_files, function ( $thread_file ) use ( $closed ) {
+                    return empty( $closed[ (int) $thread_file['message_id'] ] );
+                } ) );
+            }
 
             if ( $page === 1 && empty( $type ) ) {
                 $counts_data = array( 'photos' => 0, 'videos' => 0, 'audio' => 0, 'files' => 0 );
@@ -650,6 +666,8 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 $other_files = count( $message_attachments ) > 1;
 
                 if( empty( trim( $content ) ) || ( ! $other_files && trim( str_replace( '<!-- BM-ONLY-FILES -->', '', $content ) ) === '' ) ){
+                    do_action( 'better_messages_points_message_removing', $message_id );
+
                     Better_Messages()->functions->delete_all_message_meta($message_id);
                     $wpdb->delete($table, array('id' => $message_id));
 
@@ -1326,23 +1344,7 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                         }
                     }
 
-                    if ( Better_Messages()->settings['transcodingStripMetadata'] === '1' ) {
-                        $file_path = get_attached_file( $attachment_id );
-                        if ( $file_path && wp_attachment_is_image( $attachment_id ) ) {
-                            $mime_type = get_post_mime_type( $attachment_id );
-                            $safe_mimes = array( 'image/jpeg', 'image/png' );
-                            if ( in_array( $mime_type, $safe_mimes, true ) ) {
-                                $editor = wp_get_image_editor( $file_path );
-                                if ( ! is_wp_error( $editor ) ) {
-                                    if ( method_exists( $editor, 'maybe_exif_rotate' ) ) {
-                                        $editor->maybe_exif_rotate();
-                                    }
-                                    $editor->set_quality( 100 );
-                                    $editor->save( $file_path );
-                                }
-                            }
-                        }
-                    }
+                    $this->strip_photo( $attachment_id );
 
                     do_action( 'better_messages_attachment_created', $attachment_id, 'upload' );
 
@@ -1498,29 +1500,117 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 return false;
             }
 
-            $user = get_userdata( $user_id );
-            if ( ! $user ) {
+            if ( ! get_userdata( $user_id ) ) {
                 return false;
             }
 
-            $secret_key   = Better_Messages()->functions->get_user_secret_key( $user_id );
-            $signing_key  = hash_hmac( 'sha256', $secret_key, wp_salt( 'auth' ) );
-            $expected_sig = $this->base64url_encode(
-                hash_hmac( 'sha256', $payload_b64, $signing_key, true )
-            );
+            $far_ahead = intval( $payload['iat'] ) - time() > WEEK_IN_SECONDS;
 
-            if ( hash_equals( $expected_sig, $sig_b64 ) ) {
-                return $user_id;
+            if ( $this->signed_with( $this->signing_key( $user_id ), $payload_b64, $sig_b64, $attachment_id ) ) {
+                return ! $far_ahead || $this->browser_signed_in_as( $user_id ) ? $user_id : false;
             }
 
-            return false;
+            $previous_key = $this->previous_signing_key( $user_id );
+
+            if ( $previous_key === '' || ! $this->signed_with( $previous_key, $payload_b64, $sig_b64, $attachment_id ) ) {
+                return false;
+            }
+
+            return $this->browser_signed_in_as( $user_id ) || ( ! $far_ahead && $this->app_awaits_new_key( $user_id ) ) ? $user_id : false;
         }
 
-        public function access_token( int $user_id ): string {
-            $payload = $this->base64url_encode( wp_json_encode( array( 'uid' => $user_id, 'iat' => (int) ( floor( time() / 43200 ) * 43200 ) ) ) );
-            $key     = hash_hmac( 'sha256', Better_Messages()->functions->get_user_secret_key( $user_id ), wp_salt( 'auth' ) );
+        private function signed_with( string $key, string $payload, string $signature, int $attachment_id ): bool {
+            $for_this_file = $this->base64url_encode( hash_hmac( 'sha256', $payload . '.' . $attachment_id, $key, true ) );
 
-            return $payload . '.' . $this->base64url_encode( hash_hmac( 'sha256', $payload, $key, true ) );
+            if ( $attachment_id > 0 && hash_equals( $for_this_file, $signature ) ) {
+                return true;
+            }
+
+            return hash_equals( $this->base64url_encode( hash_hmac( 'sha256', $payload, $key, true ) ), $signature );
+        }
+
+        private function browser_signed_in_as( int $user_id ): bool {
+            return (int) wp_validate_auth_cookie( '', 'logged_in' ) === $user_id;
+        }
+
+        private function app_awaits_new_key( int $user_id ): bool {
+            $app = Better_Messages()->mobile_app;
+
+            if ( ! $app || empty( $app->can_build ) || $app->settings->sign_out_on_password_change() ) {
+                return false;
+            }
+
+            $renewed = Better_Messages()->functions->get_user_meta( $user_id, self::SIGNING_KEY_META, true );
+
+            return time() - (int) $renewed['renewed'] < DAY_IN_SECONDS && ! empty( $app->functions->get_user_devices( $user_id ) );
+        }
+
+        public function signing_key( int $user_id ): string {
+            $renewed = Better_Messages()->functions->get_user_meta( $user_id, self::SIGNING_KEY_META, true );
+
+            return $this->derive_signing_key( $user_id, is_array( $renewed ) ? (string) $renewed['key'] : '' );
+        }
+
+        private function previous_signing_key( int $user_id ): string {
+            $renewed = Better_Messages()->functions->get_user_meta( $user_id, self::SIGNING_KEY_META, true );
+
+            return is_array( $renewed ) ? $this->derive_signing_key( $user_id, (string) $renewed['previous'] ) : '';
+        }
+
+        private function derive_signing_key( int $user_id, string $part ): string {
+            return hash_hmac( 'sha256', Better_Messages()->functions->get_user_secret_key( $user_id ) . $part, wp_salt( 'auth' ) );
+        }
+
+        public function renew_signing_key( int $user_id ) {
+            if ( $user_id <= 0 || empty( Better_Messages()->functions->get_user_meta( $user_id, 'bpbm_secret_key', true ) ) ) {
+                return;
+            }
+
+            $renewed = Better_Messages()->functions->get_user_meta( $user_id, self::SIGNING_KEY_META, true );
+
+            Better_Messages()->functions->update_user_meta( $user_id, self::SIGNING_KEY_META, array(
+                'key'      => Better_Messages()->functions->random_string( 32 ),
+                'previous' => is_array( $renewed ) ? (string) $renewed['key'] : '',
+                'renewed'  => time(),
+            ) );
+        }
+
+        public function on_password_set( $password, $user_id, $old_user_data = null ) {
+            $user_id = (int) $user_id;
+
+            $this->password_seen_for[ $user_id ] = true;
+
+            if ( $old_user_data instanceof WP_User && is_string( $password ) && $password !== '' && wp_check_password( $password, $old_user_data->user_pass, $user_id ) ) {
+                return;
+            }
+
+            $this->renew_signing_key( $user_id );
+        }
+
+        public function on_profile_update( $user_id, $old_user_data = null ) {
+            $user = get_userdata( (int) $user_id );
+
+            if ( ! $user || ! $old_user_data instanceof WP_User || isset( $this->password_seen_for[ $user->ID ] ) || $user->user_pass === $old_user_data->user_pass ) {
+                return;
+            }
+
+            $this->renew_signing_key( $user->ID );
+        }
+
+        public function on_password_reset( $user ) {
+            if ( $user instanceof WP_User && ! isset( $this->password_seen_for[ $user->ID ] ) ) {
+                $this->renew_signing_key( $user->ID );
+            }
+        }
+
+        public function access_token( int $user_id, int $attachment_id ): string {
+            $payload = $this->base64url_encode( wp_json_encode( array( 'uid' => $user_id, 'iat' => (int) ( floor( time() / 43200 ) * 43200 ) ) ) );
+
+            return $payload . '.' . $this->base64url_encode( hash_hmac( 'sha256', $payload . '.' . $attachment_id, $this->signing_key( $user_id ), true ) );
+        }
+
+        public function signed_proxy_url( int $attachment_id ): string {
+            return add_query_arg( 'token', rawurlencode( $this->access_token( get_current_user_id(), $attachment_id ) ), $this->get_proxy_url( $attachment_id ) );
         }
 
         public function addresses_are_signed(): bool {
@@ -1541,10 +1631,22 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             return $this->get_proxy_url( (int) $attachment_id );
         }
 
+        private function messages_showing( int $attachment_id ): array {
+            return array_filter( array_map( 'intval', (array) get_post_meta( $attachment_id, 'bp-better-messages-message-id' ) ), function ( $message_id ) use ( $attachment_id ) {
+                return $message_id && ! in_array( $attachment_id, Better_Messages()->moderation->review_copy_files( $message_id ), true );
+            } );
+        }
+
         public function can_open_through_messages( int $attachment_id, int $user_id, int $checked_thread_id = 0 ): bool {
             global $wpdb;
 
-            $message_ids = array_filter( array_map( 'intval', (array) get_post_meta( $attachment_id, 'bp-better-messages-message-id' ) ) );
+            $message_ids = $this->messages_showing( $attachment_id );
+
+            if ( empty( $message_ids ) ) {
+                return false;
+            }
+
+            $message_ids = Better_Messages_Points_Reading::readable( $message_ids, $user_id );
 
             if ( empty( $message_ids ) ) {
                 return false;
@@ -1570,6 +1672,48 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             return false;
         }
 
+        private function can_open_through_bulk( int $attachment_id, int $job_id, int $user_id ): bool {
+            global $wpdb;
+
+            $sent = $wpdb->get_results( $wpdb->prepare(
+                "SELECT jt.thread_id, jt.message_id, j.sender_id FROM " . bm_get_table('bulk_job_threads') . " jt
+                 INNER JOIN " . bm_get_table('recipients') . " r
+                   ON r.thread_id = jt.thread_id AND r.user_id = %d
+                 LEFT JOIN " . bm_get_table('bulk_jobs') . " j ON j.id = jt.job_id
+                 WHERE jt.job_id = %d",
+                $user_id, $job_id
+            ) );
+
+            foreach ( $sent as $row ) {
+                if ( (int) $row->sender_id === $user_id ) {
+                    return true;
+                }
+
+                $message_id = (int) $row->message_id;
+
+                if ( $message_id <= 0 ) {
+                    $message_id = (int) $wpdb->get_var( $wpdb->prepare(
+                        "SELECT `id` FROM `" . bm_get_table('messages') . "` WHERE `thread_id` = %d AND `sender_id` = %d ORDER BY `id` ASC LIMIT 1",
+                        (int) $row->thread_id, (int) $row->sender_id
+                    ) );
+                }
+
+                $message = $message_id > 0 ? Better_Messages()->functions->get_message( $message_id ) : null;
+
+                if ( ! $message || false !== strpos( (string) $message->message, '<!-- BM-DELETED-MESSAGE -->' ) ) {
+                    continue;
+                }
+
+                $files = Better_Messages()->functions->get_message_meta( $message_id, 'attachments', true );
+
+                if ( is_array( $files ) && isset( $files[ $attachment_id ] ) && ! empty( Better_Messages_Points_Reading::readable( array( $message_id ), $user_id ) ) ) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public function can_read_in_thread( int $attachment_id, int $thread_id, int $user_id ): bool {
             global $wpdb;
 
@@ -1578,23 +1722,31 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 return false;
             }
 
-            $message_ids = array_filter( array_map( 'intval', (array) get_post_meta( $attachment_id, 'bp-better-messages-message-id' ) ) );
+            $is_own = $user_id !== 0 && (int) get_post_meta( $attachment_id, 'bp-better-messages-uploader-user-id', true ) === $user_id;
+
+            if ( empty( array_filter( (array) get_post_meta( $attachment_id, 'bp-better-messages-message-id' ) ) ) ) {
+                return $is_own || ( empty( get_post_meta( $attachment_id, 'better-messages-waiting-for-message', true ) )
+                    && (int) get_post_meta( $attachment_id, 'better-messages-scheduled', true ) <= 0 );
+            }
+
+            $message_ids = $this->messages_showing( $attachment_id );
 
             if ( empty( $message_ids ) ) {
-                return true;
+                return $is_own;
             }
 
-            $rows = $wpdb->get_results( $wpdb->prepare(
-                "SELECT `sender_id`, `is_pending` FROM `" . bm_get_table('messages') . "` WHERE `thread_id` = %d AND `id` IN (" . implode( ',', $message_ids ) . ")",
-                $thread_id
-            ) );
+            $rows = $wpdb->get_results(
+                "SELECT `id`, `thread_id`, `sender_id`, `is_pending` FROM `" . bm_get_table('messages') . "` WHERE `id` IN (" . implode( ',', $message_ids ) . ")"
+            );
 
             if ( empty( $rows ) ) {
-                return true;
+                return $is_own;
             }
 
+            $closed = Better_Messages_Points_Reading::closed( wp_list_pluck( $rows, 'id' ), array( $user_id ) );
+
             foreach ( $rows as $row ) {
-                if ( (int) $row->is_pending !== 1 || (int) $row->sender_id === $user_id ) {
+                if ( (int) $row->thread_id === $thread_id && ( (int) $row->is_pending !== 1 || (int) $row->sender_id === $user_id ) && empty( $closed[ (int) $row->id ] ) ) {
                     return true;
                 }
             }
@@ -1613,23 +1765,15 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             }
 
             if ( ! ( $user_id > 0 && ( user_can( $user_id, 'manage_options' ) || user_can( $user_id, 'bm_can_administrate' ) ) ) ) {
+                if ( Better_Messages()->hooks->is_view_restricted( $user_id ) && (int) get_post_meta( $attachment_id, 'bp-better-messages-uploader-user-id', true ) !== $user_id ) {
+                    return new WP_Error( 'rest_forbidden', _x( 'File access denied.', 'File Proxy Error', 'bp-better-messages' ), array( 'status' => 403 ) );
+                }
+
                 $thread_id = (int) get_post_meta( $attachment_id, 'bp-better-messages-thread-id', true );
 
                 if ( $thread_id <= 0 ) {
-                    global $wpdb;
-                    $has_access = false;
                     $bulk_job_id = (int) get_post_meta( $attachment_id, 'bp-better-messages-bulk-job-id', true );
-
-                    if ( $bulk_job_id > 0 ) {
-                        $has_access = (bool) $wpdb->get_var( $wpdb->prepare(
-                            "SELECT 1 FROM " . bm_get_table('bulk_job_threads') . " jt
-                             INNER JOIN " . bm_get_table('recipients') . " r
-                               ON r.thread_id = jt.thread_id AND r.user_id = %d
-                             WHERE jt.job_id = %d
-                             LIMIT 1",
-                            $user_id, $bulk_job_id
-                        ) );
-                    }
+                    $has_access  = $bulk_job_id > 0 && $this->can_open_through_bulk( $attachment_id, $bulk_job_id, $user_id );
 
                     if ( ! $has_access ) {
                         $has_access = $this->can_open_through_messages( $attachment_id, $user_id, $thread_id );
@@ -2090,6 +2234,14 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
 
             $upload_length = intval( $upload_length );
 
+            if ( $upload_length < 0 ) {
+                return new WP_Error(
+                    'tus_invalid_upload_length',
+                    'Upload-Length must not be negative',
+                    array( 'status' => 400 )
+                );
+            }
+
             $metadata = $this->parse_tus_metadata( $request->get_header( 'upload_metadata' ) );
 
             $filename = isset( $metadata['filename'] ) ? $metadata['filename'] : '';
@@ -2297,17 +2449,24 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 return new WP_Error( 'tus_read_error', 'Failed to read request body', array( 'status' => 500 ) );
             }
 
-            $output = fopen( $part_file, 'ab' );
-            if ( ! $output ) {
+            $output = fopen( $part_file, 'cb' );
+            if ( ! $output || ! ftruncate( $output, $client_offset ) || fseek( $output, $client_offset ) !== 0 ) {
                 fclose( $input );
                 return new WP_Error( 'tus_write_error', 'Failed to open upload file', array( 'status' => 500 ) );
             }
 
             $bytes_written = 0;
+            $bytes_left    = (int) $meta['filesize'] - $client_offset;
             while ( ! feof( $input ) ) {
                 $chunk = fread( $input, 8192 );
                 if ( $chunk === false ) {
                     break;
+                }
+                if ( $bytes_written + strlen( $chunk ) > $bytes_left ) {
+                    fclose( $input );
+                    fclose( $output );
+                    $this->delete_tus_upload( $upload_id );
+                    return new WP_Error( 'tus_upload_too_long', 'The upload is longer than its Upload-Length', array( 'status' => 413 ) );
                 }
                 $written = fwrite( $output, $chunk );
                 if ( $written === false ) {
@@ -2367,11 +2526,15 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 return new WP_Error( 'rest_forbidden', 'Unauthorized', array( 'status' => 403 ) );
             }
 
+            $this->delete_tus_upload( $upload_id );
+
+            return new WP_REST_Response( null, 204 );
+        }
+
+        private function delete_tus_upload( $upload_id ) {
             $temp_dir = $this->get_tus_temp_dir();
             @unlink( trailingslashit( $temp_dir ) . $upload_id . '.json' );
             @unlink( trailingslashit( $temp_dir ) . $upload_id . '.part' );
-
-            return new WP_REST_Response( null, 204 );
         }
 
         private function finalize_tus_upload( array $meta ) {
@@ -2447,23 +2610,7 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                     add_post_meta( $attachment_id, 'bm-e2e-original-mime', $meta['e2e_original_mime'], true );
                 }
 
-                if ( Better_Messages()->settings['transcodingStripMetadata'] === '1' ) {
-                    $file_path = get_attached_file( $attachment_id );
-                    if ( $file_path && wp_attachment_is_image( $attachment_id ) ) {
-                        $mime_type = get_post_mime_type( $attachment_id );
-                        $safe_mimes = array( 'image/jpeg', 'image/png' );
-                        if ( in_array( $mime_type, $safe_mimes, true ) ) {
-                            $editor = wp_get_image_editor( $file_path );
-                            if ( ! is_wp_error( $editor ) ) {
-                                if ( method_exists( $editor, 'maybe_exif_rotate' ) ) {
-                                    $editor->maybe_exif_rotate();
-                                }
-                                $editor->set_quality( 100 );
-                                $editor->save( $file_path );
-                            }
-                        }
-                    }
-                }
+                $this->strip_photo( $attachment_id );
 
                 do_action( 'better_messages_attachment_created', $attachment_id, 'tus' );
 
@@ -2474,6 +2621,58 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
 
                 $this->protect_upload_hierarchy();
                 $this->reset_subfolder();
+            }
+        }
+
+        private function strip_photo( $attachment_id ) {
+            $file_path = Better_Messages()->settings['transcodingStripMetadata'] === '1' && wp_attachment_is_image( $attachment_id ) ? get_attached_file( $attachment_id ) : false;
+
+            if ( ! $file_path || ! in_array( get_post_mime_type( $attachment_id ), array( 'image/jpeg', 'image/png' ), true ) ) {
+                return;
+            }
+
+            $editor = wp_get_image_editor( $file_path );
+
+            if ( is_wp_error( $editor ) ) {
+                return;
+            }
+
+            if ( method_exists( $editor, 'maybe_exif_rotate' ) ) {
+                $editor->maybe_exif_rotate();
+            }
+
+            $editor->set_quality( 100 );
+            $saved = $editor->save( $file_path );
+
+            if ( is_wp_error( $saved ) ) {
+                return;
+            }
+
+            if ( ! $editor instanceof WP_Image_Editor_GD && class_exists( 'Imagick' ) ) {
+                try {
+                    $image  = new Imagick( $file_path );
+                    $colour = $image->getImageProfiles( 'icc', true );
+                    $image->stripImage();
+
+                    if ( ! empty( $colour['icc'] ) ) {
+                        $image->profileImage( 'icc', $colour['icc'] );
+                    }
+
+                    $image->setImageCompressionQuality( 100 );
+                    $image->writeImage( $file_path );
+                    $image->clear();
+                } catch ( Exception $e ) {
+                    error_log( 'Better Messages: the metadata of a photo could not be removed: ' . $e->getMessage() );
+                }
+            }
+
+            $metadata = wp_get_attachment_metadata( $attachment_id, true );
+            $original = empty( $metadata['original_image'] ) ? $file_path : path_join( dirname( $file_path ), $metadata['original_image'] );
+
+            if ( $original !== $file_path ) {
+                unset( $metadata['original_image'] );
+                wp_update_attachment_metadata( $attachment_id, $metadata );
+                wp_delete_file( $original );
             }
         }
 

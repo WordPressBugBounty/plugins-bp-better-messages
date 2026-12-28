@@ -69,6 +69,40 @@ if ( ! class_exists( 'Better_Messages_License' ) ) {
             return $this->licence() ? $this->licence()->realtime_credentials() : array( 'site_id' => null, 'secret' => '' );
         }
 
+        public function realtime_identity()
+        {
+            $licence = $this->licence();
+
+            if ( ! $licence || ! is_multisite() || ! $licence->is_network() ) {
+                return $this->identity_here( false );
+            }
+
+            if ( ! $licence->per_site_addresses() ) {
+                return $this->identity_here( true );
+            }
+
+            $main = (int) get_main_site_id();
+
+            if ( get_current_blog_id() === $main ) {
+                return $this->identity_here( $licence->get_activation_id() > 0 );
+            }
+
+            switch_to_blog( $main );
+
+            try {
+                $identity = $licence->get_activation_id() > 0 ? $this->identity_here( true ) : null;
+            } finally {
+                restore_current_blog();
+            }
+
+            return null !== $identity && '' !== $identity['secret'] ? $identity : $this->identity_here( false );
+        }
+
+        private function identity_here( $shared )
+        {
+            return $this->realtime_credentials() + array( 'url' => $this->url(), 'shared' => $shared );
+        }
+
         public function url()
         {
             return $this->licence() ? $this->licence()->url() : site_url();

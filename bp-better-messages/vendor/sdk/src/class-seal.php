@@ -160,7 +160,15 @@ if ( ! class_exists( 'WordPlus_SDK_Seal' ) ) {
                 return '';
             }
 
-            return '•••• ' . ( 'live' === self::state_of( $sealed ) ? __( 'set on the live site', 'wordplus-sdk' ) : __( 'set at another address', 'wordplus-sdk' ) );
+            switch ( self::state_of( $sealed ) ) {
+                case 'live':
+                    return '•••• ' . __( 'set on the live site', 'wordplus-sdk' );
+                case 'here':
+                case 'legacy':
+                    return '•••• ' . __( 'can’t be read any more, enter it again', 'wordplus-sdk' );
+            }
+
+            return '•••• ' . __( 'set at another address', 'wordplus-sdk' );
         }
 
         public static function reseal_option( $option, $label )

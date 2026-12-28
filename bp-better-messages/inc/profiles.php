@@ -516,6 +516,26 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
                 $wpdb->update( $meta, array( 'meta_value' => maybe_serialize( $reactions ) ), array( 'meta_id' => (int) $row->meta_id ) );
                 wp_cache_delete( (int) $row->bm_message_id, 'bm_message_meta' );
             }
+
+            $rows = $wpdb->get_results( $wpdb->prepare(
+                "SELECT `meta`.`meta_id`, `meta`.`bm_message_id`, `meta`.`meta_value` FROM `{$meta}` `meta` INNER JOIN `{$messages}` `messages` ON `messages`.`id` = `meta`.`bm_message_id`
+                WHERE `messages`.`thread_id` = %d AND `meta`.`meta_key` = 'read_costs' AND `meta`.`meta_value` LIKE %s",
+                $thread_id,
+                '%' . $wpdb->esc_like( 'i:' . $from . ';' ) . '%'
+            ) );
+
+            foreach ( (array) $rows as $row ) {
+                $note = maybe_unserialize( $row->meta_value );
+
+                if ( ! is_array( $note ) || ! in_array( $from, (array) ( $note['free'] ?? array() ), true ) ) {
+                    continue;
+                }
+
+                $note['free'] = array_values( array_unique( array_merge( array_diff( $note['free'], array( $from ) ), array( $to ) ) ) );
+
+                $wpdb->update( $meta, array( 'meta_value' => maybe_serialize( $note ) ), array( 'meta_id' => (int) $row->meta_id ) );
+                wp_cache_delete( (int) $row->bm_message_id, 'bm_message_meta' );
+            }
         }
     }
 

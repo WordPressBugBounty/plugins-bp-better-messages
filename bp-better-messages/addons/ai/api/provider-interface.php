@@ -648,6 +648,8 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $is_group     = $this->is_group_thread( $message->thread_id );
             $sender_names = array();
 
+            $this->left_out = false;
+
             if ( $is_group ) {
                 $context_limit = ! empty( $bot_settings['groupContextMessages'] ) ? intval( $bot_settings['groupContextMessages'] ) : 20;
             } else {
@@ -676,6 +678,10 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
             if ( $summary_context ) {
                 $system .= "\n\nPrevious conversation summary:\n" . $summary_context;
+            }
+
+            if ( $this->left_out ) {
+                $system .= "\n\nSome messages of this conversation have to be paid for, and are not shown to you. If someone asks what they say, tell them that you can't see them.";
             }
 
             return array(
@@ -752,6 +758,26 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             );
         }
 
+        private $left_out = false;
+
+        private function open_to_all( $rows, $thread_id, $asked_at )
+        {
+            if ( ! class_exists( 'Better_Messages_Points_Reading', false ) ) {
+                return $rows;
+            }
+
+            $asks = 0;
+            foreach ( (array) $rows as $row ) {
+                $asks = (int) $row->created_at === (int) $asked_at ? max( $asks, (int) $row->id ) : $asks;
+            }
+
+            $open = array_values( Better_Messages_Points_Reading::open_to_all( (array) $rows, (int) $thread_id, $asks ) );
+
+            $this->left_out = $this->left_out || count( $open ) < count( (array) $rows );
+
+            return $open;
+        }
+
         protected function get_thread_messages( $thread_id, $up_to_created_at, $limit = 0, $exclude_welcome = false )
         {
             global $wpdb;
@@ -765,7 +791,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
             if ( $limit > 0 ) {
                 $results = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT m.id, m.sender_id, m.message
+                    "SELECT m.id, m.sender_id, m.message, m.created_at
                     FROM `" . bm_get_table('messages') . "` m
                     $exclude_join
                     WHERE m.thread_id = %d
@@ -776,11 +802,11 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                     $thread_id, $up_to_created_at, $limit
                 ) );
 
-                return array_reverse( Better_Messages()->encryption->open_thread_rows( $results, $thread_id ) );
+                return array_reverse( Better_Messages()->encryption->open_thread_rows( $this->open_to_all( $results, $thread_id, $up_to_created_at ), $thread_id ) );
             }
 
-            return Better_Messages()->encryption->open_thread_rows( $wpdb->get_results( $wpdb->prepare(
-                "SELECT m.id, m.sender_id, m.message
+            return Better_Messages()->encryption->open_thread_rows( $this->open_to_all( $wpdb->get_results( $wpdb->prepare(
+                "SELECT m.id, m.sender_id, m.message, m.created_at
                 FROM `" . bm_get_table('messages') . "` m
                 $exclude_join
                 WHERE m.thread_id = %d
@@ -788,7 +814,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 $exclude_where
                 ORDER BY m.created_at ASC",
                 $thread_id, $up_to_created_at
-            ) ), $thread_id );
+            ) ), $thread_id, $up_to_created_at ), $thread_id );
         }
 
         protected function get_thread_messages_with_summary( $thread_id, $up_to_created_at, $limit, $bot_user_id, $bot_settings )
@@ -823,7 +849,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                     }
 
                     $messages_after = $wpdb->get_results( $wpdb->prepare(
-                        "SELECT m.id, m.sender_id, m.message
+                        "SELECT m.id, m.sender_id, m.message, m.created_at
                         FROM `" . bm_get_table('messages') . "` m
                         $exclude_join
                         WHERE m.thread_id = %d
@@ -836,7 +862,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
                     return array(
                         'summary'  => $summary_text,
-                        'messages' => Better_Messages()->encryption->open_thread_rows( $messages_after, $thread_id )
+                        'messages' => Better_Messages()->encryption->open_thread_rows( $this->open_to_all( $messages_after, $thread_id, $up_to_created_at ), $thread_id )
                     );
                 }
             }
@@ -857,6 +883,10 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $reply_to_id = (int) $reply_to_id;
             $replied_msg = Better_Messages()->functions->get_message( $reply_to_id );
             if ( ! $replied_msg || (int) $replied_msg->thread_id !== (int) $message->thread_id ) {
+                return;
+            }
+
+            if ( ! $this->open_to_all( array( $replied_msg ), (int) $message->thread_id, (int) $message->created_at ) ) {
                 return;
             }
 
@@ -910,6 +940,12 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             if ( $replied_location !== '' ) {
                 $reply_prefix .= ' (shared location: ' . $replied_location . ')';
             }
+
+            $quoted_words = Better_Messages_Message_Quotes()->words( $message->id );
+            if ( $quoted_words !== '' ) {
+                $reply_prefix .= ', about this part of it: "' . $quoted_words . '"';
+            }
+
             $reply_prefix .= ']: ';
 
             foreach ( $thread_messages as &$msg ) {
@@ -1173,21 +1209,63 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             ) );
         }
 
+        private $elsewhere = false;
+
         public function process_reply( $bot_id, $message_id )
         {
-            $lock = Better_Messages()->functions->lock( 'ai_reply|' . (int) $message_id, 0 );
+            $lock = Better_Messages()->functions->lock( Better_Messages_Points_AI_Replies::work( $message_id, $bot_id ), 0 );
 
             if ( $lock === false ) {
                 return;
             }
+
+            $this->elsewhere = false;
 
             try {
                 wp_cache_delete( (int) $message_id, 'bm_message_meta' );
 
                 $this->reply_to_message( $bot_id, $message_id );
             } finally {
+                if ( ! $this->elsewhere ) {
+                    Better_Messages_Points_AI_Replies::over( $message_id, $bot_id );
+                    $this->waits_no_more( $message_id );
+                }
+
                 Better_Messages()->functions->unlock( $lock );
             }
+        }
+
+        private function waits_no_more( $message_id, $bot_id = 0 )
+        {
+            $functions = Better_Messages()->functions;
+
+            if ( array_diff( Better_Messages_Points_AI_Replies::waiting( $message_id ), [ (int) $bot_id ] ) || empty( $functions->get_message_meta( $message_id, 'ai_waiting_for_response' ) ) ) {
+                return;
+            }
+
+            $functions->delete_message_meta( $message_id, 'ai_waiting_for_response' );
+            $message = $functions->get_message( $message_id );
+
+            if ( $message ) {
+                $functions->delete_thread_meta( $message->thread_id, 'ai_waiting_for_response' );
+            }
+        }
+
+        protected function answer_was_stopped( $bot_id, $message_id, $ai_message_id, $meta, $user_id, $thread_id )
+        {
+            if ( Better_Messages_Points_AI_Replies::status( $message_id, $bot_id ) !== 'stopped' ) {
+                return false;
+            }
+
+            if ( ! empty( $meta ) ) {
+                Better_Messages()->ai->calculate_and_store_cost( 0, $meta, $bot_id, $user_id, $thread_id );
+            }
+
+            if ( $ai_message_id > 0 && Better_Messages()->functions->get_message( $ai_message_id ) ) {
+                Better_Messages()->functions->delete_message( $ai_message_id, $thread_id );
+            }
+
+            return true;
         }
 
         private function reply_to_message( $bot_id, $message_id )
@@ -1202,7 +1280,13 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 return;
             }
 
-            if ( empty( Better_Messages()->functions->get_message_meta( $message_id, 'ai_waiting_for_response' ) ) ) {
+            $status = Better_Messages_Points_AI_Replies::status( $message_id, $bot_id );
+
+            if ( $status !== 'asked' && ( $status !== '' || empty( Better_Messages()->functions->get_message_meta( $message_id, 'ai_waiting_for_response' ) ) ) ) {
+                return;
+            }
+
+            if ( ( Better_Messages_Points_AI_Replies::state( $message_id, $bot_id )['status'] ?? '' ) === 'completed' ) {
                 return;
             }
 
@@ -1247,8 +1331,8 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $dataProvider = $this->getResponseGeneratorWithRetry( $bot_id, $bot_user, $message, 0, false );
 
             if ( $dataProvider === null ) {
-                Better_Messages()->functions->delete_message_meta( $message_id, 'ai_waiting_for_response' );
-                Better_Messages()->functions->delete_thread_meta( $ai_thread_id, 'ai_waiting_for_response' );
+                $this->elsewhere = ! $this->is_sdk_provider();
+                $this->waits_no_more( $message_id, $bot_id );
                 return;
             }
 
@@ -1284,8 +1368,11 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 $dataProvider->next();
             }
 
-            Better_Messages()->functions->delete_message_meta( $message_id, 'ai_waiting_for_response' );
-            Better_Messages()->functions->delete_thread_meta( $ai_thread_id, 'ai_waiting_for_response' );
+            if ( $this->answer_was_stopped( $bot_id, $message_id, 0, $meta, $recipient_user_id, $ai_thread_id ) ) {
+                return;
+            }
+
+            $this->waits_no_more( $message_id, $bot_id );
 
             if ( $error !== null ) {
                 $user_error = $this->get_user_friendly_error( $error );
@@ -1337,8 +1424,8 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
             Better_Messages()->functions->update_message_meta( $message_id, 'ai_response_id', $ai_message_id );
             Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_provider', $this->get_provider_id() );
+            Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_provider_meta', wp_slash( (string) json_encode( $meta ) ) );
             Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_status', 'completed' );
-            Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_provider_meta', json_encode( $meta ) );
             Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_finish', time() );
 
             $cost_data = Better_Messages()->ai->calculate_and_store_cost( $ai_message_id, $meta, $bot_id, $recipient_user_id, $ai_thread_id );
@@ -1392,6 +1479,7 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $dataProvider = $this->getResponseGeneratorWithRetry( $bot_id, $bot_user, $message, $ai_message_id );
 
             if ( $dataProvider === null ) {
+                $this->elsewhere = ! $this->is_sdk_provider();
                 Better_Messages()->functions->delete_message_meta( $message_id, 'ai_waiting_for_response' );
                 Better_Messages()->functions->delete_thread_meta( $ai_thread_id, 'ai_waiting_for_response' );
                 return;
@@ -1440,6 +1528,10 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
             $ai   = self::ai();
             $done = $ai ? $ai->stream( $dataProvider, $options ) : array( 'status' => 'failed', 'text' => '', 'meta' => array(), 'error' => self::unavailable()->get_error_message() );
 
+            if ( $this->answer_was_stopped( $bot_id, $message_id, $ai_message_id, $done['meta'] ?? [], $recipient_user_id, $ai_thread_id ) ) {
+                return;
+            }
+
             if ( $done['status'] !== 'finished' ) {
                 $raw_error  = (string) $done['error'];
                 $user_error = $this->get_user_friendly_error( $raw_error );
@@ -1485,8 +1577,8 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
 
             $meta = $done['meta'];
 
+            Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_provider_meta', wp_slash( (string) json_encode( $meta ) ) );
             Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_status', 'completed' );
-            Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_provider_meta', json_encode( $meta ) );
             Better_Messages()->functions->update_message_meta( $ai_message_id, 'ai_response_finish', time() );
             Better_Messages()->functions->delete_message_meta( $message_id, 'ai_waiting_for_response' );
             Better_Messages()->functions->delete_thread_meta( $ai_thread_id, 'ai_waiting_for_response' );

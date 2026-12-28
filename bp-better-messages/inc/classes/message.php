@@ -19,9 +19,21 @@ if( ! class_exists( 'BM_Messages_Message' ) ):
 
         public $temp_id;
 
+        public $points_consent = '';
+        public $points_member = false;
+        public $points_agreed = null;
+        public $points_scheduled = 0;
+        public $points_reviewed = null;
+        public $points_reply_to = 0;
+        public $points_files = false;
+        public $points_ticket = null;
+        public $points_provider = null;
+
         public $is_pending;
 
         public $skip_moderation = false;
+
+        public $is_call = false;
 
         public $recipients = false;
 
@@ -83,6 +95,8 @@ if( ! class_exists( 'BM_Messages_Message' ) ):
                 $this->date_sent = $message->date_sent;
                 $this->created_at = $message->created_at;
                 $this->updated_at = $message->updated_at;
+                $this->temp_id = $message->temp_id;
+                $this->is_pending = (int) $message->is_pending;
             }
         }
 
@@ -103,6 +117,15 @@ if( ! class_exists( 'BM_Messages_Message' ) ):
 
             if ( empty( $this->recipients ) && ! Better_Messages_Chats()->is_ephemeral_thread( $this->thread_id ) ) {
                 return false;
+            }
+
+            if ( class_exists( 'Better_Messages_Points_Agreements', false ) ) {
+                $ticket = Better_Messages_Points_Agreements::authorize( $this );
+                $this->points_consent = '';
+                if ( is_wp_error( $ticket ) ) {
+                    return $ticket;
+                }
+                $this->points_ticket = $ticket;
             }
 
             if( ! $wpdb->has_cap( 'utf8mb4' ) ){

@@ -748,7 +748,7 @@ if ( ! class_exists( 'Better_Messages_Encryption_Files' ) ) :
                 return null;
             }
 
-            return add_query_arg( 'token', rawurlencode( Better_Messages_Files()->access_token( get_current_user_id() ) ), Better_Messages_Files()->get_proxy_url( (int) $attachment_id ) );
+            return Better_Messages_Files()->signed_proxy_url( (int) $attachment_id );
         }
 
         public function message_meta( $meta, $message_id, $thread_id, $content )

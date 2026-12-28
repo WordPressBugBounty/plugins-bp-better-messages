@@ -166,6 +166,9 @@ if ( !class_exists( 'Better_Messages_Search' ) ):
                 return array();
             }
 
+            $held_sql   = $this->held_messages_sql( $user_id );
+            $closed_sql = $this->closed_messages_sql( $search, $user_id );
+
             $query = $wpdb->prepare( "
                 SELECT " . bm_get_table('messages') . ".thread_id,
                 COUNT(" . bm_get_table('messages') . ".thread_id) as count,
@@ -178,7 +181,8 @@ if ( !class_exists( 'Better_Messages_Search' ) ):
                 WHERE
                 " . bm_get_table('recipients') . ".is_deleted = 0 
                 AND " . bm_get_table('recipients') . ".user_id = %d
-                AND (" . bm_get_table('messages') . ".message LIKE %s OR " . bm_get_table('threads') . ".subject LIKE %s)
+                AND ((" . bm_get_table('messages') . ".message LIKE %s {$closed_sql}) OR " . bm_get_table('threads') . ".subject LIKE %s)
+                {$held_sql}
                 GROUP BY " . bm_get_table('messages') . ".thread_id
                 ORDER BY " . bm_get_table('messages') . ".id DESC
                 LIMIT 0, 10
@@ -200,6 +204,43 @@ if ( !class_exists( 'Better_Messages_Search' ) ):
             return apply_filters( 'better_messages_search_messages_results', $messages, $search, $user_id );
         }
 
+        private function held_messages_sql( $user_id ){
+            global $wpdb;
+
+            if ( user_can( $user_id, 'bm_can_administrate' ) ) {
+                return '';
+            }
+
+            return $wpdb->prepare( " AND ( is_pending != 1 OR sender_id = %d ) ", $user_id );
+        }
+
+        private function closed_messages_sql( $search, $user_id ){
+            global $wpdb;
+
+            if ( ! Better_Messages_Points_Reading::on() ) {
+                return '';
+            }
+
+            $limit = 500;
+            $found = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "
+                SELECT messages.id
+                FROM " . bm_get_table('messages') . " messages
+                INNER JOIN " . bm_get_table('recipients') . " recipients
+                ON recipients.thread_id = messages.thread_id
+                WHERE recipients.is_deleted = 0
+                AND recipients.user_id = %d
+                AND messages.message LIKE %s
+                ORDER BY messages.id DESC
+                LIMIT 0, %d
+            ", $user_id, '%' . $search . '%', $limit ) ) );
+
+            $closed = array_keys( Better_Messages_Points_Reading::closed( $found, array( $user_id ) ) );
+            $table  = bm_get_table('messages');
+
+            return ( empty( $closed ) ? '' : " AND {$table}.id NOT IN (" . implode( ',', array_map( 'intval', $closed ) ) . ")" )
+                . ( count( $found ) < $limit ? '' : " AND {$table}.id >= " . min( $found ) );
+        }
+
         private function add_sealed_results( array $messages, $search, $user_id ){
             global $wpdb;
 
@@ -209,13 +250,17 @@ if ( !class_exists( 'Better_Messages_Search' ) ):
                 return $messages;
             }
 
-            $threads = array();
+            $held_sql = $this->held_messages_sql( $user_id );
+            $threads  = array();
 
             foreach ( $messages as $item ) {
                 $threads[ $item['thread_id'] ] = $item;
             }
 
-            foreach ( Better_Messages()->encryption->find_messages( $search, $thread_ids, 200 ) as $message_id => $thread_id ) {
+            $found  = Better_Messages()->encryption->find_messages( $search, $thread_ids, 200, $held_sql );
+            $closed = Better_Messages_Points_Reading::closed( array_keys( $found ), array( $user_id ) );
+
+            foreach ( array_diff_key( $found, $closed ) as $message_id => $thread_id ) {
                 if ( ! isset( $threads[ $thread_id ] ) ) {
                     $threads[ $thread_id ] = array( 'thread_id' => $thread_id, 'count' => 0, 'message_id' => $message_id );
                 }
@@ -227,7 +272,7 @@ if ( !class_exists( 'Better_Messages_Search' ) ):
             $named = array_values( array_intersect( Better_Messages()->encryption->find_subjects( $search, 100 ), $thread_ids ) );
 
             if ( ! empty( $named ) ) {
-                $totals = $wpdb->get_results( "SELECT thread_id, COUNT(*) as count, MAX(id) as message_id FROM " . bm_get_table('messages') . " WHERE thread_id IN (" . implode( ',', array_map( 'intval', $named ) ) . ") GROUP BY thread_id", ARRAY_A );
+                $totals = $wpdb->get_results( "SELECT thread_id, COUNT(*) as count, MAX(id) as message_id FROM " . bm_get_table('messages') . " WHERE thread_id IN (" . implode( ',', array_map( 'intval', $named ) ) . ") {$held_sql} GROUP BY thread_id", ARRAY_A );
 
                 foreach ( $totals as $total ) {
                     $thread_id = (int) $total['thread_id'];

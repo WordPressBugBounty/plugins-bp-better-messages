@@ -130,6 +130,12 @@ if ( ! class_exists( 'Better_Messages_Navigation' ) ) {
                     'bars'      => $bars,
                 );
 
+                $page = is_string( $tab['page_url'] ?? null ) ? self::sanitize_url( $tab['page_url'], 'page' ) : '';
+
+                if ( $page !== '' ) {
+                    $item['pageUrl'] = $page;
+                }
+
                 if ( isset( $tab['guestWall'] ) && $tab['guestWall'] === false ) {
                     $item['guestWall'] = false;
                 }

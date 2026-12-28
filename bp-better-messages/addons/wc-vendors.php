@@ -298,8 +298,8 @@ if ( ! class_exists( 'Better_Messages_WC_Vendors' ) ) {
             $image_src = wp_get_attachment_image_src( $image_id, [100, 100] );
 
             $image = false;
-            $title = $product->get_title();
-            $url   = $product->get_permalink();
+            $title = esc_html( $product->get_title() );
+            $url   = esc_url( $product->get_permalink() );
             $price = $product->get_price_html();
 
             if( $image_src ){

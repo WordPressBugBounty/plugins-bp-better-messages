@@ -159,12 +159,12 @@ if ( !class_exists( 'Better_Messages_Block_Users' ) ){
 
         public function block_user_ajax( WP_REST_Request $request ){
             $blocked_user_id = intval( $request->get_param('user_id') );
-            wp_send_json($this->block_user( Better_Messages()->functions->get_current_user_id(), $blocked_user_id ));
+            return $this->block_user( Better_Messages()->functions->get_current_user_id(), $blocked_user_id );
         }
 
         public function unblock_user_ajax( WP_REST_Request $request ){
             $blocked_user_id = intval( $request->get_param('user_id') );
-            wp_send_json($this->unblock_user( Better_Messages()->functions->get_current_user_id(), $blocked_user_id ));
+            return $this->unblock_user( Better_Messages()->functions->get_current_user_id(), $blocked_user_id );
         }
 
         public function get_blocked_users( $user_id ){

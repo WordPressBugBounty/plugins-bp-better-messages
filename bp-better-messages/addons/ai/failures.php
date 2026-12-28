@@ -27,6 +27,8 @@ if ( ! class_exists( 'Better_Messages_AI_Failures' ) ) {
 
         const STATE_OPTION = 'better_messages_ai_trouble';
 
+        const DB_VERSION = 3.07;
+
         public static function instance()
         {
             static $instance = null;
@@ -74,6 +76,11 @@ if ( ! class_exists( 'Better_Messages_AI_Failures' ) ) {
             return 'request';
         }
 
+        public function ready()
+        {
+            return (float) get_option( 'better_messages_2_db_version', 0 ) >= self::DB_VERSION;
+        }
+
         public function record( array $failure )
         {
             global $wpdb;
@@ -107,7 +114,7 @@ if ( ! class_exists( 'Better_Messages_AI_Failures' ) ) {
                 }
             }
 
-            $inserted = $wpdb->insert( bm_get_table( 'ai_failures' ), $row, array( '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%d' ) );
+            $inserted = $this->ready() && $wpdb->insert( bm_get_table( 'ai_failures' ), $row, array( '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%d' ) );
 
             $row['id'] = $inserted ? (int) $wpdb->insert_id : 0;
 
@@ -517,7 +524,7 @@ if ( ! class_exists( 'Better_Messages_AI_Failures' ) ) {
         {
             global $wpdb;
 
-            if ( get_transient( 'bm_ai_failures_pruned' ) ) {
+            if ( ! $this->ready() || get_transient( 'bm_ai_failures_pruned' ) ) {
                 return;
             }
 

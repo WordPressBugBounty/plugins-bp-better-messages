@@ -623,7 +623,11 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                 return new WP_Error( 'message_not_found', 'Message not found', array( 'status' => 404 ) );
             }
 
-            $result = Better_Messages()->moderation->approve_message( $message_id );
+            $result = Better_Messages()->moderation->try_approve_message( $message_id, null, true === $request->get_param('unpaid') );
+
+            if( is_wp_error( $result ) && in_array( $result->get_error_code(), array( 'not_waiting', 'not_approved' ), true ) ){
+                return false;
+            }
 
             return $result;
         }
@@ -1568,6 +1572,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                             'hidden' => isset( Better_Messages()->anti_spam ) && Better_Messages()->anti_spam->is_hidden( (int) $message['id'] ),
                             'rules'  => is_array( $spam_mark ) && ( $spam_mark['outcome'] ?? '' ) === 'hold' ? array_values( array_map( 'strval', (array) ( $spam_mark['rules'] ?? array() ) ) ) : array(),
                             'word'   => is_array( $spam_mark ) ? (string) ( $spam_mark['word'] ?? '' ) : '',
+                            'unpaid' => (bool) Better_Messages()->functions->get_message_meta( (int) $message['id'], 'bm_unpaid', true ),
                         );
                     }
 
@@ -1622,6 +1627,11 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                             'message'      => is_numeric( $points_message ) ? (float) $points_message : null,
                             'conversation' => is_numeric( $points_thread ) ? (float) $points_thread : null,
                         );
+                    }
+
+                    $locked = Better_Messages_Locked()->for_team( (int) $message['id'] );
+                    if ( $locked ) {
+                        $item['locked'] = $locked;
                     }
 
                     $raw_translations = Better_Messages()->functions->get_message_meta( $message['id'], 'bm_translations', true );
@@ -1921,12 +1931,13 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                 return new WP_Error( 'whitelist_failed', 'Failed to whitelist user', array( 'status' => 500 ) );
             }
 
-            $approved_count = Better_Messages()->moderation->approve_all_pending_messages_from_user( $user_id );
+            $approved = Better_Messages()->moderation->try_approve_all_from_user( $user_id );
 
             return array(
                 'success'        => true,
                 'message'        => 'User whitelisted and messages approved successfully',
-                'approvedCount'  => $approved_count
+                'approvedCount'  => $approved['approved'],
+                'unpaidCount'    => $approved['unpaid']
             );
         }
 
@@ -1959,6 +1970,11 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
 
             if ( empty( $data ) || ! is_array( $data ) ) {
                 return new WP_Error( 'invalid_data', 'No settings provided', array( 'status' => 400 ) );
+            }
+
+            if ( array_key_exists( 'pointsSystem', $data ) && class_exists( 'Better_Messages_Points_Agreements', false ) &&
+                Better_Messages_Points_Agreements::needs_review( $data['pointsSystem'] ) ) {
+                return new WP_Error( 'points_review', __( 'Review and confirm this change in the balance provider settings.', 'bp-better-messages' ), [ 'status' => 409 ] );
             }
 
             $has_storage = class_exists( 'Better_Messages_Storage_Admin' );

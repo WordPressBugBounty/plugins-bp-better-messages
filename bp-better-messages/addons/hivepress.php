@@ -197,7 +197,7 @@ if ( ! class_exists( 'Better_Messages_HivePress' ) ) {
             $html .= '<div class="bm-product-title"><a href="' . $url . '" target="_blank">' . $title . '</a></div>';
 
             $booking_url =  esc_url(hivepress()->router->get_url('booking_view_page', ['booking_id' => $booking->get_id()])); ;
-            $html .= '<div class="bm-product-subtitle"><a href="' . $booking_url . '" target="_blank">' . sprintf( esc_html__( 'Booking %s', 'hivepress-bookings' ), $booking->get_title() ) . ' (' . $booking->display_dates() . ')</a></div>';
+            $html .= '<div class="bm-product-subtitle"><a href="' . $booking_url . '" target="_blank">' . sprintf( esc_html__( 'Booking %s', 'hivepress-bookings' ), esc_html( $booking->get_title() ) ) . ' (' . $booking->display_dates() . ')</a></div>';
 
             $html .= '</div>';
 

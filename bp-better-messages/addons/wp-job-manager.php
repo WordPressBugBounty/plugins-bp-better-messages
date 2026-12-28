@@ -91,12 +91,12 @@ if ( !class_exists( 'Better_Messages_WP_Job_Manager' ) ){
             $post = get_post( $post_id );
             if( ! $post || $post->post_type !== 'job_listing' ) return '';
 
-            $title = get_the_title( $post_id );
-            $url   = get_permalink( $post_id );
-            $image = get_the_company_logo( $post_id );
+            $title = esc_html( get_the_title( $post_id ) );
+            $url   = esc_url( get_permalink( $post_id ) );
+            $image = esc_url( get_the_company_logo( $post_id ) );
 
-            $company_name = get_post_meta( $post_id, '_company_name', true );
-            $company_tagline = get_post_meta( $post_id, '_company_tagline', true );
+            $company_name = esc_html( get_post_meta( $post_id, '_company_name', true ) );
+            $company_tagline = esc_html( get_post_meta( $post_id, '_company_tagline', true ) );
 
             $html = '<div class="bm-product-info">';
 

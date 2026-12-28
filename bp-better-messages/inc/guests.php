@@ -768,7 +768,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 $item['canAudio'] = 0;
             }
 
-            $item['avatar'] = Better_Messages()->url . 'assets/images/avatar.png';
+            $item['avatar'] = Better_Messages()->functions->own_address( Better_Messages()->url . 'assets/images/avatar.png' );
 
             $guest_user = $this->get_guest_user( $user_id );
 

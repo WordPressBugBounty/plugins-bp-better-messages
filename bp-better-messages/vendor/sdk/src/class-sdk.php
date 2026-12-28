@@ -58,6 +58,12 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         const PAYMENTS_RECONCILE = 'wordplus_payments_reconcile';
 
+        const PAYMENTS_PLAN = 'pay_plan';
+
+        const PAYMENTS_SWITCH = 'pay_switch';
+
+        const PAYMENTS_AGREE = 'pay_agree';
+
         const POLLS_ATTEMPTS = 'wordplus_polls_attempts';
 
         private $payments = null;
@@ -166,7 +172,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             'formatting'  => array( 'src/class-formatting.php', 'src/formatting', 'formatting' ),
             'calendar'    => array( 'src/class-calendar.php', 'src/calendar', 'calendar' ),
             'media'       => array( 'src/class-media.php', 'src/class-media-store.php', 'src/class-media-rest.php', 'src/class-media-files.php', 'src/class-media-hls.php', 'src/class-media-runner.php', 'src/class-media-html.php', 'src/class-media-templates.php', 'media' ),
-            'payments'    => array( 'src/class-payments.php', 'src/class-payments-store.php', 'src/class-payments-seats.php', 'src/class-payments-gifts.php', 'src/class-payments-access.php', 'src/class-payments-products.php', 'src/class-payments-prices.php', 'src/class-payments-changes.php', 'src/class-payments-runner.php', 'src/class-payments-rest.php', 'src/class-payments-privacy.php', 'src/class-payments-admin.php', 'src/class-payments-billing.php', 'src/class-payments-words.php', 'src/class-payments-sellers.php', 'src/class-payments-earnings.php', 'src/class-payments-payouts.php', 'src/class-payments-payees.php', 'src/class-payments-data.php', 'src/class-payments-lines.php', 'src/class-payments-documents.php', 'src/class-payments-rates.php', 'src/class-payments-tax.php', 'src/class-payments-coupons.php', 'src/class-payments-invoices.php', 'src/class-payments-pdf.php', 'src/payments', 'payments' ),
+            'payments'    => array( 'src/class-payments.php', 'src/class-payments-store.php', 'src/class-payments-tables.php', 'src/class-payments-seats.php', 'src/class-payments-gifts.php', 'src/class-payments-access.php', 'src/class-payments-products.php', 'src/class-payments-prices.php', 'src/class-payments-changes.php', 'src/class-payments-closed.php', 'src/class-payments-halves.php', 'src/class-payments-runner.php', 'src/class-payments-rest.php', 'src/class-payments-privacy.php', 'src/class-payments-admin.php', 'src/class-payments-billing.php', 'src/class-payments-words.php', 'src/class-payments-sellers.php', 'src/class-payments-earnings.php', 'src/class-payments-payouts.php', 'src/class-payments-payees.php', 'src/class-payments-guards.php', 'src/class-payments-data.php', 'src/class-payments-lines.php', 'src/class-payments-documents.php', 'src/class-payments-rates.php', 'src/class-payments-tax.php', 'src/class-payments-tax-file.php', 'src/class-payments-companies.php', 'src/class-payments-coupons.php', 'src/class-payments-invoices.php', 'src/class-payments-reminders.php', 'src/class-payments-installments.php', 'src/class-payments-switches.php', 'src/class-payments-moves.php', 'src/class-payments-postponed.php', 'src/class-payments-takeover.php', 'src/class-payments-stay.php', 'src/class-payments-ends.php', 'src/class-payments-costs.php', 'src/class-payments-saved.php', 'src/class-payments-agree.php', 'src/class-payments-refunds.php', 'src/class-payments-periods.php', 'src/class-payments-pdf.php', 'src/class-payments-former.php', 'src/class-payments-former-sales.php', 'src/class-payments-former-before.php', 'src/class-payments-former-numbers.php', 'src/class-payments-accounts.php', 'src/payments', 'payments' ),
             'polls'       => array( 'src/class-polls.php', 'src/class-polls-table.php', 'src/class-polls-rest.php', 'src/class-polls-sets.php', 'src/class-polls-sets-table.php', 'src/class-polls-sets-rest.php', 'polls' ),
             'places'      => array( 'src/class-places.php', 'src/places', 'places' ),
             'link-previews' => array( 'src/class-link-previews.php', 'src/link-previews', 'link-previews' ),
@@ -190,6 +196,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             'browsing'    => array( 'src/class-browsing.php', 'browsing' ),
             'forms'       => array( 'src/class-forms.php', 'src/forms', 'forms' ),
             'knowledge'   => array( 'src/class-knowledge.php', 'src/knowledge' ),
+            'app-stores'  => array( 'src/class-app-stores.php', 'src/app-stores' ),
         );
 
         const GEO_DAILY = 'wordplus_geo_daily';
@@ -260,6 +267,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
         private $assistants = null;
 
         private $knowledge = null;
+
+        private $app_stores = null;
 
         private $geo = null;
 
@@ -409,6 +418,11 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
             add_action( self::PAYMENTS_RECONCILE, array( $sdk, 'run_payments_reconcile' ) );
             add_action( 'delete_user', array( $sdk, 'payments_delete_user' ) );
+            add_action( 'wpmu_delete_user', array( $sdk, 'payments_delete_network_user' ) );
+            add_action( 'user_register', array( $sdk, 'payments_user_registered' ), -1000 );
+            add_filter( 'wp_pre_insert_user_data', array( $sdk, 'note_user_row' ), PHP_INT_MAX, 2 );
+            add_filter( 'insert_user_meta', array( $sdk, 'note_user_written' ), PHP_INT_MAX, 3 );
+            add_action( 'init', array( $sdk, 'payments_settle_member' ), 0 );
             add_action( 'parse_request', array( $sdk, 'payments_step' ), 1 );
 
             add_action( self::POLLS_ATTEMPTS, array( $sdk, 'run_polls_attempts' ) );
@@ -426,6 +440,7 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
                 WP_CLI::add_command( 'wordplus media work', array( $sdk, 'cli_media_work' ), array( 'shortdesc' => 'Runs the videos\' runner: starts queued videos and asks each way about those it has.' ) );
                 WP_CLI::add_command( 'wordplus media check', array( $sdk, 'cli_media_check' ), array( 'shortdesc' => 'Checks whether this server can convert videos.' ) );
                 WP_CLI::add_command( 'wordplus payments check', array( $sdk, 'cli_payments_check' ), array( 'shortdesc' => 'Checks a payment provider against the payments part\'s contract, as far as a site can without a sale. Writes nothing.' ) );
+                WP_CLI::add_command( 'wordplus payments former', array( $sdk, 'cli_payments_former' ), array( 'shortdesc' => 'Lists former members whose number another account got, or answers whose their payments and sales are (same <number>, other <number>, same --all).' ) );
             }
 
             add_action( 'parse_request', array( $sdk, 'mcp_server_discovery' ), 0 );
@@ -946,16 +961,50 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
         private static $transactions = 0;
 
+        private static $committed = array();
+
         public static function transaction( callable $run, $code = 'wordplus_transaction_failed', $tries = 3 )
         {
-            global $wpdb;
-
             if ( self::$transactions > 0 ) {
                 return $run();
             }
 
+            try {
+                $result = self::transact( $run, $code, $tries );
+                $told   = is_wp_error( $result ) ? array() : self::$committed;
+            } finally {
+                self::$committed = array();
+            }
+
+            foreach ( $told as $tell ) {
+                try {
+                    $tell();
+                } catch ( \Throwable $e ) {
+                    unset( $e );
+                }
+            }
+
+            return $result;
+        }
+
+        public static function after_commit( callable $tell )
+        {
+            if ( self::$transactions > 0 ) {
+                self::$committed[] = $tell;
+            } else {
+                $tell();
+            }
+        }
+
+        private static function transact( callable $run, $code, $tries )
+        {
+            global $wpdb;
+
+            require_once __DIR__ . '/class-held-connection.php';
+
             self::$transactions++;
             $snapshot = self::snapshot_isolation();
+            $held     = new WordPlus_SDK_Held_Connection();
 
             if ( $snapshot ) {
                 $wpdb->query( 'SET SESSION innodb_snapshot_isolation = OFF' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -963,14 +1012,19 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
             try {
                 for ( $try = 1; ; $try++ ) {
-                    if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+                    if ( false === $held->query( 'START TRANSACTION' ) ) {
                         return new WP_Error( 'wordplus_read_failed', self::last_error() );
                     }
 
+                    $held->hold();
+                    self::$committed = array();
+
                     $lost  = '';
-                    $watch = function ( $sql ) use ( &$lost, $wpdb ) {
+                    $watch = function ( $sql ) use ( &$lost, $wpdb, $held ) {
                         if ( '' === $lost && self::rolled_back() ) {
                             $lost = self::last_error();
+                        } elseif ( '' === $lost ) {
+                            $lost = $held->lost() ? WordPlus_SDK_Held_Connection::WORDS : $held->refused();
                         }
 
                         if ( '' === $lost ) {
@@ -988,9 +1042,13 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
                     try {
                         $result = $run();
                     } catch ( \Throwable $e ) {
-                        remove_filter( 'query', $watch, PHP_INT_MAX );
-                        $wpdb->query( 'ROLLBACK' );
-                        throw $e;
+                        if ( ! $held->lost() ) {
+                            remove_filter( 'query', $watch, PHP_INT_MAX );
+                            $held->query( 'ROLLBACK' );
+                            throw $e;
+                        }
+
+                        $result = null;
                     }
 
                     remove_filter( 'query', $watch, PHP_INT_MAX );
@@ -999,8 +1057,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
                         $lost = self::last_error();
                     }
 
-                    if ( '' === $lost && ! is_wp_error( $result ) ) {
-                        if ( false !== $wpdb->query( 'COMMIT' ) ) {
+                    if ( '' === $lost && ! $held->lost() && ! is_wp_error( $result ) ) {
+                        if ( false !== $held->query( 'COMMIT' ) ) {
                             return $result;
                         }
 
@@ -1008,11 +1066,17 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
                         $result = new WP_Error( $code, self::last_error() );
                     }
 
+                    if ( $held->lost() ) {
+                        $held->query( 'ROLLBACK' );
+
+                        return new WP_Error( $code, WordPlus_SDK_Held_Connection::WORDS, array( 'unsure' => $held->unsure() ) );
+                    }
+
                     if ( '' === $lost && is_wp_error( $result ) && self::rolled_back( (string) $result->get_error_message() ) ) {
                         $lost = (string) $result->get_error_message();
                     }
 
-                    $wpdb->query( 'ROLLBACK' );
+                    $held->query( 'ROLLBACK' );
 
                     if ( '' === $lost ) {
                         return $result;
@@ -1025,12 +1089,22 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
                     usleep( wp_rand( 5, 20 ) * 1000 * $try );
                 }
             } finally {
-                if ( $snapshot ) {
+                $lost = $held->lost();
+                $held->let_go();
+
+                if ( $lost ) {
+                    self::$snapshot = null;
+                } elseif ( $snapshot ) {
                     $wpdb->query( 'SET SESSION innodb_snapshot_isolation = ON' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 }
 
                 self::$transactions--;
             }
+        }
+
+        public static function in_transaction()
+        {
+            return self::$transactions > 0;
         }
 
         public static function rolled_back( $error = null )
@@ -1259,9 +1333,26 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             $raw  = $sure ? self::stored_option( self::SITE_OPTION, null ) : self::autoloaded_identity();
             $here = self::here();
 
-            $sdk->site_cache[ $blog ] = self::state_of( null === $raw || is_array( $raw ) ? $raw : new WP_Error( 'wordplus_read_failed', 'The site’s identity could not be read.' ), $here, self::site_signal(), self::temporary_address( $here['home'] ) );
+            $state = self::state_of( null === $raw || is_array( $raw ) ? $raw : new WP_Error( 'wordplus_read_failed', 'The site’s identity could not be read.' ), $here, self::site_signal(), self::temporary_address( $here['home'] ) );
 
-            return $sdk->site_cache[ $blog ];
+            if ( 'unreadable' !== $state['why'] ) {
+                $sdk->site_cache[ $blog ] = $state;
+            }
+
+            return $state;
+        }
+
+        public static function known_site_state()
+        {
+            $state = self::site_state();
+
+            if ( ! in_array( $state['why'], array( 'unmade', 'unreadable' ), true ) ) {
+                return $state;
+            }
+
+            $state = self::site_state( true );
+
+            return 'unreadable' === $state['why'] ? self::unread_error( true ) : $state;
         }
 
         private static function autoloaded_identity()
@@ -1570,18 +1661,33 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
         {
             $found   = null;
             $version = '0';
+            $best    = array();
             $copies  = isset( $GLOBALS['wordplus_sdk_copies'] ) && is_array( $GLOBALS['wordplus_sdk_copies'] ) ? $GLOBALS['wordplus_sdk_copies'] : array();
 
             $copies[ $this->path ] = $this->version;
 
             foreach ( $copies as $path => $copy_version ) {
-                if ( version_compare( (string) $copy_version, $version, '>=' ) && is_readable( $path . '/' . $relative ) ) {
-                    $found   = $path . '/' . $relative;
-                    $version = (string) $copy_version;
+                $than = version_compare( (string) $copy_version, $version );
+                $rank = self::rank_of( $path );
+
+                if ( $than > 0 || ( 0 === $than && ( null === $found || $rank > $best ) ) ) {
+                    if ( is_readable( $path . '/' . $relative ) ) {
+                        $found   = $path . '/' . $relative;
+                        $version = (string) $copy_version;
+                        $best    = $rank;
+                    }
                 }
             }
 
             return $found;
+        }
+
+        private static function rank_of( $path )
+        {
+            $knows = isset( $GLOBALS['wordplus_sdk_knows'][ $path ] ) && is_array( $GLOBALS['wordplus_sdk_knows'][ $path ] ) ? $GLOBALS['wordplus_sdk_knows'][ $path ] : array();
+            $stamp = isset( $GLOBALS['wordplus_sdk_stamps'][ $path ] ) && is_numeric( $GLOBALS['wordplus_sdk_stamps'][ $path ] ) ? (int) $GLOBALS['wordplus_sdk_stamps'][ $path ] : 0;
+
+            return array( count( $knows ), $stamp );
         }
 
         public function load_text_domain()
@@ -1877,6 +1983,10 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
                 if ( $this->browsing() ) {
                     $this->browsing()->routes();
+                }
+
+                if ( $this->app_stores() ) {
+                    $this->app_stores()->routes();
                 }
 
                 if ( $this->captcha() ) {
@@ -2774,6 +2884,16 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             return $this->knowledge;
         }
 
+        public function app_stores()
+        {
+            if ( null === $this->app_stores && $this->has_part( 'app-stores' ) ) {
+                require_once $this->path( 'src/class-app-stores.php' );
+                $this->app_stores = new WordPlus_SDK_App_Stores( $this );
+            }
+
+            return $this->app_stores;
+        }
+
         public function ai_status()
         {
             if ( ! $this->has_part( 'ai' ) ) {
@@ -2894,6 +3014,60 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
             }
 
             WP_CLI::success( 'Everything a site can check without a sale holds. The conformance suite runs the rest.' );
+        }
+
+        public function cli_payments_former( $args, $assoc = array() )
+        {
+            if ( ! $this->payments() || ! $this->payments()->store()->exists() ) {
+                WP_CLI::error( 'This site has no payments.' );
+            }
+
+            $former = $this->payments()->former();
+            $say    = (string) ( $args[0] ?? '' );
+            $id     = (int) ( $args[1] ?? 0 );
+
+            if ( 'same' === $say && ! empty( $assoc['all'] ) ) {
+                $former->all_same();
+                WP_CLI::success( 'Every account from before the update has what is under its number. None of them is asked about again.' );
+
+                return;
+            }
+
+            if ( in_array( $say, array( 'same', 'other' ), true ) ) {
+                if ( $id <= 0 ) {
+                    WP_CLI::error( 'Name the number, as the list has it: wp wordplus payments former ' . $say . ' <number>.' );
+                }
+
+                if ( 'other' === $say ) {
+                    WP_CLI::confirm( 'What this former member still pays for ends, and what others pay them for. Go on?', $assoc );
+                }
+
+                $done = 'same' === $say ? $former->same( $id, true ) : $former->other( $id );
+
+                if ( is_wp_error( $done ) ) {
+                    WP_CLI::error( $done->get_error_message() );
+                }
+
+                WP_CLI::success( 'same' === $say ? 'Everything is the account\'s again.' : 'It stays apart from the account. What is left of the former member ends with the next run.' );
+
+                return;
+            }
+
+            if ( '' !== $say ) {
+                WP_CLI::error( 'Say same or other, or nothing for the list.' );
+            }
+
+            $rows = $former->waiting( empty( $assoc['all'] ) ? WordPlus_SDK_Payments_Former::MOST : 10000 );
+
+            foreach ( $rows as $one ) {
+                WP_CLI::log( $one['id'] . "\t" . $former->line( $one ) );
+            }
+
+            foreach ( empty( $assoc['all'] ) ? array() : $former->answered() as $one ) {
+                WP_CLI::log( $one['id'] . "\t" . $former->line( $one ) . ' (somebody else)' );
+            }
+
+            WP_CLI::success( $rows ? count( $rows ) . ' to answer: same <number> or other <number>.' : 'Nothing waits for an answer.' );
         }
 
         public function polls()
@@ -3154,6 +3328,8 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
         {
             if ( $this->payments_in_use() && $this->payments() ) {
                 $this->payments()->work( 50 );
+            } elseif ( $this->has_part( 'payments' ) && is_wp_error( self::known_option( 'wordplus_payments_db', 0 ) ) && ! wp_next_scheduled( self::PAYMENTS_RECONCILE ) ) {
+                wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, self::PAYMENTS_RECONCILE );
             }
         }
 
@@ -3169,7 +3345,109 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
         public function payments_delete_user( $user_id )
         {
             if ( $this->payments_in_use() && $this->payments() ) {
-                $this->payments()->privacy()->erase_user( (int) $user_id );
+                if ( method_exists( $this->payments(), 'former' ) && method_exists( $this->payments()->former(), 'parting' ) ) {
+                    try {
+                        $this->payments()->former()->parting( (int) $user_id );
+                    } catch ( \Throwable $e ) {
+                        unset( $e );
+                    }
+                }
+
+                $this->payments()->privacy()->erase_user( (int) $user_id, true );
+
+                if ( method_exists( $this->payments()->runner(), 'seller_gone' ) ) {
+                    $this->payments()->runner()->seller_gone( (int) $user_id );
+                }
+            }
+        }
+
+        public function payments_delete_network_user( $user_id )
+        {
+            if ( is_multisite() && is_array( get_site_option( 'wordplus_payments_left', false ) ) && $this->payments() && method_exists( $this->payments(), 'former' ) ) {
+                $this->payments()->former()->left( (int) $user_id );
+            }
+
+            $this->payments_delete_user( $user_id );
+        }
+
+        private $user_unnumbered = false;
+
+        private $user_numbered = 0;
+
+        public function note_user_row( $data, $update = false )
+        {
+            $this->user_unnumbered = ! $update && is_array( $data ) && ! array_key_exists( 'id', array_change_key_case( $data ) );
+
+            if ( $this->user_unnumbered ) {
+                $this->payments_number_ahead();
+            }
+
+            return $data;
+        }
+
+        private function payments_number_ahead()
+        {
+            if ( ! $this->payments_in_use() && ! has_filter( 'wordplus_payments_numbered' ) && ! ( is_multisite() && is_array( get_site_option( 'wordplus_payments_left', false ) ) ) ) {
+                return;
+            }
+
+            try {
+                if ( $this->payments() && method_exists( $this->payments(), 'former' ) && method_exists( $this->payments()->former(), 'next_number' ) ) {
+                    $this->payments()->former()->next_number()->ahead();
+                }
+            } catch ( \Throwable $e ) {
+                unset( $e );
+            }
+        }
+
+        public function note_user_written( $meta, $user = null, $update = false )
+        {
+            global $wpdb;
+
+            if ( ! $update ) {
+                $this->user_numbered   = $this->user_unnumbered && is_object( $user ) && (int) $user->ID > 0 && (int) $wpdb->insert_id === (int) $user->ID ? (int) $user->ID : 0;
+                $this->user_unnumbered = false;
+            }
+
+            return $meta;
+        }
+
+        public function user_numbered( $user_id )
+        {
+            return (int) $user_id > 0 && (int) $user_id === $this->user_numbered;
+        }
+
+        public function payments_user_registered( $user_id )
+        {
+            if ( ! $this->payments_in_use() && ! ( is_multisite() && is_array( get_site_option( 'wordplus_payments_left', false ) ) ) ) {
+                return;
+            }
+
+            try {
+                if ( $this->payments() && method_exists( $this->payments(), 'former' ) ) {
+                    $this->payments()->former()->registered( (int) $user_id, $this->user_numbered( $user_id ) );
+                }
+            } catch ( \Throwable $e ) {
+                unset( $e );
+            }
+        }
+
+        public function payments_settle_member()
+        {
+            global $wpdb;
+
+            $user_id = (int) get_current_user_id();
+
+            if ( $user_id <= 0 || (int) get_user_meta( $user_id, 'wordplus_payments_given', true ) <= 0 || ( is_multisite() && get_user_meta( $user_id, $wpdb->prefix . 'wordplus_payments_given_ok', true ) ) || ! $this->payments_in_use() ) {
+                return;
+            }
+
+            try {
+                if ( $this->payments() && method_exists( $this->payments(), 'former' ) ) {
+                    $this->payments()->former()->settle( $user_id );
+                }
+            } catch ( \Throwable $e ) {
+                unset( $e );
             }
         }
 
@@ -3207,12 +3485,23 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
         public function payments_step_drawn()
         {
             // phpcs:disable WordPress.Security.NonceVerification.Recommended
-            $order = isset( $_GET['pay'] ) ? sanitize_key( wp_unslash( (string) $_GET['pay'] ) ) : '';
-            $card  = isset( $_GET['pay_card'] ) ? absint( wp_unslash( (string) $_GET['pay_card'] ) ) : 0;
-            $nonce = isset( $_GET['_wpnonce'] );
+            $order  = isset( $_GET['pay'] ) ? sanitize_key( wp_unslash( (string) $_GET['pay'] ) ) : '';
+            $card   = isset( $_GET['pay_card'] ) ? absint( wp_unslash( (string) $_GET['pay_card'] ) ) : 0;
+            $plan   = isset( $_GET[ self::PAYMENTS_PLAN ] ) && is_scalar( $_GET[ self::PAYMENTS_PLAN ] ) ? absint( wp_unslash( (string) $_GET[ self::PAYMENTS_PLAN ] ) ) : 0;
+            $switch = isset( $_GET[ self::PAYMENTS_SWITCH ] ) && is_scalar( $_GET[ self::PAYMENTS_SWITCH ] ) ? absint( wp_unslash( (string) $_GET[ self::PAYMENTS_SWITCH ] ) ) : 0;
+            $agree  = isset( $_GET[ self::PAYMENTS_AGREE ] ) && is_scalar( $_GET[ self::PAYMENTS_AGREE ] ) && 1 === preg_match( '/^[a-z0-9]{22}$/', sanitize_key( wp_unslash( (string) $_GET[ self::PAYMENTS_AGREE ] ) ) );
+            $nonce  = isset( $_GET['_wpnonce'] );
             // phpcs:enable
 
-            if ( ! $nonce || ( 1 !== preg_match( '/^[a-z0-9]{22}$/', $order ) && $card <= 0 ) || ! $this->payments_in_use() || ! $this->payments() || ! defined( 'WordPlus_SDK_Payments::STEP' ) ) {
+            if ( ( ! $nonce || ( 1 !== preg_match( '/^[a-z0-9]{22}$/', $order ) && $card <= 0 && $switch <= 0 ) ) && $plan <= 0 && ! $agree ) {
+                return false;
+            }
+
+            if ( $this->payments_in_use() && $this->payments() && method_exists( $this->payments(), 'step_drawn' ) ) {
+                return $this->payments()->step_drawn();
+            }
+
+            if ( ! $this->payments_in_use() || ! $this->payments() || ! defined( 'WordPlus_SDK_Payments::STEP' ) || ( $plan > 0 && ! method_exists( $this->payments()->billing(), 'plan_page' ) ) || ( $switch > 0 && ! method_exists( $this->payments()->billing(), 'switch_page' ) ) || ( $agree && ! method_exists( $this->payments()->billing(), 'agree_page' ) ) ) {
                 return false;
             }
 
@@ -3222,8 +3511,14 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
 
             do_action( 'litespeed_control_set_nocache', 'payment step' );
 
-            if ( $card > 0 ) {
+            if ( $agree ) {
+                $this->payments()->billing()->agree_page();
+            } elseif ( $plan > 0 ) {
+                $this->payments()->billing()->plan_page();
+            } elseif ( $card > 0 ) {
                 $this->payments()->billing()->method_page();
+            } elseif ( $switch > 0 ) {
+                $this->payments()->billing()->switch_page();
             } else {
                 $this->payments()->billing()->choice_page();
             }
@@ -3622,6 +3917,10 @@ if ( ! class_exists( 'WordPlus_SDK' ) ) {
         {
             if ( empty( $this->products ) ) {
                 return $tests;
+            }
+
+            if ( $this->payments_in_use() && get_option( 'wordplus_payments_update' ) && $this->payments() && method_exists( $this->payments()->store(), 'tables' ) ) {
+                $tests = $this->payments()->store()->tables()->health_tests( $tests );
             }
 
             $pwa = $this->pwa();

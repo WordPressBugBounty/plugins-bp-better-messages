@@ -503,6 +503,12 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Conversations' ) ):
                 );
             }
 
+            $error = Better_Messages()->functions->erase_thread_error( $thread_id );
+
+            if( $error !== '' ){
+                return new WP_Error( 'bm_not_erasable', $error, array( 'status' => 409 ) );
+            }
+
             Better_Messages()->functions->erase_thread( $thread_id );
             BP_Better_Messages()->hooks->clean_thread_cache( $thread_id );
 
@@ -674,6 +680,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Conversations' ) ):
                 $message_ids = array_slice( $message_ids, 0, 20 );
             }
 
+            $message_ids = Better_Messages_Points_Reading::readable( $message_ids, Better_Messages()->functions->get_current_user_id() );
+
             $return = array( 'results' => $message_ids );
 
             if( count( $message_ids ) > 0 ){
@@ -734,7 +742,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Conversations' ) ):
                     break;
             }
 
-            return true;
+            return apply_filters( 'better_messages_thread_meta_change_answer', true, $thread_id, $key, $value );
         }
     }
 

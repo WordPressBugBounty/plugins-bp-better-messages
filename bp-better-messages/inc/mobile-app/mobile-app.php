@@ -48,6 +48,8 @@ if ( !class_exists( 'Better_Messages_Mobile_App' ) ):
 
         public $poly_app;
 
+        public $wallet;
+
         public $path;
 
         public $devices_table;
@@ -153,6 +155,9 @@ if ( !class_exists( 'Better_Messages_Mobile_App' ) ):
 
             require_once ($this->path . 'inc/poly-app.php');
             $this->poly_app = Better_Messages_Mobile_App_Poly_App();
+
+            require_once ($this->path . 'inc/wallet.php');
+            $this->wallet = Better_Messages_Mobile_App_Wallet::instance();
         }
     }
 

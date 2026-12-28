@@ -169,6 +169,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 return;
             }
 
+            $this->move_to_https();
+
             $data = $this->get();
 
             if ( time() - ( isset( $data['checked_at'] ) ? (int) $data['checked_at'] : 0 ) < $this->stale_after( $data )
@@ -186,7 +188,7 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         private function stale_after( $data )
         {
-            return null !== $this->copy_source() ? 0 : ( $this->has_ended( $data ) ? self::ENDED_STALE_AFTER : self::STALE_AFTER );
+            return null !== $this->copy_source() || $this->moved_to_https() || $this->https_untold() ? 0 : ( $this->has_ended( $data ) ? self::ENDED_STALE_AFTER : self::STALE_AFTER );
         }
 
         public function check_due()
@@ -277,7 +279,60 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 $data = $this->move_old_option();
             }
 
-            return is_array( $data ) ? $data : array();
+            return self::one_activation( is_array( $data ) ? $data : array() );
+        }
+
+        private static function one_activation( array $data )
+        {
+            foreach ( self::kept_twice( $data ) as $https => $http ) {
+                $other = $data['activations'][ $http ];
+
+                if ( empty( $other['same_as'] ) && ! empty( $other['secret'] ) && self::known_since( $other ) > self::known_since( $data['activations'][ $https ] ) ) {
+                    $data['activations'][ $https ] = $other;
+                }
+            }
+
+            return self::copy_activations( $data );
+        }
+
+        private static function kept_twice( array $data )
+        {
+            $kept  = isset( $data['activations'] ) && is_array( $data['activations'] ) ? $data['activations'] : array();
+            $twice = array();
+
+            foreach ( $kept as $address => $activation ) {
+                $http = 0 === strpos( (string) $address, 'https://' ) ? 'http://' . substr( $address, 8 ) : '';
+
+                if ( '' !== $http && is_array( $activation ) && isset( $kept[ $http ] ) && is_array( $kept[ $http ] ) ) {
+                    $twice[ $address ] = $http;
+                }
+            }
+
+            return $twice;
+        }
+
+        private static function copy_activations( array $data )
+        {
+            foreach ( self::kept_twice( $data ) as $https => $http ) {
+                $mark = isset( $data['activations'][ $http ]['same_as'] ) ? array( 'same_as' => $https ) : array();
+
+                $data['activations'][ $http ] = $mark + $data['activations'][ $https ];
+            }
+
+            return $data;
+        }
+
+        private static function known_since( array $activation )
+        {
+            if ( ! empty( $activation['deactivated'] ) ) {
+                return (int) $activation['deactivated'];
+            }
+
+            if ( empty( $activation['secret'] ) ) {
+                return -1;
+            }
+
+            return (int) ( isset( $activation['secret_received_at'] ) ? $activation['secret_received_at'] : ( isset( $activation['effective_at'] ) ? $activation['effective_at'] : 0 ) );
         }
 
         private function move_old_option()
@@ -294,6 +349,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 return array();
             }
 
+            $old = self::one_activation( $old );
+
             if ( false === $this->save( $old ) ) {
                 return $old;
             }
@@ -309,6 +366,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
         private function save( $data )
         {
+            $data = self::copy_activations( $data );
+
             if ( $this->read_none && method_exists( 'WordPlus_SDK', 'stored_option' ) ) {
                 $stored = $this->is_network() ? WordPlus_SDK::stored_site_option( $this->option(), null ) : WordPlus_SDK::stored_option( $this->option(), null );
 
@@ -348,11 +407,97 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 return $this->forced_domain();
             }
 
-            if ( $this->is_network() && ! $this->per_site_addresses() ) {
-                return get_site_url( get_main_site_id() );
+            $url   = $this->own_url();
+            $https = self::with_scheme( $url, 'https' );
+            $http  = self::with_scheme( $url, 'http' );
+            $data  = $this->get();
+
+            return isset( $data['activations'][ $https ] ) ? $https : ( isset( $data['activations'][ $http ] ) ? $http : $url );
+        }
+
+        private function main_sites_address()
+        {
+            return $this->is_network() && ! $this->per_site_addresses();
+        }
+
+        private function request_url()
+        {
+            return $this->main_sites_address() ? get_site_url( get_main_site_id() ) : site_url();
+        }
+
+        private function own_url()
+        {
+            $url = $this->request_url();
+
+            if ( 0 !== strpos( $url, 'http://' ) ) {
+                return $url;
             }
 
-            return site_url();
+            $kept = (string) ( $this->main_sites_address() ? get_blog_option( get_main_site_id(), 'siteurl' ) : get_option( 'siteurl' ) );
+
+            return 0 === stripos( $kept, 'https://' ) ? self::with_scheme( $url, 'https' ) : $url;
+        }
+
+        private static function with_scheme( $url, $scheme )
+        {
+            return preg_replace( '#^https?://#', $scheme . '://', (string) $url );
+        }
+
+        private function moved_to_https()
+        {
+            return null === $this->forced_domain() && 0 === strpos( $this->url(), 'http://' ) && 0 === strpos( $this->own_url(), 'https://' );
+        }
+
+        private function move_to_https()
+        {
+            if ( $this->moved_to_https() ) {
+                $data = $this->get();
+                $http = $this->url();
+
+                $data['activations'][ self::with_scheme( $http, 'https' ) ] = $data['activations'][ $http ];
+                $this->save( $data );
+            }
+        }
+
+        private function https_untold()
+        {
+            if ( ! $this->is_active() || null === $this->site_credentials() ) {
+                return false;
+            }
+
+            $data = $this->get();
+            $http = self::with_scheme( $this->url(), 'http' );
+
+            return $http !== $this->url() && isset( $data['activations'][ $http ] ) && empty( $data['activations'][ $http ]['same_as'] );
+        }
+
+        private function settle_scheme( $key )
+        {
+            $this->move_to_https();
+
+            if ( $this->https_untold() ) {
+                $this->activate( $key );
+            }
+
+            $data    = $this->get();
+            $url     = $this->url();
+            $request = $this->request_url();
+
+            if ( $request !== $url && $request === self::with_scheme( $url, 'http' ) && isset( $data['activations'][ $url ] ) && ! isset( $data['activations'][ $request ] ) ) {
+                $data['activations'][ $request ] = array( 'same_as' => $url );
+                $this->save( $data );
+            }
+        }
+
+        private function note_told( $url )
+        {
+            $data = $this->get();
+            $http = self::with_scheme( $url, 'http' );
+
+            if ( $http !== $url && isset( $data['activations'][ $url ], $data['activations'][ $http ] ) && empty( $data['activations'][ $http ]['same_as'] ) ) {
+                $data['activations'][ $http ]['same_as'] = $url;
+                $this->save( $data );
+            }
         }
 
         public function get_key()
@@ -612,6 +757,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 $this->save( $data );
             }
 
+            $this->note_told( $body['url'] );
+
             do_action( 'wordplus_sdk_licence_activated', $this->store, $product->slug() );
 
             return $this->get();
@@ -815,7 +962,7 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
             $data = $this->get();
 
             if ( '' !== $key ) {
-                $urls = $this->per_site_addresses() && ! empty( $data['activations'] ) ? array_keys( $data['activations'] ) : array( $this->url() );
+                $urls = $this->per_site_addresses() && ! empty( $data['activations'] ) ? array_diff( array_keys( $data['activations'] ), self::kept_twice( $data ) ) : array( $this->url() );
 
                 foreach ( $urls as $url ) {
                     $body = array(
@@ -994,6 +1141,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
 
             $this->store_answer( $answer );
 
+            $this->settle_scheme( $key );
+
             $data = $this->get();
             $url  = $this->url();
 
@@ -1163,7 +1312,8 @@ if ( ! class_exists( 'WordPlus_SDK_Licence' ) ) {
                 if ( isset( $statuses[ $code ] ) && ! $settling ) {
                     $data = $this->get();
 
-                    unset( $data['activations'][ $this->url() ] );
+                    $url = $this->url();
+                    unset( $data['activations'][ self::with_scheme( $url, 'https' ) ], $data['activations'][ self::with_scheme( $url, 'http' ) ], $data['activations'][ $url ] );
 
                     if ( 'install_mismatch' !== $code || ! $this->per_site_addresses() ) {
                         $data['status']   = $statuses[ $code ];
