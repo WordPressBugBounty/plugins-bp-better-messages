@@ -261,7 +261,9 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
                         $transcription = $this->get_voice_transcript( $_message );
 
                         if( ! is_string( $transcription ) || trim( $transcription ) === '' ){
-                            $transcription = $this->transcribe_audio( $attachment_id );
+                            $transcription = Better_Messages()->network->of_files( $_message->id, function () use ( $_message, $attachment_id ) {
+                                return Better_Messages()->network->has_files_here( $_message->id ) ? $this->transcribe_audio( $attachment_id ) : '';
+                            } );
                         }
 
                         if( is_wp_error( $transcription ) || empty( $transcription ) ){
@@ -522,7 +524,9 @@ if ( ! class_exists( 'Better_Messages_OpenAI_API' ) ) {
 
                     if ( ! empty( $attachments ) ) {
                         foreach ( $attachments as $id => $url ) {
-                            $part = $this->get_responses_attachment_part( $id, $bot_settings, false );
+                            $part = Better_Messages()->network->of_files( $message->id, function () use ( $message, $id, $bot_settings ) {
+                                return Better_Messages()->network->has_files_here( $message->id ) ? $this->get_responses_attachment_part( $id, $bot_settings, false ) : null;
+                            } );
 
                             if ( ! $part ) {
                                 continue;

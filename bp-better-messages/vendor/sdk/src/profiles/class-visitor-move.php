@@ -141,16 +141,15 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Move' ) ) {
         public function routes()
         {
             register_rest_route( 'wordplus/v1', '/visitors/move', array(
-                array(
-                    'methods'             => 'GET',
-                    'callback'            => array( $this, 'rest_items' ),
-                    'permission_callback' => array( $this, 'is_member' ),
-                ),
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_answer' ),
-                    'permission_callback' => array( $this, 'is_member' ),
-                ),
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_items' ),
+                'permission_callback' => array( $this, 'is_member' ),
+            ) );
+
+            register_rest_route( 'wordplus/v1', '/visitors/move', array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_answer' ),
+                'permission_callback' => array( $this, 'is_member' ),
             ) );
         }
 

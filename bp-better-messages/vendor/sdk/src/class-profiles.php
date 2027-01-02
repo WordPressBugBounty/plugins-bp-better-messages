@@ -46,22 +46,18 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
             }
 
             if ( ! function_exists( 'dbDelta' ) ) {
-                if ( ! is_readable( ABSPATH . 'wp-admin/includes/upgrade.php' ) ) {
-                    return false;
-                }
-
                 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             }
 
             $table = $this->table();
 
-            dbDelta( "CREATE TABLE {$table} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   person bigint(20) NOT NULL,
   name varchar(100) NOT NULL DEFAULT '',
   photo varchar(80) NOT NULL DEFAULT '',
   updated_at datetime NOT NULL,
   PRIMARY KEY  (person)
-) " . $wpdb->get_charset_collate() . ';' );
+) ", $table ) . $wpdb->get_charset_collate() . ';' );
 
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 return false;
@@ -85,7 +81,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
                 return null;
             }
 
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT name, photo FROM {$wpdb->prefix}wordplus_profiles WHERE person = %d", (int) $visitor ), ARRAY_A );
+            $row = $wpdb->get_row( $wpdb->prepare( "SELECT name, photo FROM %i WHERE person = %d", $wpdb->prefix . 'wordplus_profiles', (int) $visitor ), ARRAY_A );
 
             return is_array( $row ) ? array( 'name' => (string) $row['name'], 'photo' => (string) $row['photo'] ) : null;
         }
@@ -101,7 +97,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
                 return $found;
             }
 
-            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT person, name, photo FROM {$wpdb->prefix}wordplus_profiles WHERE person IN (" . implode( ',', array_fill( 0, count( $visitors ), '%d' ) ) . ')', ...$visitors ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT person, name, photo FROM %i WHERE person IN (" . implode( ',', array_fill( 0, count( $visitors ), '%d' ) ) . ')', $wpdb->prefix . 'wordplus_profiles', ...$visitors ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
             foreach ( (array) $rows as $row ) {
                 if ( array_key_exists( (int) $row['person'], $found ) ) {
@@ -126,8 +122,8 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
             $pic  = array_key_exists( 'photo', $fields ) ? (string) $fields['photo'] : ( $row ? $row['photo'] : '' );
 
             return false !== $wpdb->query( $wpdb->prepare(
-                "INSERT INTO {$wpdb->prefix}wordplus_profiles ( person, name, photo, updated_at ) VALUES ( %d, %s, %s, %s ) ON DUPLICATE KEY UPDATE name = VALUES( name ), photo = VALUES( photo ), updated_at = VALUES( updated_at )",
-                (int) $visitor,
+                "INSERT INTO %i ( person, name, photo, updated_at ) VALUES ( %d, %s, %s, %s ) ON DUPLICATE KEY UPDATE name = VALUES( name ), photo = VALUES( photo ), updated_at = VALUES( updated_at )",
+                $wpdb->prefix . 'wordplus_profiles', (int) $visitor,
                 $name,
                 $pic,
                 $now
@@ -139,7 +135,7 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles_Table' ) ) {
             global $wpdb;
 
             if ( $this->exists() ) {
-                $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_profiles WHERE person = %d", (int) $visitor ) );
+                $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE person = %d", $wpdb->prefix . 'wordplus_profiles', (int) $visitor ) );
             }
         }
     }
@@ -774,29 +770,27 @@ if ( ! class_exists( 'WordPlus_SDK_Profiles' ) ) {
         public function routes()
         {
             register_rest_route( self::REST_NAMESPACE, '/profile', array(
-                array(
-                    'methods'             => 'GET',
-                    'callback'            => array( $this, 'rest_get' ),
-                    'permission_callback' => array( $this, 'is_someone' ),
-                ),
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_name' ),
-                    'permission_callback' => array( $this, 'is_someone' ),
-                ),
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_get' ),
+                'permission_callback' => array( $this, 'is_someone' ),
+            ) );
+
+            register_rest_route( self::REST_NAMESPACE, '/profile', array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_name' ),
+                'permission_callback' => array( $this, 'is_someone' ),
             ) );
 
             register_rest_route( self::REST_NAMESPACE, '/profile/photo', array(
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_photo' ),
-                    'permission_callback' => array( $this, 'is_someone' ),
-                ),
-                array(
-                    'methods'             => 'DELETE',
-                    'callback'            => array( $this, 'rest_remove_photo' ),
-                    'permission_callback' => array( $this, 'is_someone' ),
-                ),
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_photo' ),
+                'permission_callback' => array( $this, 'is_someone' ),
+            ) );
+
+            register_rest_route( self::REST_NAMESPACE, '/profile/photo', array(
+                'methods'             => 'DELETE',
+                'callback'            => array( $this, 'rest_remove_photo' ),
+                'permission_callback' => array( $this, 'is_someone' ),
             ) );
         }
 

@@ -361,6 +361,11 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
             if( defined('AMELIA_VERSION') || defined('LATEPOINT_VERSION') || defined('FLUENT_BOOKING_VERSION') || defined('SSA_PLUGIN_BASENAME') || has_filter('wordplus_booking_sources') ){
                 require_once Better_Messages()->path . 'addons/bookings.php';
                 Better_Messages_Bookings::instance();
+
+                if( Better_Messages()->settings['bookingsWordPlus'] === '1' && Better_Messages()->settings['bookingsWordPlusBook'] === '1' ){
+                    require_once Better_Messages()->path . 'addons/bookings-button.php';
+                    Better_Messages_Bookings_Button::instance();
+                }
             }
 
             if( defined('LEARNDASH_VERSION') ){
@@ -959,7 +964,7 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
                 $redirect_url = Better_Messages()->functions->get_user_messages_url(get_current_user_id());
 
                 if ( isset( $_GET['thread-id'] ) ) {
-                    $redirect_url = Better_Messages()->functions->get_user_messages_url(get_current_user_id(), intval($_GET['thread-id']));
+                    $redirect_url = Better_Messages()->functions->member_thread_url( get_current_user_id(), intval($_GET['thread-id']), array( 'scrollToContainer' => '' ), false );
                 }
 
                 if ( $redirect_url === '' ) {
@@ -1235,7 +1240,7 @@ if ( !class_exists( 'Better_Messages_Hooks' ) ):
 
         public function clean_thread_cache( $thread_id ){
             wp_cache_delete('thread_' . $thread_id, 'bm_messages');
-            wp_cache_delete('thread_' . $thread_id . '_type', 'bm_messages');
+            wp_cache_delete(Better_Messages()->functions->thread_type_key( $thread_id ), 'bm_messages');
             wp_cache_delete('bm_thread_recipients_' . $thread_id, 'bm_messages');
         }
 

@@ -227,6 +227,7 @@ class Better_Messages_Options
             'widgetAIBotsShowSearch'      => '1',
             'widgetChatRoomsShowSearch'   => '1',
             'chatRoomsJoinOnClick'        => '1',
+            'chatRoomsShowLastMessage'    => '0',
             'widgetUsersShowSearch'       => '1',
             'restrictMobilePopup'         => [],
             'videoCalls'                  => '0',
@@ -272,6 +273,7 @@ class Better_Messages_Options
             'callsLocalRecord'            => '1',
             'callsLocalScreenshot'        => '1',
             'callsLocalCaptureTell'       => 'recording',
+            'callsMissingBackground'      => 'hold',
             'callRequestTimeLimit'        => '30',
             'callsLimitFriends'           => '0',
             'stopBPNotifications'         => '0',
@@ -309,6 +311,7 @@ class Better_Messages_Options
             'klipyLocale'                 => 'en',
             'enableReplies'               => '1',
             'enableSelfReplies'           => '0',
+            'enableSelfQuotes'            => '1',
             'messagesMinHeight'           => 450,
             'messagesHeight'              => 650,
             'sideThreadsWidth'            => 320,
@@ -674,9 +677,16 @@ class Better_Messages_Options
             'bookingsFluentBooking'         => '0',
             'bookingsSSA'                   => '0',
             'bookingsWordPlus'              => '0',
+            'bookingsWordPlusBook'          => '1',
+            'bookingsWordPlusBookHeader'    => '1',
+            'bookingsWordPlusBookPanel'     => '1',
+            'bookingsWordPlusBookMini'      => '1',
+            'bookingsWordPlusBookProfile'   => '1',
+            'bookingsWordPlusBookVisitors'  => '1',
             'bookingsSupportUser'           => 0,
             'bookingsGroupChats'            => '1',
             'bookingsCallMinutes'           => 10,
+            'bookingsCallPending'           => '0',
             'notifyLevelBookings'           => 'all',
             'groupCallsBookings'            => '0',
             'groupAudioCallsBookings'       => '0',
@@ -2483,7 +2493,7 @@ class Better_Messages_Options
         foreach ( array(
             'widgetFriendsShowSearch', 'widgetGroupsShowSearch',
             'widgetAIBotsShowSearch', 'widgetChatRoomsShowSearch',
-            'widgetUsersShowSearch', 'chatRoomsJoinOnClick',
+            'widgetUsersShowSearch', 'chatRoomsJoinOnClick', 'chatRoomsShowLastMessage',
         ) as $bm_show_search_key ) {
             if ( ! isset( $settings[ $bm_show_search_key ] ) ) {
                 $settings[ $bm_show_search_key ] = '1';
@@ -2726,6 +2736,9 @@ class Better_Messages_Options
         if ( !isset( $settings['callsLocalCaptureTell'] ) ) {
             $settings['callsLocalCaptureTell'] = 'recording';
         }
+        if ( !isset( $settings['callsMissingBackground'] ) ) {
+            $settings['callsMissingBackground'] = 'hold';
+        }
         if ( !isset( $settings['callRequestTimeLimit'] ) ) {
             $settings['callRequestTimeLimit'] = '30';
         }
@@ -2817,6 +2830,10 @@ class Better_Messages_Options
 
         if ( !isset( $settings['enableSelfReplies'] ) ) {
             $settings['enableSelfReplies'] = '0';
+        }
+
+        if ( !isset( $settings['enableSelfQuotes'] ) ) {
+            $settings['enableSelfQuotes'] = '1';
         }
 
         if ( !isset( $settings['allowEditMessages'] ) ) {
@@ -3163,14 +3180,16 @@ class Better_Messages_Options
             $settings['jetEngineAvatars'] = '0';
         }
 
-        foreach ( array( 'bookingsAmelia', 'bookingsLatePoint', 'bookingsFluentBooking', 'bookingsSSA', 'bookingsWordPlus', 'groupCallsBookings', 'groupAudioCallsBookings' ) as $booking_switch ) {
+        foreach ( array( 'bookingsAmelia', 'bookingsLatePoint', 'bookingsFluentBooking', 'bookingsSSA', 'bookingsWordPlus', 'bookingsCallPending', 'groupCallsBookings', 'groupAudioCallsBookings' ) as $booking_switch ) {
             if ( ! isset( $settings[ $booking_switch ] ) ) {
                 $settings[ $booking_switch ] = '0';
             }
         }
 
-        if ( ! isset( $settings['bookingsGroupChats'] ) ) {
-            $settings['bookingsGroupChats'] = '1';
+        foreach ( array( 'bookingsGroupChats', 'bookingsWordPlusBook', 'bookingsWordPlusBookHeader', 'bookingsWordPlusBookPanel', 'bookingsWordPlusBookMini', 'bookingsWordPlusBookProfile', 'bookingsWordPlusBookVisitors' ) as $booking_switch ) {
+            if ( ! isset( $settings[ $booking_switch ] ) ) {
+                $settings[ $booking_switch ] = '1';
+            }
         }
 
         if ( ! isset( $settings['bookingsCallMinutes'] ) ) {
@@ -3431,6 +3450,10 @@ class Better_Messages_Options
 
         if( ! isset( $settings['callsLocalCaptureTell'] ) || ! in_array( $settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all', 'ask' ), true ) ) {
             $settings['callsLocalCaptureTell'] = isset( $this->settings['callsLocalCaptureTell'] ) && in_array( $this->settings['callsLocalCaptureTell'], array( 'none', 'recording', 'all', 'ask' ), true ) ? $this->settings['callsLocalCaptureTell'] : 'recording';
+        }
+
+        if( ! isset( $settings['callsMissingBackground'] ) || ! in_array( $settings['callsMissingBackground'], array( 'hold', 'tell' ), true ) ) {
+            $settings['callsMissingBackground'] = isset( $this->settings['callsMissingBackground'] ) && $this->settings['callsMissingBackground'] === 'tell' ? 'tell' : 'hold';
         }
 
         if( ! isset( $settings['groupCallAlerts'] ) ) {

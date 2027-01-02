@@ -551,6 +551,10 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
 
                         $seen[ $seen_key ] = true;
 
+                        if ( ! Better_Messages()->network->is_still_in( $user_id, $thread_id ) ) {
+                            continue;
+                        }
+
                         $this->sending_thread_id = $thread_id;
 
                         $type = Better_Messages()->functions->get_thread_type( $thread_id );
@@ -740,7 +744,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                                                 'thread.id' => $thread_id,
                                                 'unread.count' => $withheld['counts']['unread'],
                                                 'missed_calls.count' => $withheld['counts']['missed_calls'],
-                                                'thread.url' => sanitize_url( $this->email_conversation_url( $user_id, $thread_id ) ),
+                                                'thread.url' => sanitize_url( Better_Messages()->functions->member_thread_url( $user_id, $thread_id, array() ) ),
                                                 'subject' => $subject,
                                                 'unsubscribe' => sanitize_url(bp_email_get_unsubscribe_link(array(
                                                     'user_id' => $user_id,
@@ -762,7 +766,7 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                                         continue;
                                     }
 
-                                    $thread_url    = sanitize_url( apply_filters( 'better_messages_email_thread_url', $this->email_conversation_url( $user_id, $thread_id ), $user_id, $thread_id ) );
+                                    $thread_url    = sanitize_url( apply_filters( 'better_messages_email_thread_url', Better_Messages()->functions->member_thread_url( $user_id, $thread_id, array() ), $user_id, $thread_id ) );
 
                                     $sender_name   = $this->email_sender_name( $this->email_sender_id( $messages ) );
                                     $email_subject = $this->email_subject( array_merge( $withheld, array(
@@ -825,47 +829,6 @@ if ( !class_exists( 'Better_Messages_Notifications' ) ):
                 $this->is_sending_notifications = false;
                 $this->sending_thread_id = false;
             }
-        }
-
-        private function email_conversation_url( $user_id, $thread_id ) {
-            $language = $this->email_language( $user_id );
-            $room     = Better_Messages()->chats->thread_room_link( $thread_id );
-
-            if ( $room !== '' ) {
-                return $language !== '' ? (string) apply_filters( 'wpml_permalink', $room, $language ) : $room;
-            }
-
-            $page_id = is_numeric( Better_Messages()->settings['chatPage'] ) ? (int) Better_Messages()->settings['chatPage'] : 0;
-
-            if ( $language !== '' && $page_id > 0 && get_post_status( (int) apply_filters( 'wpml_object_id', $page_id, 'page', true, $language ) ) !== 'publish' ) {
-                $language = '';
-            }
-
-            if ( $language !== '' ) {
-                do_action( 'wpml_switch_language', $language );
-            }
-
-            try {
-                $link = Better_Messages()->functions->get_link( $user_id );
-            } finally {
-                if ( $language !== '' ) {
-                    do_action( 'wpml_switch_language', null );
-                }
-            }
-
-            return Better_Messages()->functions->add_hash_arg( 'conversation/' . $thread_id, [], $link );
-        }
-
-        private function email_language( $user_id ) {
-            $user = (int) $user_id > 0 && has_filter( 'wpml_user_language' ) ? get_userdata( (int) $user_id ) : false;
-
-            if ( ! $user ) {
-                return '';
-            }
-
-            $language = apply_filters( 'wpml_user_language', null, $user->user_email );
-
-            return is_string( $language ) && $language !== apply_filters( 'wpml_current_language', null ) ? $language : '';
         }
 
         private function email_recipient( $user_id ) {

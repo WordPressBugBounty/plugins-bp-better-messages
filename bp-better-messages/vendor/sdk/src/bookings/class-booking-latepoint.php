@@ -473,8 +473,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
             }
 
             return 'on' === (string) $wpdb->get_var( $wpdb->prepare(
-                "SELECT value FROM {$wpdb->prefix}latepoint_settings WHERE name = %s LIMIT 1",
-                'enable_' . self::MEETING_SYSTEM . $key
+                "SELECT value FROM %i WHERE name = %s LIMIT 1",
+                $wpdb->prefix . 'latepoint_settings', 'enable_' . self::MEETING_SYSTEM . $key
             ) );
         }
 
@@ -483,8 +483,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
             global $wpdb;
 
             return (string) $wpdb->get_var( $wpdb->prepare(
-                "SELECT meta_value FROM {$wpdb->prefix}latepoint_service_meta WHERE object_id = %d AND meta_key = %s LIMIT 1",
-                $service_id,
+                "SELECT meta_value FROM %i WHERE object_id = %d AND meta_key = %s LIMIT 1",
+                $wpdb->prefix . 'latepoint_service_meta', $service_id,
                 self::SERVICE_MEETING
             ) );
         }
@@ -672,12 +672,12 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
                 "SELECT b.id, b.status, b.start_date, b.start_time, b.end_date, b.end_time, b.start_datetime_utc, b.end_datetime_utc,
                     b.server_timezone, b.customer_id, b.agent_id, b.service_id, b.location_id, b.total_attendees, b.recurrence_id,
                     s.name AS service, s.capacity_max, l.name AS location, m.meta_value AS meeting
-                FROM {$wpdb->prefix}latepoint_bookings b
-                LEFT JOIN {$wpdb->prefix}latepoint_services s ON s.id = b.service_id
-                LEFT JOIN {$wpdb->prefix}latepoint_locations l ON l.id = b.location_id
-                LEFT JOIN {$wpdb->prefix}latepoint_service_meta m ON m.object_id = b.service_id AND m.meta_key = %s
+                FROM %i b
+                LEFT JOIN %i s ON s.id = b.service_id
+                LEFT JOIN %i l ON l.id = b.location_id
+                LEFT JOIN %i m ON m.object_id = b.service_id AND m.meta_key = %s
                 WHERE b.id = %d",
-                self::SERVICE_MEETING,
+                $wpdb->prefix . 'latepoint_bookings', $wpdb->prefix . 'latepoint_services', $wpdb->prefix . 'latepoint_locations', $wpdb->prefix . 'latepoint_service_meta', self::SERVICE_MEETING,
                 $id
             ), ARRAY_A );
 
@@ -723,10 +723,10 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
 
                 $rows = (array) $wpdb->get_results( $wpdb->prepare(
                     "SELECT id, start_date, start_time, end_date, end_time, start_datetime_utc, end_datetime_utc, server_timezone
-                    FROM {$wpdb->prefix}latepoint_bookings
+                    FROM %i
                     WHERE service_id = %d AND agent_id = %d AND location_id = %d AND status <> %s AND start_date BETWEEN %s AND %s
                     ORDER BY id ASC",
-                    (int) $slot[1],
+                    $wpdb->prefix . 'latepoint_bookings', (int) $slot[1],
                     (int) $slot[2],
                     (int) $slot[3],
                     'cancelled',
@@ -741,8 +741,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
                 }
             } elseif ( preg_match( '/^event_(\d+)$/D', $booking['group'], $event ) ) {
                 foreach ( (array) $wpdb->get_col( $wpdb->prepare(
-                    "SELECT id FROM {$wpdb->prefix}latepoint_event_registrations WHERE event_id = %d ORDER BY id ASC",
-                    (int) $event[1]
+                    "SELECT id FROM %i WHERE event_id = %d ORDER BY id ASC",
+                    $wpdb->prefix . 'latepoint_event_registrations', (int) $event[1]
                 ) ) as $registration ) {
                     $ids[] = self::REGISTRATION . $registration;
                 }
@@ -759,11 +759,11 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
 
             if ( preg_match( '/^series_(\d+)$/D', $booking['series'], $series ) && ctype_digit( (string) $booking['id'] ) ) {
                 $ids = array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare(
-                    "SELECT b.id FROM {$wpdb->prefix}latepoint_bookings b
-                    INNER JOIN {$wpdb->prefix}latepoint_bookings asked ON asked.id = %d AND asked.customer_id = b.customer_id
+                    "SELECT b.id FROM %i b
+                    INNER JOIN %i asked ON asked.id = %d AND asked.customer_id = b.customer_id
                     WHERE b.recurrence_id = %d
                     ORDER BY b.start_date ASC, b.start_time ASC, b.id ASC",
-                    (int) $booking['id'],
+                    $wpdb->prefix . 'latepoint_bookings', $wpdb->prefix . 'latepoint_bookings', (int) $booking['id'],
                     (int) $series[1]
                 ) ) );
             }
@@ -844,11 +844,11 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
                 "SELECT r.id, r.status, r.customer_id, r.event_id,
                     e.name, e.status AS event_status, e.event_type, e.online_url, e.start_datetime_utc, e.end_datetime_utc, e.capacity, e.agent_id,
                     l.name AS location
-                FROM {$wpdb->prefix}latepoint_event_registrations r
-                INNER JOIN {$wpdb->prefix}latepoint_events e ON e.id = r.event_id
-                LEFT JOIN {$wpdb->prefix}latepoint_locations l ON l.id = e.location_id
+                FROM %i r
+                INNER JOIN %i e ON e.id = r.event_id
+                LEFT JOIN %i l ON l.id = e.location_id
                 WHERE r.id = %d",
-                $id
+                $wpdb->prefix . 'latepoint_event_registrations', $wpdb->prefix . 'latepoint_events', $wpdb->prefix . 'latepoint_locations', $id
             ), ARRAY_A );
 
             if ( ! is_array( $row ) ) {
@@ -898,8 +898,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
             global $wpdb;
 
             return (string) $wpdb->get_var( $wpdb->prepare(
-                "SELECT meta_value FROM {$wpdb->prefix}latepoint_event_meta WHERE object_id = %d AND meta_key = %s LIMIT 1",
-                $event_id,
+                "SELECT meta_value FROM %i WHERE object_id = %d AND meta_key = %s LIMIT 1",
+                $wpdb->prefix . 'latepoint_event_meta', $event_id,
                 $key
             ) );
         }
@@ -934,8 +934,7 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
                 return null;
             }
 
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}{$table} WHERE id = %d", $id ), ARRAY_A );
+            $row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $wpdb->prefix . $table, $id ), ARRAY_A );
 
             return is_array( $row ) ? $row : null;
         }
@@ -946,8 +945,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
 
             if ( null === $this->cabinet_url ) {
                 $path = $wpdb->get_var( $wpdb->prepare(
-                    "SELECT value FROM {$wpdb->prefix}latepoint_settings WHERE name = %s LIMIT 1",
-                    'page_url_customer_dashboard'
+                    "SELECT value FROM %i WHERE name = %s LIMIT 1",
+                    $wpdb->prefix . 'latepoint_settings', 'page_url_customer_dashboard'
                 ) );
                 $path = null === $path ? '/customer-dashboard' : trim( (string) $path );
 
@@ -963,7 +962,7 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
 
             $ids = array();
 
-            foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}latepoint_event_registrations WHERE event_id = %d", $event_id ) ) as $id ) {
+            foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM %i WHERE event_id = %d", $wpdb->prefix . 'latepoint_event_registrations', $event_id ) ) as $id ) {
                 $ids[] = self::REGISTRATION . $id;
             }
 
@@ -975,10 +974,10 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
             global $wpdb;
 
             $booking = (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT b.id FROM {$wpdb->prefix}latepoint_bookings b
-                INNER JOIN {$wpdb->prefix}latepoint_order_items i ON i.id = b.order_item_id
+                "SELECT b.id FROM %i b
+                INNER JOIN %i i ON i.id = b.order_item_id
                 WHERE i.order_id = %d ORDER BY b.id ASC LIMIT 1",
-                $order_id
+                $wpdb->prefix . 'latepoint_bookings', $wpdb->prefix . 'latepoint_order_items', $order_id
             ) );
 
             if ( $booking > 0 ) {
@@ -986,8 +985,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_LatePoint' ) ) {
             }
 
             $registration = (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}latepoint_event_registrations WHERE order_id = %d ORDER BY id ASC LIMIT 1",
-                $order_id
+                "SELECT id FROM %i WHERE order_id = %d ORDER BY id ASC LIMIT 1",
+                $wpdb->prefix . 'latepoint_event_registrations', $order_id
             ) );
 
             return $registration > 0 ? self::REGISTRATION . $registration : '';

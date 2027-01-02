@@ -247,6 +247,8 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
                 return $id > 0;
             } ) ) );
 
+            Better_Messages()->network->files_site( $message_id );
+
             Better_Messages()->functions->update_message_meta( $message_id, self::REVIEW_COPY, array(
                 'message' => (string) $message->message,
                 'files'   => $files,
@@ -302,7 +304,16 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
                 return;
             }
 
-            Better_Messages()->functions->delete_message_files( $message_id, (array) ( $copy['files'] ?? array() ) );
+            $files = $this->review_copy_files( $message_id );
+
+            if ( ! empty( $files ) && ! Better_Messages()->network->knows_files_site( $message_id ) ) {
+                return;
+            }
+
+            Better_Messages()->network->of_files( $message_id, function () use ( $message_id, $files ) {
+                Better_Messages()->functions->delete_message_files( $message_id, $files );
+            } );
+
             Better_Messages()->functions->delete_message_meta( $message_id, self::REVIEW_COPY );
         }
 
@@ -927,13 +938,7 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
                 return false;
             }
 
-            $chat_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' );
-
-            if( ! $chat_id ){
-                return false;
-            }
-
-            return Better_Messages()->chats->is_ephemeral_chat( $chat_id );
+            return Better_Messages()->chats->is_ephemeral_thread( $thread_id );
         }
 
         public function can_moderate_user( $thread_id, $user_id ){
@@ -1671,6 +1676,20 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
             return $result;
         }
 
+        public function forget_restrictions_of( int $user_id ){
+            global $wpdb;
+
+            wp_cache_delete( 'bm_suspended_' . $user_id, 'bm_messages' );
+
+            foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT `thread_id` FROM " . bm_get_table('moderation') . " WHERE `user_id` = %d", $user_id ) ) as $thread_id ){
+                $this->cache_delete( (int) $thread_id, $user_id );
+
+                foreach ( array( 'bm_blacklist_', 'bm_mod_status_' ) as $name ){
+                    wp_cache_delete( $name . ( (int) $thread_id > 0 ? $user_id . '_' . (int) $thread_id : 'global_' . $user_id ), 'bm_messages' );
+                }
+            }
+        }
+
         private function cache_delete( $thread_id, $user_id ){
             wp_cache_delete( $this->user_thread_cache_key( $thread_id, $user_id ), 'bm_messages' );
             wp_cache_delete( $this->thread_cache_key( $thread_id ), 'bm_messages' );
@@ -2031,24 +2050,37 @@ if ( !class_exists( 'Better_Messages_Moderation' ) ):
                 return $lines;
             }
 
-            foreach ( array_keys( $attachments ) as $att_id ) {
-                if ( Better_Messages()->encryption->files()->is_encrypted( $att_id ) ) {
-                    $lines[] = Better_Messages_Storage()->original_name( $att_id );
-                    continue;
+            return $this->lines_of_files( (int) $message->id, array_keys( $attachments ) );
+        }
+
+        public function lines_of_files( int $message_id, array $attachment_ids ): array
+        {
+            return Better_Messages()->network->of_files( $message_id, function () use ( $message_id, $attachment_ids ) {
+                $lines = array();
+
+                if ( ! Better_Messages()->network->has_files_here( $message_id ) ) {
+                    return $lines;
                 }
 
-                $url = Better_Messages_Storage()->get_file_url( $att_id, 'email' );
+                foreach ( $attachment_ids as $att_id ) {
+                    if ( Better_Messages()->encryption->files()->is_encrypted( $att_id ) ) {
+                        $lines[] = Better_Messages_Storage()->original_name( $att_id );
+                        continue;
+                    }
 
-                if ( ! $url ) {
-                    $url = wp_get_attachment_url( $att_id );
+                    $url = Better_Messages_Storage()->get_file_url( $att_id, 'email' );
+
+                    if ( ! $url ) {
+                        $url = wp_get_attachment_url( $att_id );
+                    }
+
+                    if ( $url ) {
+                        $lines[] = $url;
+                    }
                 }
 
-                if ( $url ) {
-                    $lines[] = $url;
-                }
-            }
-
-            return $lines;
+                return $lines;
+            } );
         }
 
         public function notify_reported_message( $message_id, $thread_id, $reporter_user_id, $category, $description, $reports )

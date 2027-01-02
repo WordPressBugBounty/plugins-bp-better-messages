@@ -36,7 +36,7 @@ if ( ! interface_exists( 'WordPlus_SDK_Polls_Store' ) ) {
 
         public function remove_scope( $context, $scope_id );
 
-        public function erase_user( $user_id );
+        public function voted( $user_id );
 
         public function user_votes( $user_id, $context, $offset, $limit );
     }
@@ -822,35 +822,61 @@ if ( ! class_exists( 'WordPlus_SDK_Polls' ) ) {
 
         public function erase_user( $user_id )
         {
-            $store = $this->store();
-            $polls = $store->erase_user( (int) $user_id );
+            $user_id = (int) $user_id;
+            $store   = $this->store();
+            $attempt = $this->has_sets() ? $this->sets()->erase_user( $user_id ) : null;
+            $lost    = is_wp_error( $attempt ) ? $attempt : null;
+            $erased  = 0;
+            $polls   = self::surely( function () use ( $store, $user_id ) {
+                return $store->voted( $user_id );
+            } );
 
-            if ( $this->has_sets() ) {
-                $this->sets()->erase_user( (int) $user_id );
+            if ( is_wp_error( $polls ) ) {
+                return $polls;
             }
 
             $this->picks = array();
 
             foreach ( $polls as $poll_id ) {
-                $changed = false;
-                $result  = $store->transaction( function () use ( $store, $poll_id, &$changed ) {
-                    $locked = $store->lock( (int) $poll_id );
+                $result = $store->transaction( function () use ( $store, $poll_id, $user_id ) {
+                    return self::surely( function () use ( $store, $poll_id, $user_id ) {
+                        $locked = $store->lock( (int) $poll_id );
+                        $store->replace( (int) $poll_id, $user_id, array(), 0 );
 
-                    if ( null === $locked ) {
-                        return self::missing();
-                    }
+                        if ( null === $locked ) {
+                            return array();
+                        }
 
-                    $locked['results'] = $store->results( $locked );
-                    $store->update( $locked['id'], array( 'results' => $locked['results'] ) );
-                    $changed = true;
+                        $locked['results'] = $store->results( $locked );
+                        $store->update( $locked['id'], array( 'results' => $locked['results'] ) );
 
-                    return $locked;
+                        return $locked;
+                    } );
                 } );
 
-                $this->settled( $result, $changed, array( 'type' => 'erase', 'user_id' => (int) $user_id ) );
+                if ( is_wp_error( $result ) ) {
+                    $lost = $result;
+                    continue;
+                }
+
+                $erased++;
+
+                if ( $result ) {
+                    $this->settled( $result, true, array( 'type' => 'erase', 'user_id' => $user_id ) );
+                }
             }
 
-            return count( $polls );
+            return null === $lost ? $erased : $lost;
+        }
+
+        private static function surely( callable $run )
+        {
+            $failed = count( (array) ( $GLOBALS['EZSQL_ERROR'] ?? array() ) );
+            $answer = $run();
+
+            return count( (array) ( $GLOBALS['EZSQL_ERROR'] ?? array() ) ) > $failed
+                ? new WP_Error( 'wordplus_poll_table', __( 'The poll could not be saved', 'wordplus-sdk' ), array( 'status' => 500 ) )
+                : $answer;
         }
 
         public function routes( $namespace, $context, array $callbacks = array() )

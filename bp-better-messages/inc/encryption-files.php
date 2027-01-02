@@ -456,15 +456,21 @@ if ( ! class_exists( 'Better_Messages_Encryption_Files' ) ) :
         public function key( $attachment_id )
         {
             $attachment_id = (int) $attachment_id;
+            $kept          = $this->kept_key( $attachment_id );
 
-            if ( ! array_key_exists( $attachment_id, $this->keys ) ) {
+            if ( ! array_key_exists( $kept, $this->keys ) ) {
                 $wrapped = (string) get_post_meta( $attachment_id, self::KEY_META, true );
                 $files   = $this->sdk_files();
 
-                $this->keys[ $attachment_id ] = '' === $wrapped || ! $files ? null : $files->unwrap_key( Better_Messages_Encryption::OWNER, $wrapped, 'attachment:' . $attachment_id );
+                $this->keys[ $kept ] = '' === $wrapped || ! $files ? null : $files->unwrap_key( Better_Messages_Encryption::OWNER, $wrapped, 'attachment:' . $attachment_id );
             }
 
-            return $this->keys[ $attachment_id ];
+            return $this->keys[ $kept ];
+        }
+
+        private function kept_key( $attachment_id ): string
+        {
+            return get_current_blog_id() . ':' . (int) $attachment_id;
         }
 
         public function encrypt_attachment( $attachment_id, $source = '' )
@@ -510,7 +516,7 @@ if ( ! class_exists( 'Better_Messages_Encryption_Files' ) ) :
 
             update_post_meta( $attachment_id, self::KEY_META, $sealed );
             update_post_meta( $attachment_id, self::SIZE_META, $plain_size );
-            $this->keys[ $attachment_id ] = $raw;
+            $this->keys[ $this->kept_key( $attachment_id ) ] = $raw;
 
             foreach ( $this->extra_copies( $attachment_id, $path ) as $copy ) {
                 WordPlus_SDK_Encryption_Files::encrypt_in_place( $copy, $raw );
@@ -633,7 +639,7 @@ if ( ! class_exists( 'Better_Messages_Encryption_Files' ) ) :
 
             update_post_meta( $attachment_id, self::KEY_META, $sealed );
             update_post_meta( $attachment_id, self::SIZE_META, $plain_size );
-            $this->keys[ $attachment_id ] = $raw;
+            $this->keys[ $this->kept_key( $attachment_id ) ] = $raw;
 
             $path = get_attached_file( $attachment_id );
 
@@ -709,7 +715,7 @@ if ( ! class_exists( 'Better_Messages_Encryption_Files' ) ) :
 
             delete_post_meta( $attachment_id, self::KEY_META );
             delete_post_meta( $attachment_id, self::SIZE_META );
-            unset( $this->keys[ $attachment_id ] );
+            unset( $this->keys[ $this->kept_key( $attachment_id ) ] );
 
             $this->stored_type( $attachment_id, '' === $mime ? 'application/octet-stream' : $mime );
             Better_Messages()->storage->reset_caches();

@@ -440,7 +440,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
             $user_item['emailState']  = Better_Messages()->guests->email_from( (object) array( 'email' => (string) $guest['email'], 'meta' => (string) $guest['meta'] ) );
             $user_item['consentAt']   = ! empty( $meta['bm_consent_at'] ) ? wp_date( 'Y-m-d H:i:s', (int) $meta['bm_consent_at'] ) : null;
             $user_item['consentText'] = ! empty( $meta['bm_consent_text'] ) ? (string) $meta['bm_consent_text'] : '';
-            $user_item['photo']       = function_exists( 'wordplus_profiles' ) && wordplus_profiles() ? wordplus_profiles()->photo( $guest_user_id ) : null;
+            $user_item['photo']       = function_exists( 'wordplus_profiles' ) && wordplus_profiles() && Better_Messages()->guests->is_visitor_here( $guest_user_id ) ? wordplus_profiles()->photo( $guest_user_id ) : null;
             $user_item['addresses']   = $this->addresses_of( $guest_user_id );
             $user_item['flags']       = function_exists( 'wordplus_geo' ) && wordplus_geo() ? wordplus_geo()->flags_url() : '';
 
@@ -450,8 +450,20 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
             return $user_item;
         }
 
+        private function last_addresses( array $people ){
+            $found = count( $people ) > 0 && function_exists( 'wordplus_addresses' ) && wordplus_addresses() ? wordplus_addresses()->last_of( $people ) : array();
+
+            foreach( array_keys( $found ) as $person ){
+                if( (int) $person < 0 && ! Better_Messages()->guests->is_visitor_here( (int) $person ) ){
+                    unset( $found[ $person ] );
+                }
+            }
+
+            return $found;
+        }
+
         public function addresses_of( int $person ){
-            if( ! function_exists( 'wordplus_addresses' ) || ! wordplus_addresses() ){
+            if( ! function_exists( 'wordplus_addresses' ) || ! wordplus_addresses() || ( $person < 0 && ! Better_Messages()->guests->is_visitor_here( $person ) ) ){
                 return array();
             }
 
@@ -541,7 +553,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
             }
 
             if( function_exists( 'wordplus_addresses' ) && wordplus_addresses() ){
-                $last = wordplus_addresses()->last( $user_id );
+                $last = $user_id > 0 || Better_Messages()->guests->is_visitor_here( (int) $user_id ) ? wordplus_addresses()->last( $user_id ) : null;
 
                 if( $last ){
                     $details['address'] = array(
@@ -561,7 +573,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
         public function remove_guest_photo( WP_REST_Request $request ){
             $guest_id = -1 * abs( (int) $request->get_param('guestId') );
 
-            if( 0 === $guest_id || ! function_exists( 'wordplus_profiles' ) || ! wordplus_profiles() ){
+            if( 0 === $guest_id || ! function_exists( 'wordplus_profiles' ) || ! wordplus_profiles() || ! Better_Messages()->guests->is_visitor_here( $guest_id ) ){
                 return new WP_Error( 'invalid_guest', 'Invalid guest ID', array( 'status' => 400 ) );
             }
 
@@ -685,7 +697,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                 'users'   => []
             ];
 
-            $addresses = function_exists( 'wordplus_addresses' ) && wordplus_addresses() ? wordplus_addresses()->last_of( array_map( function( $row ){ return -1 * abs( (int) $row['id'] ); }, (array) $rows ) ) : array();
+            $addresses = $this->last_addresses( array_map( function( $row ){ return -1 * abs( (int) $row['id'] ); }, (array) $rows ) );
 
             foreach( (array) $rows as $user ){
                 $user          = Better_Messages()->encryption->open_guest_row( $user );
@@ -736,6 +748,13 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
             return true;
         }
 
+        private static function searched_id( $search )
+        {
+            $search = trim( (string) $search );
+
+            return preg_match( '/^-?\d{1,18}$/', $search ) ? (int) $search : 0;
+        }
+
         public function search_users( WP_REST_Request $request )
         {
             global $wpdb;
@@ -751,25 +770,23 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                 return [];
             }
 
-            $where_sql = '';
+            $where_sql = "WHERE `bm_users`.`ID` <> 0";
             $where_args = array();
 
             if ( $search !== '' ) {
                 $search_like = '%' . $wpdb->esc_like( $search ) . '%';
-                $where_sql = "WHERE ( `bm_users`.`ID` = %s
+                $where_sql .= " AND ( `bm_users`.`ID` = %d
                 OR `bm_users`.`user_nicename` LIKE %s
                 OR `bm_users`.`display_name` LIKE %s
                 OR `bm_users`.`first_name` LIKE %s
                 OR `bm_users`.`last_name` LIKE %s
                 OR `bm_users`.`nickname` LIKE %s
                 OR `wp_users`.`user_email` LIKE %s )";
-                $where_args = array( $search, $search_like, $search_like, $search_like, $search_like, $search_like, $search_like );
+                $where_args = array( self::searched_id( $search ), $search_like, $search_like, $search_like, $search_like, $search_like, $search_like );
             }
 
             if ( ! empty( $request->get_param( 'exclude_guests' ) ) ) {
-                $where_sql = $where_sql === ''
-                    ? "WHERE `bm_users`.`ID` > 0"
-                    : $where_sql . " AND `bm_users`.`ID` > 0";
+                $where_sql .= " AND `bm_users`.`ID` > 0";
             }
 
             $offset = ( $page - 1 ) * $per_page;
@@ -980,16 +997,17 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
 
             $sql = $wpdb->prepare("
             SELECT ID FROM `" . bm_get_table('users') . "`
-            WHERE ID IN (SELECT sender_id FROM `" . bm_get_table('messages') . "` GROUP BY sender_id)
+            WHERE ID <> 0
+            AND ID IN (SELECT sender_id FROM `" . bm_get_table('messages') . "` GROUP BY sender_id)
             AND (
-                ID = %s
+                ID = %d
                 OR `user_nicename` LIKE %s
                 OR `display_name` LIKE %s 
                 OR `first_name` LIKE %s
                 OR `last_name` LIKE %s
                 OR `nickname` LIKE %s
             )
-            LIMIT 0, 10", $search, '%' . $search . '%', '%' . $search . '%', '%' . $search . '%', '%' . $search . '%', '%' . $search . '%');
+            LIMIT 0, 10", self::searched_id( $search ), '%' . $search . '%', '%' . $search . '%', '%' . $search . '%', '%' . $search . '%', '%' . $search . '%');
 
             $search_results = $wpdb->get_col( $sql );
 
@@ -1342,7 +1360,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
             }
 
             $senders   = array_values( array_unique( array_filter( array_map( function( $row ){ return (int) $row['sender_id']; }, (array) $messages ) ) ) );
-            $addresses = count( $senders ) > 0 && function_exists( 'wordplus_addresses' ) && wordplus_addresses() ? wordplus_addresses()->last_of( $senders ) : array();
+            $addresses = $this->last_addresses( $senders );
 
             if( count( $messages ) > 0 ) {
                 foreach ($messages as $i => $message) {
@@ -1410,20 +1428,21 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
 
                         $attachment_id = Better_Messages()->functions->get_message_meta( $message['id'], $is_video ? 'bpbm_video_messages' : 'bpbm_voice_messages', true );
 
-                        $cloud_url = $attachment_id ? ( Better_Messages()->encryption->files()->admin_link( $attachment_id ) ?: Better_Messages_Storage()->get_file_url( $attachment_id, 'admin' ) ) : null;
-
-                        if( $cloud_url ) {
-                            $content .= '<div><ul>';
-                            $content .= '<li><a target="_blank" href="' . esc_url( $cloud_url ) . '">' . esc_html( Better_Messages_Storage()->original_name( $attachment_id ) ) . '</a></li>';
-                            $content .= '</ul></div>';
-                        } else {
-                            $attachment_url = wp_get_attachment_url( $attachment_id );
-                            if( $attachment_url ) {
-                                $content .= '<div><ul>';
-                                $content .= '<li><a target="_blank" href="' . $attachment_url . '">' . $attachment_url . '</a></li>';
-                                $content .= '</ul></div>';
+                        $content .= Better_Messages()->network->of_files( $message['id'], function () use ( $message, $attachment_id ) {
+                            if( ! Better_Messages()->network->has_files_here( $message['id'] ) ) {
+                                return '';
                             }
-                        }
+
+                            $cloud_url = $attachment_id ? ( Better_Messages()->encryption->files()->admin_link( $attachment_id ) ?: Better_Messages_Storage()->get_file_url( $attachment_id, 'admin' ) ) : null;
+
+                            if( $cloud_url ) {
+                                return '<div><ul><li><a target="_blank" href="' . esc_url( $cloud_url ) . '">' . esc_html( Better_Messages_Storage()->original_name( $attachment_id ) ) . '</a></li></ul></div>';
+                            }
+
+                            $attachment_url = wp_get_attachment_url( $attachment_id );
+
+                            return $attachment_url ? '<div><ul><li><a target="_blank" href="' . $attachment_url . '">' . $attachment_url . '</a></li></ul></div>' : '';
+                        } );
                     }
 
                     $attachments = Better_Messages()->functions->get_message_meta( $message['id'], 'attachments', true );
@@ -1433,15 +1452,23 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                         $content .= sprintf( _x( 'This message contains %s attachment(s):', 'WP Admin', 'bp-better-messages' ), count( $attachments ) );
 
                         $content .= '<ul>';
-                        foreach ( $attachments as $id => $attachment ){
-                            $cloud_url = Better_Messages()->encryption->files()->admin_link( $id ) ?: Better_Messages_Storage()->get_file_url( $id, 'admin' );
+                        $content .= Better_Messages()->network->of_files( $message['id'], function () use ( $message, $attachments ) {
+                            $items = '';
 
-                            if( $cloud_url ) {
-                                $content .= '<li><a target="_blank" href="' . esc_url( $cloud_url ) . '">' . esc_html( Better_Messages_Storage()->original_name( $id ) ) . '</a></li>';
-                            } else {
-                                $content .= '<li><a target="_blank" href="' . $attachment . '">' . $attachment . '</a></li>';
+                            foreach ( $attachments as $id => $attachment ){
+                                $cloud_url = Better_Messages()->network->has_files_here( $message['id'] )
+                                    ? ( Better_Messages()->encryption->files()->admin_link( $id ) ?: Better_Messages_Storage()->get_file_url( $id, 'admin' ) )
+                                    : null;
+
+                                if( $cloud_url ) {
+                                    $items .= '<li><a target="_blank" href="' . esc_url( $cloud_url ) . '">' . esc_html( Better_Messages_Storage()->original_name( $id ) ) . '</a></li>';
+                                } else {
+                                    $items .= '<li><a target="_blank" href="' . $attachment . '">' . $attachment . '</a></li>';
+                                }
                             }
-                        }
+
+                            return $items;
+                        } );
                         $content .= '</ul>';
                         $content .= '</div>';
                     }
@@ -1450,15 +1477,26 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Admin' ) ):
                         $content .= '<div>';
                         $content .= sprintf( _x( 'This message contains %s attachment(s):', 'WP Admin', 'bp-better-messages' ), count( $review_copy['files'] ) );
                         $content .= '<ul>';
-                        foreach ( (array) $review_copy['files'] as $file_id ) {
-                            $file_id  = (int) $file_id;
-                            $file_url = Better_Messages()->encryption->files()->admin_link( $file_id ) ?: Better_Messages_Storage()->get_file_url( $file_id, 'admin' );
-                            $file_url = $file_url ?: wp_get_attachment_url( $file_id );
+                        $content .= Better_Messages()->network->of_files( $message['id'], function () use ( $message, $review_copy ) {
+                            $items = '';
 
-                            if ( $file_url ) {
-                                $content .= '<li><a target="_blank" href="' . esc_url( $file_url ) . '">' . esc_html( Better_Messages_Storage()->original_name( $file_id ) ) . '</a></li>';
+                            foreach ( (array) $review_copy['files'] as $file_id ) {
+                                $file_id = (int) $file_id;
+
+                                if ( ! Better_Messages()->network->is_file_of( $file_id, $message['id'] ) ) {
+                                    continue;
+                                }
+
+                                $file_url = Better_Messages()->encryption->files()->admin_link( $file_id ) ?: Better_Messages_Storage()->get_file_url( $file_id, 'admin' );
+                                $file_url = $file_url ?: wp_get_attachment_url( $file_id );
+
+                                if ( $file_url ) {
+                                    $items .= '<li><a target="_blank" href="' . esc_url( $file_url ) . '">' . esc_html( Better_Messages_Storage()->original_name( $file_id ) ) . '</a></li>';
+                                }
                             }
-                        }
+
+                            return $items;
+                        } );
                         $content .= '</ul>';
                         $content .= '</div>';
                     }

@@ -225,7 +225,7 @@ if ( ! class_exists( 'Better_Messages_Push_Content' ) ):
             $id      = substr( preg_replace( '/[^a-z0-9-]/i', '', (string) $request->get_param( 'id' ) ), 0, 40 );
             $user_id = get_current_user_id();
 
-            $notification = $this->sample( $user_id, Better_Messages()->functions->get_link( $user_id ) );
+            $notification = $this->sample( $user_id, Better_Messages()->functions->member_thread_url( $user_id, 0 ) );
             $notification['data']['wordplus_test'] = array( 'id' => $id, 'sealed' => false );
 
             $args = array( 'urgency' => 'high', 'ttl' => 60 );

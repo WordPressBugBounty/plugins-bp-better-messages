@@ -598,16 +598,15 @@ if ( ! class_exists( 'WordPlus_SDK_Captcha' ) ) {
         public function routes()
         {
             register_rest_route( self::REST_NAMESPACE, '/captcha', array(
-                array(
-                    'methods'             => 'GET',
-                    'callback'            => array( $this, 'rest_state' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_save' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_state' ),
+                'permission_callback' => array( $this, 'can_manage' ),
+            ) );
+
+            register_rest_route( self::REST_NAMESPACE, '/captcha', array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_save' ),
+                'permission_callback' => array( $this, 'can_manage' ),
             ) );
 
             register_rest_route( self::REST_NAMESPACE, '/captcha/challenge', array(

@@ -100,6 +100,12 @@ if ( ! class_exists( 'Better_Messages_Locked_Files' ) ) :
             return array_keys( (array) $this->all( $item ) );
         }
 
+        public function has( $item, $file = 0 ) {
+            $rows = $this->all( $item );
+
+            return null === $rows ? null : ( $file ? isset( $rows[ $file ] ) : (bool) $rows );
+        }
+
         public function are( $item, array $files, $blurred ) {
             $rows = $this->all( $item );
 

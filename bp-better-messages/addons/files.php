@@ -34,9 +34,13 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                     add_action( 'better_messages_cleaner_job', array( $this, 'cleanup_stale_uploads' ) );
                 }
 
-                if ( Better_Messages()->settings['attachmentsProxy'] === '1' ) {
+                if ( Better_Messages()->settings['attachmentsProxy'] === '1' && ! Better_Messages()->network->is_active() ) {
                     add_filter( 'better_messages_attachment_url', array( $this, 'proxy_attachment_url' ), 10, 4 );
                 }
+            }
+
+            if ( Better_Messages()->network->is_active() ) {
+                add_filter( 'better_messages_attachment_url', array( $this, 'proxy_attachment_url_of_subsite' ), 10, 4 );
             }
 
             add_action( 'bp_better_chat_settings_updated', array($this, 'create_index_file') );
@@ -76,7 +80,7 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             foreach ( $message_ids as $message_id ) {
                 $attachments = Better_Messages()->functions->get_message_meta( $message_id, 'attachments', true );
 
-                if ( is_array( $attachments ) ) {
+                if ( is_array( $attachments ) && Better_Messages()->network->has_files_here( $message_id ) ) {
                     foreach ( array_keys( $attachments ) as $attachment_id ) {
                         $attachment_ids[] = (int) $attachment_id;
                     }
@@ -84,6 +88,10 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             }
 
             $this->prime_attachments( $attachment_ids );
+        }
+
+        private function is_proxied(): bool {
+            return Better_Messages()->network->own_settings()['attachmentsProxy'] === '1';
         }
 
         public function prime_attachments( array $attachment_ids ){
@@ -138,7 +146,7 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                         $thumb_url = $url;
                     } else if ( $in_storage ) {
                         $thumb_url = $url;
-                    } else if ( $file_exists_locally && Better_Messages()->settings['attachmentsProxy'] === '1' ) {
+                    } else if ( $file_exists_locally && $this->is_proxied() ) {
                         $thumb_url = $this->get_proxy_url( $attachment->ID );
                     }
 
@@ -410,62 +418,23 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 array_pop( $selected );
             }
 
-            $this->prime_attachments( array_column( $selected, 'id' ) );
+            foreach ( $this->by_site( $selected ) as $site => $of_site ) {
+                Better_Messages()->network->run( $site, function () use ( $of_site, $thread_id, &$files ) {
+                    $this->prime_attachments( array_column( $of_site, 'id' ) );
 
-            foreach ( $selected as $thread_file ) {
-                $attachment_id = $thread_file['id'];
-                $attachment    = get_post( $attachment_id );
-                if ( ! $attachment ) continue;
+                    foreach ( $of_site as $place => $thread_file ) {
+                        $file = $this->describe_thread_file( $thread_file, $thread_id );
 
-                $url = wp_get_attachment_url( $attachment_id );
-                $url = apply_filters( 'better_messages_attachment_url', $url, $attachment_id, $thread_file['message_id'], $thread_id );
-
-                $thumb_url   = wp_get_attachment_image_url( (int) $attachment_id, array( 200, 200 ) );
-                $local_path  = get_attached_file( $attachment_id );
-                $file_exists_locally = $local_path && file_exists( $local_path );
-                $in_storage  = Better_Messages()->storage && Better_Messages()->storage->is_cloud_bound( $attachment_id );
-
-                if ( $in_storage ) {
-                    $thumb_url = $url;
-                } else if ( $file_exists_locally && Better_Messages()->settings['attachmentsProxy'] === '1' ) {
-                    $url       = $this->get_proxy_url( (int) $attachment_id );
-                    $thumb_url = $this->get_proxy_url( (int) $attachment_id );
-                }
-
-                $size         = $file_exists_locally ? filesize( $local_path ) : 0;
-                if ( $in_storage ) {
-                    $size = Better_Messages()->storage->get_file_size( $attachment_id );
-                }
-                $original_url = wp_get_attachment_url( $attachment_id );
-                $ext          = pathinfo( $original_url, PATHINFO_EXTENSION );
-                $name         = get_post_meta( $attachment_id, 'bp-better-messages-original-name', true );
-                if ( empty( $name ) ) $name = wp_basename( $original_url );
-
-                $message_id   = $thread_file['message_id'];
-
-                $file = array(
-                    'id'        => (int) $attachment_id,
-                    'url'       => $url,
-                    'thumb'     => $thumb_url,
-                    'mimeType'  => $attachment->post_mime_type,
-                    'name'      => $name,
-                    'size'      => $size,
-                    'ext'       => $ext,
-                    'date'      => $attachment->post_date,
-                    'messageId' => $message_id,
-                );
-
-                $link = $in_storage ? Better_Messages()->storage->file_link( (int) $attachment_id ) : null;
-                if ( $link ) {
-                    $file['link'] = $link;
-                }
-
-                if ( Better_Messages()->encryption->files()->is_encrypted( $attachment_id ) ) {
-                    $file = Better_Messages()->encryption->files()->describe( $file, (int) $attachment_id );
-                }
-
-                $files[] = $file;
+                        if ( $file ) {
+                            $files[ $place ] = $file;
+                        }
+                    }
+                } );
             }
+
+            ksort( $files );
+
+            $files = array_values( $files );
 
             $result = array(
                 'files'   => $files,
@@ -479,6 +448,69 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             }
 
             return $result;
+        }
+
+        private function by_site( array $files ): array {
+            $sites = array();
+
+            foreach ( $files as $place => $file ) {
+                $sites[ $file['site'] ][ $place ] = $file;
+            }
+
+            return $sites;
+        }
+
+        private function describe_thread_file( array $thread_file, int $thread_id ): ?array {
+            $attachment_id = $thread_file['id'];
+            $attachment    = get_post( $attachment_id );
+            if ( ! $attachment ) return null;
+
+            $url = wp_get_attachment_url( $attachment_id );
+            $url = apply_filters( 'better_messages_attachment_url', $url, $attachment_id, $thread_file['message_id'], $thread_id );
+
+            $thumb_url   = wp_get_attachment_image_url( (int) $attachment_id, array( 200, 200 ) );
+            $local_path  = get_attached_file( $attachment_id );
+            $file_exists_locally = $local_path && file_exists( $local_path );
+            $in_storage  = Better_Messages()->storage && Better_Messages()->storage->is_cloud_bound( $attachment_id );
+
+            if ( $in_storage ) {
+                $thumb_url = $url;
+            } else if ( $file_exists_locally && $this->is_proxied() ) {
+                $url       = $this->get_proxy_url( (int) $attachment_id );
+                $thumb_url = $this->get_proxy_url( (int) $attachment_id );
+            }
+
+            $size         = $file_exists_locally ? filesize( $local_path ) : 0;
+            if ( $in_storage ) {
+                $size = Better_Messages()->storage->get_file_size( $attachment_id );
+            }
+            $original_url = wp_get_attachment_url( $attachment_id );
+            $ext          = pathinfo( $original_url, PATHINFO_EXTENSION );
+            $name         = get_post_meta( $attachment_id, 'bp-better-messages-original-name', true );
+            if ( empty( $name ) ) $name = wp_basename( $original_url );
+
+            $file = array(
+                'id'        => (int) $attachment_id,
+                'url'       => $url,
+                'thumb'     => $thumb_url,
+                'mimeType'  => $attachment->post_mime_type,
+                'name'      => $name,
+                'size'      => $size,
+                'ext'       => $ext,
+                'date'      => $attachment->post_date,
+                'messageId' => $thread_file['message_id'],
+            );
+
+            $link = $in_storage ? Better_Messages()->storage->file_link( (int) $attachment_id ) : null;
+            if ( $link ) {
+                $file['link'] = $link;
+            }
+
+            if ( Better_Messages()->encryption->files()->is_encrypted( $attachment_id ) ) {
+                $file = Better_Messages()->encryption->files()->describe( $file, (int) $attachment_id );
+            }
+
+            return Better_Messages()->network->name_site_of_file( $file );
         }
 
         public function get_thread_files( int $thread_id ): array {
@@ -504,30 +536,75 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                 $thread_id
             ) );
 
-            $messages = array();
+            $sent       = array();
+            $on_network = Better_Messages()->network->is_active();
+
+            if ( $on_network ) {
+                foreach ( array_chunk( array_column( $rows, 'id' ), 500 ) as $chunk ) {
+                    update_meta_cache( 'bm_message', $chunk );
+                }
+            }
 
             foreach ( $rows as $row ) {
                 $attachments = maybe_unserialize( $row->meta_value );
 
                 if ( ! is_array( $attachments ) ) continue;
 
+                $site = $on_network ? Better_Messages()->network->files_site( $row->id ) : 0;
+
+                if ( $on_network && $site === 0 ) continue;
+
                 foreach ( array_keys( $attachments ) as $attachment_id ) {
                     $attachment_id = (int) $attachment_id;
 
-                    if ( $attachment_id > 0 && ! isset( $messages[ $attachment_id ] ) ) {
-                        $messages[ $attachment_id ] = (int) $row->id;
+                    if ( $attachment_id > 0 && ! isset( $sent[ $site . ':' . $attachment_id ] ) ) {
+                        $sent[ $site . ':' . $attachment_id ] = array( 'id' => $attachment_id, 'message_id' => (int) $row->id, 'site' => $site );
                     }
                 }
             }
 
-            if ( empty( $messages ) ) {
+            if ( empty( $sent ) ) {
                 return array();
             }
 
-            $ids          = array_keys( $messages );
+            $sent  = array_values( $sent );
+            $files = array();
+
+            foreach ( $this->by_site( $sent ) as $site => $of_site ) {
+                $mimes = Better_Messages()->network->run( $site, function () use ( $of_site ) {
+                    return $this->mimes_of_files( array_column( $of_site, 'id' ) );
+                } );
+
+                foreach ( $of_site as $place => $file ) {
+                    if ( ! isset( $mimes[ $file['id'] ] ) ) continue;
+
+                    $mime = (string) $mimes[ $file['id'] ]->post_mime_type;
+
+                    if ( strpos( $mime, 'image/' ) === 0 ) {
+                        $type = 'photos';
+                    } else if ( strpos( $mime, 'video/' ) === 0 ) {
+                        $type = 'videos';
+                    } else if ( strpos( $mime, 'audio/' ) === 0 ) {
+                        $type = 'audio';
+                    } else {
+                        $type = 'files';
+                    }
+
+                    $files[ $place ] = $file + array( 'type' => $type );
+                }
+            }
+
+            ksort( $files );
+
+            return array_values( $files );
+        }
+
+        private function mimes_of_files( array $ids ): array {
+            global $wpdb;
+
             $placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 
-            $mimes = $wpdb->get_results( $wpdb->prepare(
+            return (array) $wpdb->get_results( $wpdb->prepare(
                 "SELECT p.ID, p.post_mime_type
                  FROM {$wpdb->posts} p
                  INNER JOIN {$wpdb->postmeta} pm_attach
@@ -539,32 +616,6 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
                  AND p.post_status IN ('inherit','private')",
                 $ids
             ), OBJECT_K );
-
-            $files = array();
-
-            foreach ( $messages as $attachment_id => $message_id ) {
-                if ( ! isset( $mimes[ $attachment_id ] ) ) continue;
-
-                $mime = (string) $mimes[ $attachment_id ]->post_mime_type;
-
-                if ( strpos( $mime, 'image/' ) === 0 ) {
-                    $type = 'photos';
-                } else if ( strpos( $mime, 'video/' ) === 0 ) {
-                    $type = 'videos';
-                } else if ( strpos( $mime, 'audio/' ) === 0 ) {
-                    $type = 'audio';
-                } else {
-                    $type = 'files';
-                }
-
-                $files[] = array(
-                    'id'         => (int) $attachment_id,
-                    'message_id' => (int) $message_id,
-                    'type'       => $type,
-                );
-            }
-
-            return $files;
         }
 
         public function remove_old_attachments(){
@@ -1614,13 +1665,34 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
         }
 
         public function addresses_are_signed(): bool {
-            return Better_Messages()->settings['attachmentsProxy'] === '1'
+            return Better_Messages()->network->is_active()
+                || Better_Messages()->settings['attachmentsProxy'] === '1'
                 || ( Better_Messages()->storage && Better_Messages()->storage->private_links_available() )
                 || Better_Messages()->encryption->ever_used();
         }
 
         public function get_proxy_url( int $attachment_id ): string {
-            return get_rest_url( null, 'better-messages/v1/file/' . $attachment_id );
+            $url = get_rest_url( null, 'better-messages/v1/file/' . $attachment_id );
+
+            return Better_Messages()->network->is_active() ? add_query_arg( 'site', get_current_blog_id(), $url ) : $url;
+        }
+
+        public function proxy_attachment_url_of_subsite( $url, $attachment_id, $message_id, $thread_id ) {
+            $settings = Better_Messages()->network->own_settings();
+
+            return $settings['attachmentsEnable'] === '1' && $settings['attachmentsProxy'] === '1'
+                ? $this->proxy_attachment_url( $url, $attachment_id, $message_id, $thread_id )
+                : $url;
+        }
+
+        private function allow_other_subsites(): void {
+            $origin = get_http_origin();
+            $host   = $origin ? wp_parse_url( $origin, PHP_URL_HOST ) : null;
+
+            if ( $host && Better_Messages()->network->is_active() && ! empty( get_sites( array( 'domain' => $host, 'number' => 1, 'fields' => 'ids' ) ) ) ) {
+                header( 'Access-Control-Allow-Origin: ' . esc_url_raw( $origin ) );
+                header( 'Vary: Origin', false );
+            }
         }
 
         public function proxy_attachment_url( $url, $attachment_id, $message_id, $thread_id ): string {
@@ -1829,6 +1901,8 @@ if ( !class_exists( 'Better_Messages_Files' ) ):
             if ( $access_error ) {
                 return $access_error;
             }
+
+            $this->allow_other_subsites();
 
             if ( Better_Messages()->encryption->files()->is_encrypted( $attachment_id ) ) {
                 return Better_Messages()->encryption->files()->serve( $attachment_id, $request );

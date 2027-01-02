@@ -928,7 +928,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
             $table = $this->table();
 
-            dbDelta( "CREATE TABLE {$table} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   blog_id bigint(20) NOT NULL DEFAULT 1,
   plugin varchar(64) NOT NULL DEFAULT '',
@@ -959,7 +959,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
   KEY uploads (blog_id,plugin,user_id,state),
   KEY object_key (object_key(191)),
   KEY origin (origin(32))
-) " . $wpdb->get_charset_collate() . ';' );
+) ", $table ) . $wpdb->get_charset_collate() . ';' );
 
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 return false;
@@ -977,7 +977,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_storage_objects}" );
+            $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $wpdb->wordplus_storage_objects ) );
             delete_site_option( self::SCHEMA_OPTION );
             $this->table_ready = null;
         }
@@ -1002,10 +1002,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             $now      = time();
 
             $added = $wpdb->query( $wpdb->prepare(
-                "INSERT IGNORE INTO {$wpdb->wordplus_storage_objects}
+                "INSERT IGNORE INTO %i
                 (blog_id, plugin, ref, variant, path, item_key, name, mime, size, user_id, location, object_key, state, attempts, next_attempt_at, created_at, updated_at)
                 VALUES (%d, %s, %d, %s, %s, %s, %s, %s, %d, %d, %s, %s, %s, 0, 0, %d, %d)",
-                get_current_blog_id(),
+                $wpdb->wordplus_storage_objects, get_current_blog_id(),
                 (string) $plugin,
                 (int) $ref,
                 $variant,
@@ -1023,7 +1023,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             ) );
 
             if ( 1 === (int) $added && '' !== self::origin() && $this->origins() ) {
-                $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->wordplus_storage_objects} SET origin = %s WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s", self::origin(), get_current_blog_id(), (string) $plugin, (int) $ref, $variant ) );
+                $wpdb->query( $wpdb->prepare( "UPDATE %i SET origin = %s WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s", $wpdb->wordplus_storage_objects, self::origin(), get_current_blog_id(), (string) $plugin, (int) $ref, $variant ) );
                 $this->row_cache = array();
             }
 
@@ -1047,10 +1047,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 $variant  = isset( $args['variant'] ) ? substr( (string) $args['variant'], 0, 32 ) : '';
 
                 $inserted = $wpdb->query( $wpdb->prepare(
-                    "INSERT IGNORE INTO {$wpdb->wordplus_storage_objects}
+                    "INSERT IGNORE INTO %i
                     (blog_id, plugin, ref, variant, path, item_key, name, mime, size, user_id, location, object_key, state, attempts, next_attempt_at, created_at, updated_at)
                     VALUES (%d, %s, %d, %s, %s, %s, %s, %s, %d, %d, %s, %s, %s, 0, 0, %d, %d)",
-                    get_current_blog_id(),
+                    $wpdb->wordplus_storage_objects, get_current_blog_id(),
                     (string) $plugin,
                     (int) $args['ref'],
                     $variant,
@@ -1068,7 +1068,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 ) );
 
                 if ( 1 === (int) $inserted && '' !== self::origin() && $this->origins() ) {
-                    $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->wordplus_storage_objects} SET origin = %s WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s", self::origin(), get_current_blog_id(), (string) $plugin, (int) $args['ref'], $variant ) );
+                    $wpdb->query( $wpdb->prepare( "UPDATE %i SET origin = %s WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s", $wpdb->wordplus_storage_objects, self::origin(), get_current_blog_id(), (string) $plugin, (int) $args['ref'], $variant ) );
                 }
 
                 ++$added;
@@ -1094,8 +1094,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             }
 
             $row = $wpdb->get_row( $wpdb->prepare(
-                "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s",
-                get_current_blog_id(), (string) $plugin, (int) $ref, (string) $variant
+                "SELECT * FROM %i WHERE blog_id = %d AND plugin = %s AND ref = %d AND variant = %s",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(), (string) $plugin, (int) $ref, (string) $variant
             ) );
 
             $this->row_cache[ $cache ] = $row ? $row : null;
@@ -1115,8 +1115,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
 
             foreach ( array_chunk( $refs, 500 ) as $chunk ) {
                 $rows = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND plugin = %s AND variant = %s AND ref IN (" . implode( ',', array_fill( 0, count( $chunk ), '%d' ) ) . ')',
-                    array_merge( array( get_current_blog_id(), (string) $plugin, (string) $variant ), $chunk )
+                    "SELECT * FROM %i WHERE blog_id = %d AND plugin = %s AND variant = %s AND ref IN (" . implode( ',', array_fill( 0, count( $chunk ), '%d' ) ) . ')',
+                    array_merge( array( $wpdb->wordplus_storage_objects, get_current_blog_id(), (string) $plugin, (string) $variant ), $chunk )
                 ) );
 
                 $found = array();
@@ -1139,7 +1139,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 return null;
             }
 
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE id = %d AND blog_id IN (%d, 0)", (int) $id, get_current_blog_id() ) );
+            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM %i WHERE id = %d AND blog_id IN (%d, 0)", $wpdb->wordplus_storage_objects, (int) $id, get_current_blog_id() ) );
 
             return $row ? $row : null;
         }
@@ -1154,7 +1154,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
                 return is_wp_error( $table ) ? $table : null;
             }
 
-            $rows = $this->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE id = %d AND blog_id IN (%d, 0)", (int) $id, get_current_blog_id() ) ) );
+            $rows = $this->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT * FROM %i WHERE id = %d AND blog_id IN (%d, 0)", $wpdb->wordplus_storage_objects, (int) $id, get_current_blog_id() ) ) );
 
             return is_wp_error( $rows ) ? $rows : ( $rows ? $rows[0] : null );
         }
@@ -1189,8 +1189,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             global $wpdb;
 
             $claimed = $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->wordplus_storage_objects} SET state = %s, updated_at = %d WHERE id = %d AND state = %s",
-                $to, time(), (int) $row->id, $from
+                "UPDATE %i SET state = %s, updated_at = %d WHERE id = %d AND state = %s",
+                $wpdb->wordplus_storage_objects, $to, time(), (int) $row->id, $from
             ) );
 
             $this->row_cache = array();
@@ -1299,8 +1299,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             }
 
             $switched = $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->wordplus_storage_objects} SET object_key = %s, size = %d, mime = %s, updated_at = %d WHERE id = %d AND state = 'stored' AND object_key = %s",
-                $key, $size, (string) $target->mime, time(), (int) $row->id, $old
+                "UPDATE %i SET object_key = %s, size = %d, mime = %s, updated_at = %d WHERE id = %d AND state = 'stored' AND object_key = %s",
+                $wpdb->wordplus_storage_objects, $key, $size, (string) $target->mime, time(), (int) $row->id, $old
             ) );
 
             $this->reset_caches();
@@ -1954,8 +1954,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             }
 
             $rows = $wpdb->get_results( $wpdb->prepare(
-                "SELECT location, state, plugin, COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND ( %s = '' OR plugin = %s ) GROUP BY location, state, plugin",
-                get_current_blog_id(), (string) $plugin, (string) $plugin
+                "SELECT location, state, plugin, COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM %i WHERE blog_id = %d AND ref IS NOT NULL AND ( %s = '' OR plugin = %s ) GROUP BY location, state, plugin",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(), (string) $plugin, (string) $plugin
             ), ARRAY_A );
 
             return array_map( function ( $row ) {
@@ -1987,8 +1987,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage' ) ) {
             }
 
             $rows = $this->read( fn () => $wpdb->query( $wpdb->prepare(
-                "SELECT COUNT(*) AS files FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND location = %s AND state IN ('stored','moving','pending_move','deleting','removing','delete_failed','uploading')",
-                get_current_blog_id(), (string) $location_id
+                "SELECT COUNT(*) AS files FROM %i WHERE blog_id = %d AND location = %s AND state IN ('stored','moving','pending_move','deleting','removing','delete_failed','uploading')",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(), (string) $location_id
             ) ) );
 
             if ( is_wp_error( $rows ) ) {

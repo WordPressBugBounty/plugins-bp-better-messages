@@ -639,10 +639,14 @@ if ( ! class_exists( 'Better_Messages_Group_Calls_Log' ) ) :
         }
 
         public function title_of( $thread_id ) {
-            $chat_id = (int) Better_Messages()->functions->get_thread_meta( (int) $thread_id, 'chat_id' );
+            $room = Better_Messages()->network->of_thread( $thread_id, function () use ( $thread_id ) {
+                $chat_id = Better_Messages()->network->linked_id( (int) $thread_id, 'chat_id' );
 
-            if ( $chat_id > 0 && get_post_type( $chat_id ) === 'bpbm-chat' ) {
-                return html_entity_decode( get_the_title( $chat_id ), ENT_QUOTES );
+                return $chat_id > 0 && get_post_type( $chat_id ) === 'bpbm-chat' ? html_entity_decode( get_the_title( $chat_id ), ENT_QUOTES ) : null;
+            } );
+
+            if ( $room !== null ) {
+                return $room;
             }
 
             $thread = Better_Messages()->functions->get_thread( (int) $thread_id );

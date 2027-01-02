@@ -49,16 +49,15 @@ if ( ! class_exists( 'WordPlus_SDK_Stickers_REST' ) ) {
             };
 
             register_rest_route( $namespace, $packs, array(
-                array(
-                    'methods'             => 'GET',
-                    'callback'            => $handler( 'list_packs' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => $handler( 'create_pack' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
+                'methods'             => 'GET',
+                'callback'            => $handler( 'list_packs' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
+            ) );
+
+            register_rest_route( $namespace, $packs, array(
+                'methods'             => 'POST',
+                'callback'            => $handler( 'create_pack' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/reorder', array(
@@ -68,16 +67,15 @@ if ( ! class_exists( 'WordPlus_SDK_Stickers_REST' ) ) {
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)', array(
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => $handler( 'update_pack' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
-                array(
-                    'methods'             => 'DELETE',
-                    'callback'            => $handler( 'delete_pack' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
+                'methods'             => 'POST',
+                'callback'            => $handler( 'update_pack' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
+            ) );
+
+            register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)', array(
+                'methods'             => 'DELETE',
+                'callback'            => $handler( 'delete_pack' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/stickers', array(
@@ -99,16 +97,15 @@ if ( ! class_exists( 'WordPlus_SDK_Stickers_REST' ) ) {
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/stickers/(?P<sticker_id>[A-Za-z0-9_-]+)/translations/(?P<locale>[A-Za-z0-9_-]+)/image', array(
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => $handler( 'upload_sticker_translation_image' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
-                array(
-                    'methods'             => 'DELETE',
-                    'callback'            => $handler( 'delete_sticker_translation_image' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
+                'methods'             => 'POST',
+                'callback'            => $handler( 'upload_sticker_translation_image' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
+            ) );
+
+            register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/stickers/(?P<sticker_id>[A-Za-z0-9_-]+)/translations/(?P<locale>[A-Za-z0-9_-]+)/image', array(
+                'methods'             => 'DELETE',
+                'callback'            => $handler( 'delete_sticker_translation_image' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/cover', array(
@@ -118,16 +115,15 @@ if ( ! class_exists( 'WordPlus_SDK_Stickers_REST' ) ) {
             ) );
 
             register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/translations/(?P<locale>[A-Za-z0-9_-]+)/cover', array(
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => $handler( 'upload_pack_translation_cover' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
-                array(
-                    'methods'             => 'DELETE',
-                    'callback'            => $handler( 'delete_pack_translation_cover' ),
-                    'permission_callback' => array( $this, 'permission_admin' ),
-                ),
+                'methods'             => 'POST',
+                'callback'            => $handler( 'upload_pack_translation_cover' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
+            ) );
+
+            register_rest_route( $namespace, $packs . '/(?P<id>[A-Za-z0-9_-]+)/translations/(?P<locale>[A-Za-z0-9_-]+)/cover', array(
+                'methods'             => 'DELETE',
+                'callback'            => $handler( 'delete_pack_translation_cover' ),
+                'permission_callback' => array( $this, 'permission_admin' ),
             ) );
 
             register_rest_route( $namespace, $catalog, array(

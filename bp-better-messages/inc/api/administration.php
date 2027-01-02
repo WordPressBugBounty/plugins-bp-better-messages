@@ -144,7 +144,7 @@ if ( ! class_exists( 'Better_Messages_Rest_Api_Administration' ) ) :
         }
 
         private function chat_id_of( $thread_id ) {
-            $chat_id = (int) Better_Messages()->functions->get_thread_meta( (int) $thread_id, 'chat_id' );
+            $chat_id = Better_Messages()->network->linked_id( (int) $thread_id, 'chat_id' );
 
             return $chat_id > 0 && get_post_type( $chat_id ) === 'bpbm-chat' ? $chat_id : 0;
         }

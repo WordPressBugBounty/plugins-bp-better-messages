@@ -218,7 +218,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
             global $wpdb;
 
             for ( $try = 0; $try < 8; $try++ ) {
-                $rows = WordPlus_SDK::read( fn () => $wpdb->query( $wpdb->prepare( "SELECT option_name AS name, option_value AS value FROM {$wpdb->options} WHERE option_name IN ('siteurl', %s)", self::STATE ) ) );
+                $rows = WordPlus_SDK::read( fn () => $wpdb->query( $wpdb->prepare( "SELECT option_name AS name, option_value AS value FROM %i WHERE option_name IN ('siteurl', %s)", $wpdb->options, self::STATE ) ) );
 
                 if ( is_wp_error( $rows ) ) {
                     return $rows;
@@ -259,7 +259,7 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                     continue;
                 }
 
-                $done = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", maybe_serialize( $value ), self::STATE, $raw ) );
+                $done = $wpdb->query( $wpdb->prepare( "UPDATE %i SET option_value = %s WHERE option_name = %s AND option_value = %s", $wpdb->options, maybe_serialize( $value ), self::STATE, $raw ) );
 
                 if ( false === $done ) {
                     return new WP_Error( 'wordplus_write_failed', '' !== (string) $wpdb->last_error ? (string) $wpdb->last_error : 'The database did not answer.' );
@@ -276,10 +276,11 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
         }
 
         const PROVIDERS = array(
-            'stripe' => 'Stripe', 'paypal' => 'PayPal', 'mollie' => 'Mollie', 'ccbill' => 'CCBill', 'ecb' => 'ECB', 'vies' => 'VIES',
+            'stripe' => 'Stripe', 'paypal' => 'PayPal', 'mollie' => 'Mollie', 'ccbill' => 'CCBill', 'btcpay' => 'BTCPay Server', 'ecb' => 'ECB', 'frankfurter' => 'Frankfurter', 'vies' => 'VIES',
+            'tron' => 'Tron', 'base' => 'Base', 'polygon' => 'Polygon', 'ethereum' => 'Ethereum',
             'postmark' => 'Postmark', 'sendgrid' => 'SendGrid', 'mailgun' => 'Mailgun', 'ses' => 'Amazon SES', 'smtp' => 'SMTP',
             'giphy' => 'GIPHY', 'klipy' => 'KLIPY', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha', 'recaptcha' => 'reCAPTCHA',
-            'friendly' => 'Friendly Captcha', 'didit' => 'Didit', 'openai' => 'OpenAI', 'anthropic' => 'Anthropic', 'gemini' => 'Gemini',
+            'friendly' => 'Friendly Captcha', 'didit' => 'Didit',
             'google' => 'Google', 'microsoft' => 'Microsoft', 'apple' => 'Apple', 'facebook' => 'Facebook', 'github' => 'GitHub',
         );
 
@@ -298,7 +299,8 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                     $known[ $which ] = sprintf( __( 'payouts, as %s cannot say whether they may be made', 'wordplus-sdk' ), $product ? (string) $product->get( 'name' ) : substr( (string) $which, 8 ) );
                 }
 
-                $of    = (string) apply_filters( 'wordplus_service_provider_name', $known[ $which ] ?? $known[ explode( ':', (string) $which )[0] ] ?? (string) $which, (string) $service, (string) $which );
+                $said  = $known[ $which ] ?? $known[ explode( ':', (string) $which )[0] ] ?? self::ai_name( (string) $which );
+                $of    = (string) apply_filters( 'wordplus_service_provider_name', '' !== $said ? $said : (string) $which, (string) $service, (string) $which );
                 /* translators: 1: a service's name, 2: its provider's name */
                 $name = sprintf( __( '%1$s (%2$s)', 'wordplus-sdk' ), $name, $of );
             }
@@ -308,6 +310,25 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
                 'mail'   => ! empty( $services[ $service ]['mail'] ),
                 'screen' => (string) apply_filters( 'wordplus_service_screen', '', (string) $service, (string) $which ),
             );
+        }
+
+        private static function ai_name( $id )
+        {
+            $sdk = WordPlus_SDK::instance();
+
+            if ( ! $sdk->has_part( 'ai' ) ) {
+                return '';
+            }
+
+            require_once $sdk->path( 'src/class-ai.php' );
+
+            if ( method_exists( 'WordPlus_SDK_AI_Loader', 'name' ) ) {
+                return WordPlus_SDK_AI_Loader::name( $id );
+            }
+
+            $provider = $sdk->ai() ? $sdk->ai()->provider( $id ) : null;
+
+            return $provider ? (string) $provider->name() : '';
         }
 
         private static function error_of( array $failure )
@@ -582,16 +603,15 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
         public function routes()
         {
             register_rest_route( 'wordplus/v1', '/service-alerts', array(
-                array(
-                    'methods'             => 'GET',
-                    'callback'            => array( $this, 'rest_state' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_save' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_state' ),
+                'permission_callback' => array( $this, 'can_manage' ),
+            ) );
+
+            register_rest_route( 'wordplus/v1', '/service-alerts', array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_save' ),
+                'permission_callback' => array( $this, 'can_manage' ),
             ) );
         }
 
@@ -641,6 +661,10 @@ if ( ! class_exists( 'WordPlus_SDK_Service_Alerts' ) ) {
             $logs  = array();
 
             foreach ( $this->alerting() as $id => $alert ) {
+                if ( 'ai' === $alert['service'] && ! WordPlus_SDK::instance()->has_part( 'ai' ) ) {
+                    continue;
+                }
+
                 if ( ! isset( $logs[ $alert['log'] ] ) ) {
                     $logs[ $alert['log'] ] = WordPlus_SDK::service_log( $alert['log'] );
                 }

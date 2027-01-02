@@ -75,8 +75,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_SSA' ) ) {
             global $wpdb;
 
             $row = $wpdb->get_row( $wpdb->prepare(
-                "SELECT rescheduled_from_appointment_id AS `from`, rescheduled_to_appointment_id AS `to`, status FROM {$wpdb->prefix}ssa_appointments WHERE id = %d",
-                (int) $id
+                "SELECT rescheduled_from_appointment_id AS `from`, rescheduled_to_appointment_id AS `to`, status FROM %i WHERE id = %d",
+                $wpdb->prefix . 'ssa_appointments', (int) $id
             ), ARRAY_A );
 
             return is_array( $row ) ? array( 'from' => (int) $row['from'], 'to' => (int) $row['to'], 'status' => (string) $row['status'] ) : null;
@@ -261,11 +261,11 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_SSA' ) ) {
             $row = $wpdb->get_row( $wpdb->prepare(
                 "SELECT a.id, a.appointment_type_id, a.customer_id, a.customer_information, a.start_date, a.end_date, a.web_meeting_url, a.status,
                     t.title, t.capacity, t.capacity_type, t.web_meetings,
-                    ( SELECT m.meta_value FROM {$wpdb->prefix}ssa_appointment_meta m WHERE m.appointment_id = a.id AND m.meta_key = 'status' ORDER BY m.id DESC LIMIT 1 ) AS marked
-                FROM {$wpdb->prefix}ssa_appointments a
-                LEFT JOIN {$wpdb->prefix}ssa_appointment_types t ON t.id = a.appointment_type_id
+                    ( SELECT m.meta_value FROM %i m WHERE m.appointment_id = a.id AND m.meta_key = 'status' ORDER BY m.id DESC LIMIT 1 ) AS marked
+                FROM %i a
+                LEFT JOIN %i t ON t.id = a.appointment_type_id
                 WHERE a.id = %d",
-                (int) $id
+                $wpdb->prefix . 'ssa_appointment_meta', $wpdb->prefix . 'ssa_appointments', $wpdb->prefix . 'ssa_appointment_types', (int) $id
             ), ARRAY_A );
 
             if ( ! is_array( $row ) ) {
@@ -358,8 +358,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_SSA' ) ) {
 
             $staff = isset( $slot[3] ) ? $slot[3] : '';
             $ids   = $wpdb->get_col( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}ssa_appointments WHERE appointment_type_id = %d AND start_date = %s ORDER BY id ASC",
-                (int) $slot[1],
+                "SELECT id FROM %i WHERE appointment_type_id = %d AND start_date = %s ORDER BY id ASC",
+                $wpdb->prefix . 'ssa_appointments', (int) $slot[1],
                 gmdate( 'Y-m-d H:i:s', (int) $slot[2] )
             ) );
 

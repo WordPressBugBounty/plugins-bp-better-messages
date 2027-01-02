@@ -259,6 +259,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Bulk_Message' ) ):
                 );
             }
 
+            Better_Messages()->network->keep_job_site( $job_id );
+
             foreach ( $attachment_ids as $att_id ) {
                 delete_post_meta( $att_id, 'bp-better-messages-bulk-attachment' );
                 update_post_meta( $att_id, 'bp-better-messages-bulk-job-id', $job_id );
@@ -353,6 +355,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Bulk_Message' ) ):
             if ( ! $job_id ) {
                 return new WP_Error( 'rest_error', __('Failed to create follow-up job', 'bp-better-messages'), [ 'status' => 500 ] );
             }
+
+            Better_Messages()->network->keep_job_site( $job_id );
 
             foreach ( $attachment_ids as $att_id ) {
                 delete_post_meta( $att_id, 'bp-better-messages-bulk-attachment' );
@@ -1282,7 +1286,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api_Bulk_Message' ) ):
             $formatted->updated_at  = (int) $message->updated_at;
             $formatted->favorited   = 0;
 
-            $meta = apply_filters( 'better_messages_rest_message_meta', array(), (int) $message->id, 0, $message->message );
+            $meta = Better_Messages()->network->message_meta( (int) $message->id, 0, $message->message );
             $formatted->meta = empty( $meta ) ? (object) array() : $meta;
 
             $formatted->message     = Better_Messages()->functions->format_message(

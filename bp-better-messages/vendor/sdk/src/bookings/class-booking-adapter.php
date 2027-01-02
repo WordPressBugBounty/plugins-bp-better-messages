@@ -73,7 +73,9 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Adapter' ) ) {
             ob_start();
             $this->page( $id, $recipient, $classes );
 
-            return trim( (string) ob_get_clean() );
+            $html = (string) ob_get_clean();
+
+            return trim( $html );
         }
 
         protected static function utc( $datetime )

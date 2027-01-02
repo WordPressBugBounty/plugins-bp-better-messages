@@ -622,16 +622,15 @@ if ( ! class_exists( 'WordPlus_SDK_Geo' ) ) {
         public function routes()
         {
             register_rest_route( self::REST_NAMESPACE, '/geo', array(
-                array(
-                    'methods'             => 'GET',
-                    'callback'            => array( $this, 'present' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_save' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'present' ),
+                'permission_callback' => array( $this, 'can_manage' ),
+            ) );
+
+            register_rest_route( self::REST_NAMESPACE, '/geo', array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_save' ),
+                'permission_callback' => array( $this, 'can_manage' ),
             ) );
 
             register_rest_route( self::REST_NAMESPACE, '/geo/download', array(

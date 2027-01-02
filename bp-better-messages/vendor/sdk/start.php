@@ -5,13 +5,13 @@ if ( ! isset( $GLOBALS['wordplus_sdk_copies'] ) || ! is_array( $GLOBALS['wordplu
     $GLOBALS['wordplus_sdk_copies'] = array();
 }
 
-$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.6.0';
+$GLOBALS['wordplus_sdk_copies'][ __DIR__ ] = '1.6.6';
 
 if ( ! isset( $GLOBALS['wordplus_sdk_stamps'] ) || ! is_array( $GLOBALS['wordplus_sdk_stamps'] ) ) {
     $GLOBALS['wordplus_sdk_stamps'] = array();
 }
 
-$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1798447347;
+$GLOBALS['wordplus_sdk_stamps'][ __DIR__ ] = 1798822604;
 
 if ( ! isset( $GLOBALS['wordplus_sdk_knows'] ) || ! is_array( $GLOBALS['wordplus_sdk_knows'] ) ) {
     $GLOBALS['wordplus_sdk_knows'] = array();
@@ -23,6 +23,7 @@ $GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
     'upgrade'       => 'src/class-upgrade.php',
     'upgrade-trial' => 'upgrade/upgrade-trial.min.js',
     'support'       => 'src/class-support.php',
+    'support-assistant' => 'support/support-assistant.min.js',
     'updater'       => 'src/class-updater.php',
     'theme-updater' => 'src/class-theme-updater.php',
     'credits'       => 'src/class-credits.php',
@@ -33,6 +34,7 @@ $GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
     'app-builder'   => 'src/class-app-builder.php',
     'storage'     => 'src/class-storage.php',
     'pickers'       => 'src/class-pickers.php',
+    'emoji-cdn'     => 'src/pickers/class-emoji-cdn.php',
     'toasts'        => 'src/class-toasts.php',
     'tooltips'      => 'src/class-tooltips.php',
     'menus'         => 'src/class-menus.php',
@@ -58,6 +60,7 @@ $GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
     'capture'       => 'src/class-capture.php',
     'delivery'      => 'src/class-delivery.php',
     'scheduling'    => 'src/class-scheduling.php',
+    'scheduling-calendars' => 'src/class-scheduling-calendars.php',
     'captcha'       => 'src/class-captcha.php',
     'geo'           => 'src/class-geo.php',
     'profiles'      => 'src/class-profiles.php',
@@ -76,6 +79,7 @@ $GLOBALS['wordplus_sdk_knows'][ __DIR__ ] = array(
     'forms'         => 'src/class-forms.php',
     'knowledge'     => 'src/class-knowledge.php',
     'app-stores'    => 'src/class-app-stores.php',
+    'joins'         => 'src/class-joins.php',
 );
 
 if ( ! function_exists( 'wordplus_sdk_order_copies' ) ) {
@@ -1136,6 +1140,25 @@ if ( ! function_exists( 'wordplus_browsing' ) ) {
         }
 
         return WordPlus_SDK::instance()->browsing();
+    }
+}
+
+if ( ! function_exists( 'wordplus_joins' ) ) {
+    function wordplus_joins() {
+        static $off = null;
+
+        $joins = class_exists( 'WordPlus_SDK' ) && method_exists( 'WordPlus_SDK', 'joins' ) && '' !== WordPlus_SDK::instance()->path() ? WordPlus_SDK::instance()->joins() : null;
+
+        if ( $joins ) {
+            return $joins;
+        }
+
+        if ( null === $off ) {
+            require_once __DIR__ . '/src/class-joins-off.php';
+            $off = new WordPlus_SDK_Joins_Off();
+        }
+
+        return $off;
     }
 }
 

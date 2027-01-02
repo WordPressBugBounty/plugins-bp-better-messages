@@ -4,7 +4,7 @@ Tags: BuddyPress, chat room, video chat, group chat, private message
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.3.8
+Stable tag: 3.3.9
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -175,8 +175,6 @@ Whether you're building a private or public community, social network, intranet,
 * No analytics or tracking scripts, and no cookies except for sign-in by an emailed link or from the mobile app
 * [Privacy & GDPR documentation](https://www.better-messages.com/docs/features/privacy-gdpr/)
 
-**This is not a complete list of features** — new ones come with every release.
-
 **Compatible plugins & themes — 40+ native integrations:**
 
 Better Messages works on **any** WordPress site out of the box, and plugs straight into the plugins below, with their members, groups, courses, listings and bookings.
@@ -271,8 +269,6 @@ Better Messages works on **any** WordPress site out of the box, and plugs straig
 
 The [Shortcode Builder](https://www.better-messages.com/docs/shortcodes/better_messages_live_chat_button/) at **WP Admin → Better Messages → Shortcodes** adds a Live Chat Button to any custom post type, listing or profile **without writing PHP**, in Gutenberg, Elementor, Bricks, Divi or a theme template. Every post gets a conversation of its own.
 
-[Full list of integrations](https://www.better-messages.com/docs/category/integrations/)
-
 **Report any incompatibility or request an integration — it helps improve Better Messages!**
 
 **WebSocket version:**
@@ -341,11 +337,8 @@ It connects your site and its members through dedicated realtime servers. Messag
 **Support:**
 
 * Priority email support
-* Regular updates and new features
 
 **[WebSocket version pricing](https://www.better-messages.com/docs/pricing/) | [Terms of Use](https://www.wordplus.cloud/terms)**
-
-Translate the plugin to your language with Loco Translate or [participate in plugin translation](https://translate.wordpress.org/projects/wp-plugins/bp-better-messages/).
 
 == Frequently Asked Questions ==
 
@@ -478,18 +471,65 @@ Besides WordPlus Cloud, the plugin uses these services, each as described:
 
 **Noticed something wrong after updating?** Email [support@better-messages.com](mailto:support@better-messages.com) or open a topic on the [support forum](https://wordpress.org/support/plugin/bp-better-messages/).
 
+= 3.3.9 =
+* What is new in 3.3.9, with pictures: [Better Messages 3.3.9: Guests Can Pay, Locked Messages and Tips for Real Money](https://www.better-messages.com/blog/better-messages-3-3-9-guests-can-pay-locked-messages-tips-real-money/)
+* Added payments by guests, with **WordPlus Payments** 1.0.0-beta.3 or later: a guest who sends a paid message, opens a locked one, sends a tip or makes a paid call types an email address, gets an account and pays, without leaving the conversation. Off until you turn it on in **WordPlus Payments → Settings → Guests**. In the mobile app guests log in first, as before
+* Added locked messages and tips for real money, with **WordPlus Payments** 1.0.0-beta.3 or later: members pay with Coins or with the ways to pay that your site takes. Off until you tick **Real money** under **Locked messages** or **Sending Coins** in **WordPlus Payments → Settings**, and choose under **Selling for money** who may sell. The mobile app shows no prices in real money
+* Added cryptocurrency for locked messages and tips, with **WordPlus Payments** 1.0.0-beta.3 or later. Off until you connect it in **WordPlus Payments → Settings → Payment providers**
+* Improved paying with too few Coins: a guest who has just given an email address buys what is missing and pays with it in one press
+* Improved the window that asks before a locked message is opened or a tip is sent: it shows whom it is for, the price and the ways to pay
+* Improved the **WordPlus Payments** card in **Settings → Integrations → Points Systems**: it says what members can pay for, and whether guests can pay
+* Improved Messages on phones with **Poly Community** 1.0.0 or later: one header and one bar at the bottom, where there were two of each, and more room for the messages on small phones
+* Added **Settings → Integrations → Poly Community**: what the two plugins do together, and the way to each setting
+* Improved **Settings → Integrations**: the **ProfileGrid** tab is there only while ProfileGrid is active, and the search finds the settings of **FluentCommunity** and **SureDash** too
+* Changed calls in the conversations of bookings (Amelia, LatePoint, FluentBooking and Simply Schedule Appointments): a customer can call once the booking is confirmed, the staff member at any time as before. To let customers call earlier, turn on **Calls Before a Booking Is Confirmed** in **Settings → Integrations → Bookings** (WebSocket version)
+* Added **Show Last Message** in **Settings → Widgets → Chat Rooms**: the **Chat Rooms** tab then shows the last message of each room, who wrote it and when. It is off by default
+* Added **Notify while hidden from the conversation list** to chat rooms, off by default: members who joined get notifications and the unread count on the **Chat Rooms** tab, while the room stays out of the Messages list
+* Added a larger message field for long messages, with a button in its corner. **Larger message field** in **Settings → Appearance → Conversation** shows the button always or hides it
+* Added **Time zone** to **Settings → Appearance → Conversation**: message times on the visitor's device, as before, or in the website's time zone
+* Improved quoting: a part of your own message can be quoted too. The new **Quotes from Own Messages** setting, on by default, decides it apart from **Replies to Own Messages** — [docs](https://www.better-messages.com/docs/features/reply-edit-forward/#quote-a-part-of-a-message)
+* Improved a shared browser tab in group calls: a video or an animation in it keeps moving, at up to 60 frames a second where the connection allows (WebSocket version)
+* Improved group calls when a camera stops reaching the others: its owner is told so, and the others see the avatar in place of a standing picture (WebSocket version)
+* Added **If a Background Can’t Be Shown** to **Settings → Calls**: when a blur or background can't be put on a camera, the camera stays off until its owner decides, or it goes on and they are told at once. Off is the default (WebSocket version)
+* Improved video effects after an update: calls keep using the effects already on the site until the newer ones are downloaded (WebSocket version)
+* Fixed blurred and replaced call backgrounds and AI Noise Removal missing after the update to 3.3.8 (WebSocket version)
+* Fixed people who chose blur or a background being seen without it, and not told, when the effects could not load or stopped during a call (WebSocket version)
+* Fixed an upright window or phone screen, which was shared at about half its size in group calls and hard to read (WebSocket version)
+* Fixed the Android app having location permissions on sites that don't use them, which Google Play wants a declaration for from January 27, 2027. The app now follows **Settings → Location**, and needs to be built again (WebSocket version) — [docs](https://www.better-messages.com/docs/mobile-app/android-application/#location-permissions)
+* Fixed push notifications opening the Messages page in the sender's language with WPML
+* Fixed push notifications for messages of guests and background tasks, which could lead members to the login page
+* Fixed Fluent Community spaces and courses, and chat rooms, with the same ID on two sites of a WordPress network, which shared one conversation
+* Fixed files of messages sent on another site of a WordPress network, which were missing or showed a different file
+* Fixed erasing a member or clearing old voice messages on a WordPress network, which could delete a file of another message
+* Fixed no pop-up for a new message on phones while the messenger was open over a page that shows the same conversation in its list
+* Fixed "Today" staying over yesterday's messages in a conversation left open past midnight
+* Fixed participant details showing times in UTC, and recordings ignoring the **Time format** setting
+* Fixed the marks of selected and quoted words on your own colored messages, which were hard to read
+* Fixed the **Save changes** button of **Settings → Appearance**, which was cut off on phones
+* Fixed the names of some options of **Settings → Appearance**, which were squeezed to a letter a line on smaller laptop screens
+* Fixed a guest without an account reading "Sorry, you are not allowed to do that" on a locked message: it says to log in
+* Fixed the date on which Coins expire, which ignored the **Time format** setting while a message is paid for
+* Fixed the links in the strip over a guest's messages, which some themes made hard to read on dark colors
+* Fixed a message that a guest was writing, which was gone after they logged in and moved their conversations to their account
+* Fixed **Forget the guest**, which left the guest's conversations in the browser, and **Move to my account**, which left messages behind that still waited to be sent
+* Fixed the note that a conversation isn't yours, which guests read beside the word that it was moved to their account
+* Fixed an error over the form where a guest types a name, on the screen for a new conversation
+* Fixed the screen for a new conversation closing, with the text in it, when a window over it was closed
+* Fixed the search for a member in the admin pages, which could list an entry without a name first
+* Fixed the rows of tabs in **Settings** on phones, where the tab reached with the keyboard could be cut off
+
 = 3.3.8 =
 * What is new in 3.3.8, with pictures: [Better Messages 3.3.8: Paid Messages and Calls, Post-Quantum Encryption and Passkeys](https://www.better-messages.com/blog/better-messages-3-3-8-paid-messages-calls-post-quantum-encryption-passkeys/)
 * Added paid messages, chats by the minute, locked photos and files, paid calls and tickets for planned group calls, with **WordPlus Payments**, a separate free plugin. Members buy Coins and pay each other with them, at your prices or their own, and your site keeps a commission that you choose. Sites without it keep working as before — [docs](https://www.better-messages.com/docs/integrations/wordplus-payments/)
 * Added **passkeys** for end-to-end encrypted conversations: members open their messages on a new device with a fingerprint, their face or the screen lock, and need no encryption password — [docs](https://www.better-messages.com/docs/websocket/e2e-encryption/#passkeys) (WebSocket version)
-* Added a one-time code for encrypted conversations: a device that reads the messages shows six digits and a QR code, and the new device enters or scans them. The mobile app needs to be built again to have it — [docs](https://www.better-messages.com/docs/websocket/e2e-encryption/#a-code-from-another-device) (WebSocket version)
+* Added a one-time code for encrypted conversations: a device that reads the messages shows six digits and a QR code, and the new device enters or scans them — [docs](https://www.better-messages.com/docs/websocket/e2e-encryption/#a-code-from-another-device) (WebSocket version)
 * Added **Ways to Unlock Messages** to **Settings → Messaging → Encryption**: choose if members use a passkey, a password or a code from another device (WebSocket version)
 * Added post-quantum encryption, which protects encrypted conversations against future quantum computers. Sites that already use end-to-end encryption move over with **Start Migration**. Version 3.3.7 and older cannot open a conversation that has moved, including its earlier messages — [docs](https://www.better-messages.com/docs/websocket/e2e-encryption/#post-quantum-encryption) (WebSocket version)
 * Added **Planned Group Calls**, off by default: members plan a group video or audio call ahead, the conversation shows its time and reminds everyone 10 minutes before. In **Settings → Group Calls** — [docs](https://www.better-messages.com/docs/websocket/planned-group-calls/) (WebSocket version)
 * Added **Ask Everyone First** to **Settings → Calls**: everyone in a call is asked before somebody records it on their own computer, and whoever does not agree is left out of the recording — [docs](https://www.better-messages.com/docs/websocket/record-on-computer/#asking-everyone-first) (WebSocket version)
 * Added group call recordings without a transcript, for one recording or for all of a conversation — [docs](https://www.better-messages.com/docs/websocket/call-recording/#turning-the-transcript-off) (WebSocket version)
 * Added **Ringing...** to private calls: the caller sees when a device of the other person rings (WebSocket version)
-* Added quoting a part of a message: select words in a message and press **Quote**. On a phone, hold the message and choose **Quote part**. The mobile app needs to be built again to have it — [docs](https://www.better-messages.com/docs/features/reply-edit-forward/#quote-a-part-of-a-message)
+* Added quoting a part of a message: select words in a message and press **Quote**. On a phone, hold the message and choose **Quote part** — [docs](https://www.better-messages.com/docs/features/reply-edit-forward/#quote-a-part-of-a-message)
 * Added replies to the stories of **Poly Community**: a reply is sent as a private message with a card of the story
 * Improved the end of a call: whoever did not end it reads why it ended, such as no answer or a lost connection (WebSocket version)
 * Improved answering: the caller is told at once, and **Answer** on the notification of a call answers it without a second press (WebSocket version)

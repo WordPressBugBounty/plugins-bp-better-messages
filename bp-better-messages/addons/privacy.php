@@ -228,6 +228,7 @@ class Better_Messages_Privacy {
         ) );
 
         $items_removed = false;
+        $files_left    = Better_Messages()->settings['privacyDeleteAttachments'] === '1' && Better_Messages()->network->delete_files_left( $user_id );
 
         if ( ! empty( $message_ids ) ) {
             $ids_placeholder = implode( ',', array_map( 'intval', $message_ids ) );
@@ -244,9 +245,23 @@ class Better_Messages_Privacy {
                 foreach ( $attachment_rows as $row ) {
                     $value = maybe_unserialize( $row->meta_value );
                     if ( is_array( $value ) ) {
-                        $file_ids = ( $row->meta_key === 'attachments' ) ? array_keys( $value ) : $value;
-                        foreach ( $file_ids as $file_id ) {
-                            wp_delete_attachment( intval( $file_id ), true );
+                        $is_listed = $row->meta_key === 'attachments';
+                        $file_ids  = $is_listed ? array_keys( $value ) : $value;
+
+                        Better_Messages()->network->of_files( $row->bm_message_id, function () use ( $row, $value, $file_ids, $is_listed ) {
+                            foreach ( $file_ids as $file_id ) {
+                                $file_id = intval( $file_id );
+                                $url     = $is_listed && is_string( $value[ $file_id ] ?? null ) ? $value[ $file_id ] : '';
+
+                                if ( Better_Messages()->network->is_file_of( $file_id, $row->bm_message_id, $url ) ) {
+                                    wp_delete_attachment( $file_id, true );
+                                }
+                            }
+                        } );
+
+                        if ( ! Better_Messages()->network->knows_files_site( $row->bm_message_id ) ) {
+                            Better_Messages()->network->keep_files_left( $row->bm_message_id );
+                            $files_left = true;
                         }
                     }
 
@@ -270,8 +285,12 @@ class Better_Messages_Privacy {
 
             if ( $meta_table ) {
                 $wpdb->query(
-                    "DELETE FROM {$meta_table} WHERE bm_message_id IN ({$ids_placeholder})"
+                    "DELETE FROM {$meta_table} WHERE bm_message_id IN ({$ids_placeholder})" . ( $files_left ? " AND meta_key != '" . Better_Messages_Network::FILES_LEFT . "'" : '' )
                 );
+
+                foreach ( $message_ids as $message_id ) {
+                    wp_cache_delete( (int) $message_id, 'bm_message_meta' );
+                }
             }
 
             $items_removed = true;
@@ -287,13 +306,17 @@ class Better_Messages_Privacy {
             $messages[] = __( 'Conversation participation records are retained so other participants\' conversation history remains intact.', 'bp-better-messages' );
         }
 
+        if ( $done && $files_left ) {
+            $messages[] = __( 'Some files sent in messages could not be deleted, because it is not known which site of the network they were uploaded to. The messages no longer show them. Look for them on the sites this person used, in Better Messages → Administration → Files, and delete them there.', 'bp-better-messages' );
+        }
+
         if ( $addresses_removed ) {
             $messages[] = __( 'Addresses have been removed.', 'bp-better-messages' );
         }
 
         return array(
             'items_removed'  => $items_removed || $addresses_removed,
-            'items_retained' => $done,
+            'items_retained' => $done || $files_left,
             'messages'       => $messages,
             'done'           => $done,
         );

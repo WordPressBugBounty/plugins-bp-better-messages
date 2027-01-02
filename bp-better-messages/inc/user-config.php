@@ -50,7 +50,7 @@ if ( !class_exists( 'Better_Messages_User_Config' ) ):
             $chats = Better_Messages_Chats();
 
             foreach( Better_Messages()->websocket->presence_hook_rooms() as $thread_id ) {
-                $chat_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' );
+                $chat_id = Better_Messages()->network->linked_id( $thread_id, 'chat_id' );
 
                 if( $chat_id > 0 && ! $chats->is_guest_kept_out( $user_id, $chat_id ) && $chats->user_can_read( $user_id, $chat_id ) ) {
                     return true;

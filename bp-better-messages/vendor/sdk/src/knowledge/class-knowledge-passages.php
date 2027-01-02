@@ -27,7 +27,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
             $table   = $this->table();
             $charset = $wpdb->get_charset_collate();
 
-            return "CREATE TABLE {$table} (
+            return $wpdb->prepare( "CREATE TABLE %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   source varchar(60) NOT NULL DEFAULT '',
   source_id bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -43,7 +43,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Passages' ) ) {
   KEY source (source,source_id),
   KEY source_key (source,source_key),
   KEY public (public)
-) {$charset};";
+) ", $table ) . $charset . ';';
         }
 
         public function install()

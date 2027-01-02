@@ -500,7 +500,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                             $message->sender_id  = $_user_id;
                             $message->thread_id  = $_thread_id;
 
-                            $meta                = apply_filters('better_messages_rest_message_meta', [], (int) $message->message_id, (int) $message->thread_id, $message->message );
+                            $meta                = Better_Messages()->network->message_meta( (int) $message->message_id, (int) $message->thread_id, $message->message );
                             if( empty( $meta ) ) $meta = (object) [];
                             $message->meta       = $meta;
 
@@ -712,6 +712,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $return['unreadLeft'] = $this->unread_threads_left;
             }
 
+            if( Better_Messages()->network->has_left_out() ){
+                $return['isWaiting'] = true;
+            }
+
             $return['currentTime'] = $time;
 
             if ( Better_Messages()->realtime ) {
@@ -865,7 +869,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 if ( is_wp_error( $sent ) ) {
                     return array(
                         'result' => false,
-                        'errors' => array( $sent->get_error_message() )
+                        'errors' => array( 'e2e_keys_changed' === $sent->get_error_code() ? 'e2e_keys_changed' : 0 => $sent->get_error_message() )
                     );
                 }
 
@@ -1480,6 +1484,15 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             $voice_attachment_id = Better_Messages()->functions->get_message_meta( $message_id, 'bpbm_voice_messages', true );
             $video_attachment_id = Better_Messages()->functions->get_message_meta( $message_id, 'bpbm_video_messages', true );
 
+            $on_network = Better_Messages()->network->is_active();
+            $files_site = $on_network ? Better_Messages()->network->files_site( $message_id ) : 0;
+
+            if( $on_network && $files_site === 0 ) {
+                $attachment_ids      = [];
+                $voice_attachment_id = 0;
+                $video_attachment_id = 0;
+            }
+
             $results = [];
             $errors  = [];
 
@@ -1505,6 +1518,10 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $meta_data = array(
                     'forwarded_from_message' => $message_id,
                 );
+
+                if( $files_site > 0 ) {
+                    $meta_data[ Better_Messages_Network::FILES_SITE ] = $files_site;
+                }
 
                 if( $show_attribution ) {
                     $existing_forwarded_user = Better_Messages()->functions->get_message_meta( $message_id, 'forwarded_from_user', true );
@@ -1549,28 +1566,30 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 if( is_wp_error( $new_message_id ) ) {
                     $errors[ $thread_id ] = $new_message_id->get_error_message();
                 } else {
-                    if( ! empty( $attachment_ids ) ) {
-                        $attachment_meta = [];
-                        foreach( $attachment_ids as $att_id ) {
-                            $url = wp_get_attachment_url( $att_id );
-                            if( $url ) {
-                                $attachment_meta[ $att_id ] = $url;
-                                add_post_meta( $att_id, 'bp-better-messages-message-id', $new_message_id );
-                                update_post_meta( $att_id, 'bp-better-messages-last-forwarded', time() );
+                    Better_Messages()->network->run( $files_site, function () use ( $attachment_ids, $voice_attachment_id, $video_attachment_id, $new_message_id ) {
+                        if( ! empty( $attachment_ids ) ) {
+                            $attachment_meta = [];
+                            foreach( $attachment_ids as $att_id ) {
+                                $url = wp_get_attachment_url( $att_id );
+                                if( $url ) {
+                                    $attachment_meta[ $att_id ] = $url;
+                                    add_post_meta( $att_id, 'bp-better-messages-message-id', $new_message_id );
+                                    update_post_meta( $att_id, 'bp-better-messages-last-forwarded', time() );
+                                }
+                            }
+                            if( ! empty( $attachment_meta ) ) {
+                                Better_Messages()->functions->update_message_meta( $new_message_id, 'attachments', $attachment_meta );
                             }
                         }
-                        if( ! empty( $attachment_meta ) ) {
-                            Better_Messages()->functions->update_message_meta( $new_message_id, 'attachments', $attachment_meta );
+
+                        if( ! empty( $voice_attachment_id ) ) {
+                            add_post_meta( (int) $voice_attachment_id, 'bp-better-messages-message-id', $new_message_id );
                         }
-                    }
 
-                    if( ! empty( $voice_attachment_id ) ) {
-                        add_post_meta( (int) $voice_attachment_id, 'bp-better-messages-message-id', $new_message_id );
-                    }
-
-                    if( ! empty( $video_attachment_id ) ) {
-                        add_post_meta( (int) $video_attachment_id, 'bp-better-messages-message-id', $new_message_id );
-                    }
+                        if( ! empty( $video_attachment_id ) ) {
+                            add_post_meta( (int) $video_attachment_id, 'bp-better-messages-message-id', $new_message_id );
+                        }
+                    } );
 
                     $results[ $thread_id ] = $new_message_id;
                 }
@@ -1947,6 +1966,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 'messages' => []
             ];
 
+            Better_Messages()->network->settle_of_user( $current_user_id );
+
             $mode = 'standard';
 
             if( is_int( $message_ids ) ) {
@@ -2000,6 +2021,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 }
             }
 
+            $messages = Better_Messages()->network->without_waiting( $messages );
+
             if( count ( $messages ) === 0 ) {
                 return $return;
             }
@@ -2046,7 +2069,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     $meta['lastEdit'] = $last_edit_time;
                 }
 
-                $meta = apply_filters('better_messages_rest_message_meta', $meta, (int) $message->message_id, (int) $message->thread_id, $message->message );
+                $meta = Better_Messages()->network->message_meta( (int) $message->message_id, (int) $message->thread_id, $message->message, $meta );
                 if( empty( $meta ) ) $meta = (object) [];
                 $messages[ $key ]->meta = $meta;
 
@@ -2142,6 +2165,17 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             return array_values(array_diff( $thread_ids, $existing ));
         }
 
+        private function notifies_while_hidden_sql(){
+            global $wpdb;
+
+            return $wpdb->prepare( "EXISTS (
+                SELECT 1 FROM " . bm_get_table('threadsmeta') . " `notifies`
+                WHERE `notifies`.`bm_thread_id` = `threads`.`id`
+                AND `notifies`.`meta_key` = %s
+                AND `notifies`.`meta_value` = '1'
+            )", Better_Messages_Notification_Levels::NOTIFY_HIDDEN );
+        }
+
         public function check_unloaded_threads( $user_id, $thread_ids = [] ){
             global $wpdb;
 
@@ -2174,7 +2208,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     recipients.`user_id` = %d
                     AND recipients.`is_deleted` = 0
                     AND recipients.`unread_count` != 0
-                    AND `threadsmeta`.`meta_value` IS NULL
+                    AND ( `threadsmeta`.`meta_value` IS NULL OR " . $this->notifies_while_hidden_sql() . " )
                     AND " . Better_Messages()->functions->threads_listed_sql() . "
                     " . Better_Messages()->functions->threads_order_sql( true ) . "
                     ", $user_id);
@@ -2229,7 +2263,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             }
 
 
-            $results = array_column( $results, 'thread_id' );
+            $results = array_column( Better_Messages()->network->without_waiting( $results ), 'thread_id' );
             sort( $results );
 
             $unloadedThreads = [];
@@ -2463,10 +2497,12 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             $thread_type = Better_Messages()->functions->get_thread_type( $thread_id );
 
             if( $thread_type === 'chat-room' ){
-                $chat_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' );
-                if( $chat_id > 0 ) {
-                    Better_Messages_Chats()->sync_auto_add_users_on_open( $chat_id );
-                }
+                Better_Messages()->network->of_thread( $thread_id, function () use ( $thread_id ) {
+                    $chat_id = Better_Messages()->network->linked_id( $thread_id, 'chat_id' );
+                    if( $chat_id > 0 ) {
+                        Better_Messages_Chats()->sync_auto_add_users_on_open( $chat_id );
+                    }
+                } );
             }
 
             $return     = $this->get_threads( [ $thread_id ], false );
@@ -2571,6 +2607,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
             $current_user_id = $user_id ? : Better_Messages()->functions->get_current_user_id();
             $server_time     = Better_Messages()->functions->get_microtime();
 
+            Better_Messages()->network->settle_of_user( $current_user_id );
+
             $excluded_sql = '';
             if( count( $excluded ) > 0 ){
                 $excluded_sql = " AND threads.id NOT IN(" . implode(',', array_map('intval', $excluded)) . ") ";
@@ -2663,6 +2701,8 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $sql = str_replace( '`recipients`.`is_translated` as `is_translated`', '0 as `is_translated`', $sql );
                 $get_threads = $wpdb->get_results( $sql );
             }
+
+            $get_threads = Better_Messages()->network->without_waiting( $get_threads );
 
             $users = [];
 
@@ -2757,6 +2797,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $thread_item =  [
                     'thread_id'          => $thread_id,
                     'isHidden'           => (int) $is_hidden,
+                    'notifiesWhileHidden' => (int) ( $is_hidden && Better_Messages()->notification_levels->notifies_while_hidden( $thread_id ) ),
                     'isDeleted'          => (int) $is_deleted,
                     'type'               => $thread_type,
                     'title'              => html_entity_decode($title),
@@ -2899,7 +2940,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 'users'      => $users,
                 'messages'   => $messages,
                 'serverTime' => $server_time
-            ], $current_user_id, 0 );
+            ] + ( Better_Messages()->network->has_left_out() ? [ 'isWaiting' => true ] : [] ), $current_user_id, 0 );
 
             return $return;
         }
@@ -2995,7 +3036,7 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                     LIMIT 0, 20
                     ", ...$prepare_args);
 
-            $get_threads = $wpdb->get_results( $sql );
+            $get_threads = Better_Messages()->network->without_waiting( $wpdb->get_results( $sql ) );
 
             $threads  = [];
             $users    = [];
@@ -3032,16 +3073,13 @@ if ( !class_exists( 'Better_Messages_Rest_Api' ) ):
                 $image       = Better_Messages()->functions->get_thread_image( $thread->thread_id );
 
                 if( ! $image && $thread_type === 'chat-room' ){
-                    $chat_id = (int) Better_Messages()->functions->get_thread_meta( $thread->thread_id, 'chat_id' );
-                    if( $chat_id && has_post_thumbnail( $chat_id ) ){
-                        $image_id = get_post_thumbnail_id( $chat_id );
-                        if( $image_id ){
-                            $image_src = wp_get_attachment_image_src( $image_id, [100, 100] );
-                            if( $image_src ){
-                                $image = $image_src[0];
-                            }
-                        }
-                    }
+                    $image = Better_Messages()->network->of_thread( $thread->thread_id, function () use ( $thread, $image ) {
+                        $chat_id   = Better_Messages()->network->linked_id( $thread->thread_id, 'chat_id' );
+                        $image_id  = $chat_id ? get_post_thumbnail_id( $chat_id ) : 0;
+                        $image_src = $image_id ? wp_get_attachment_image_src( $image_id, [100, 100] ) : false;
+
+                        return $image_src ? $image_src[0] : $image;
+                    } );
                 }
 
                 $threads[] = [

@@ -307,8 +307,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
             global $wpdb;
 
             $earlier = $wpdb->get_col( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}fcal_bookings WHERE parent_id = %d ORDER BY id ASC",
-                (int) $booking->id
+                "SELECT id FROM %i WHERE parent_id = %d ORDER BY id ASC",
+                $wpdb->prefix . 'fcal_bookings', (int) $booking->id
             ) );
 
             foreach ( (array) $earlier as $id ) {
@@ -322,8 +322,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
 
             $id      = self::id_of( $booking );
             $details = maybe_unserialize( (string) $wpdb->get_var( $wpdb->prepare(
-                "SELECT location_details FROM {$wpdb->prefix}fcal_bookings WHERE id = %d",
-                (int) $id
+                "SELECT location_details FROM %i WHERE id = %d",
+                $wpdb->prefix . 'fcal_bookings', (int) $id
             ) ) );
             $key     = self::meeting_of( $details );
 
@@ -543,8 +543,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
             }
 
             $left = $wpdb->get_var( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}fcal_bookings WHERE event_id = %d AND group_id = %d AND id <> %d ORDER BY id ASC LIMIT 1",
-                (int) $booking->event_id,
+                "SELECT id FROM %i WHERE event_id = %d AND group_id = %d AND id <> %d ORDER BY id ASC LIMIT 1",
+                $wpdb->prefix . 'fcal_bookings', (int) $booking->event_id,
                 (int) $previous->group_id,
                 (int) $booking->id
             ) );
@@ -600,16 +600,16 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
 
             foreach ( $this->looked_at_later as $held ) {
                 $ids = array_merge( $ids, (array) $wpdb->get_col( $wpdb->prepare(
-                    "SELECT id FROM {$wpdb->prefix}fcal_bookings WHERE event_id = %d AND group_id = %d",
-                    $held['event'],
+                    "SELECT id FROM %i WHERE event_id = %d AND group_id = %d",
+                    $wpdb->prefix . 'fcal_bookings', $held['event'],
                     $held['group']
                 ) ) );
             }
 
             foreach ( array_keys( $this->changed_later ) as $id ) {
                 $ids = array_merge( $ids, (array) $wpdb->get_col( $wpdb->prepare(
-                    "SELECT id FROM {$wpdb->prefix}fcal_bookings WHERE id = %d OR parent_id = %d ORDER BY id ASC",
-                    (int) $id,
+                    "SELECT id FROM %i WHERE id = %d OR parent_id = %d ORDER BY id ASC",
+                    $wpdb->prefix . 'fcal_bookings', (int) $id,
                     (int) $id
                 ) ) );
             }
@@ -683,11 +683,11 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
                 "SELECT b.id, b.hash, b.group_id, b.parent_id, b.host_user_id, b.person_user_id, b.start_time, b.end_time,
                     b.first_name, b.last_name, b.email, b.location_details, b.status, b.event_type,
                     e.title AS service, e.max_book_per_slot, c.user_id AS calendar_user_id
-                FROM {$wpdb->prefix}fcal_bookings b
-                LEFT JOIN {$wpdb->prefix}fcal_calendar_events e ON e.id = b.event_id
-                LEFT JOIN {$wpdb->prefix}fcal_calendars c ON c.id = b.calendar_id
+                FROM %i b
+                LEFT JOIN %i e ON e.id = b.event_id
+                LEFT JOIN %i c ON c.id = b.calendar_id
                 WHERE b.id = %d AND b.booking_type = 'scheduling'",
-                (int) $id
+                $wpdb->prefix . 'fcal_bookings', $wpdb->prefix . 'fcal_calendar_events', $wpdb->prefix . 'fcal_calendars', (int) $id
             ), ARRAY_A );
 
             if ( ! is_array( $row ) ) {
@@ -734,8 +734,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
             }
 
             $named = $wpdb->get_var( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}fcal_bookings WHERE parent_id = %d LIMIT 1",
-                $id
+                "SELECT id FROM %i WHERE parent_id = %d LIMIT 1",
+                $wpdb->prefix . 'fcal_bookings', $id
             ) );
 
             return null === $named ? '' : 'series_' . $id;
@@ -750,8 +750,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
             }
 
             $ids = $wpdb->get_col( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}fcal_bookings WHERE id = %d OR parent_id = %d ORDER BY id ASC",
-                (int) $series[1],
+                "SELECT id FROM %i WHERE id = %d OR parent_id = %d ORDER BY id ASC",
+                $wpdb->prefix . 'fcal_bookings', (int) $series[1],
                 (int) $series[1]
             ) );
 
@@ -804,8 +804,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
             }
 
             $ids = $wpdb->get_col( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}fcal_bookings WHERE group_id = %d ORDER BY id ASC",
-                (int) $slot[1]
+                "SELECT id FROM %i WHERE group_id = %d ORDER BY id ASC",
+                $wpdb->prefix . 'fcal_bookings', (int) $slot[1]
             ) );
 
             return array_values( array_unique( array_merge( array( (string) $booking['id'] ), array_map( 'strval', (array) $ids ) ) ) );
@@ -816,8 +816,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Fluent' ) ) {
             global $wpdb;
 
             $ids = $wpdb->get_col( $wpdb->prepare(
-                "SELECT user_id FROM {$wpdb->prefix}fcal_booking_hosts WHERE booking_id = %d ORDER BY id ASC",
-                $booking_id
+                "SELECT user_id FROM %i WHERE booking_id = %d ORDER BY id ASC",
+                $wpdb->prefix . 'fcal_booking_hosts', $booking_id
             ) );
 
             return array_values( array_unique( array_filter( array_map( 'intval', (array) $ids ) ) ) );

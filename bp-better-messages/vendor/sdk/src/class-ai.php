@@ -6,6 +6,18 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Loader' ) ) {
     {
         const PHP = '8.1';
 
+        const NAMES = array( 'openai' => 'OpenAI', 'anthropic' => 'Anthropic', 'gemini' => 'Gemini' );
+
+        public static function name( $id )
+        {
+            return (string) ( self::NAMES[ (string) $id ] ?? '' );
+        }
+
+        public static function search_words()
+        {
+            return array( 'OpenAI', 'ChatGPT', 'Anthropic', 'Claude', 'Gemini', 'Mistral', 'DeepSeek', 'Groq', 'Ollama', 'OpenRouter' );
+        }
+
         public static function supported()
         {
             return version_compare( PHP_VERSION, self::PHP, '>=' );

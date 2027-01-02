@@ -756,6 +756,11 @@ if ( ! class_exists( 'Better_Messages_Poly_Community' ) ) {
                 $vars['hPBE']           = '0';
             }
 
+            $messaging = Poly_Community()->messaging;
+            if ( $this->messages_here() && ! is_admin() && method_exists( $messaging, 'own_screen' ) ) {
+                $vars['ownScreen'] = $messaging->own_screen();
+            }
+
             if ( $this->in_theme() && ! is_admin() ) {
                 $vars['fullScreen']     = '0';
                 $vars['maximizeToPage'] = '1';

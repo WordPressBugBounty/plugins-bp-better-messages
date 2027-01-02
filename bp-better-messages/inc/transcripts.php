@@ -135,14 +135,15 @@ if ( ! class_exists( 'Better_Messages_Transcripts' ) ) :
             }
 
             if ( Better_Messages()->functions->get_thread_type( $thread_id ) === 'chat-room' ) {
-                $chat_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' );
+                $refused = Better_Messages()->network->of_thread( $thread_id, function () use ( $thread_id ) {
+                    $chat_id  = Better_Messages()->network->linked_id( $thread_id, 'chat_id' );
+                    $settings = $chat_id > 0 ? Better_Messages_Chats()->get_chat_settings( $chat_id ) : array();
 
-                if ( $chat_id > 0 ) {
-                    $settings = Better_Messages_Chats()->get_chat_settings( $chat_id );
+                    return isset( $settings['transcript_download'] ) && $settings['transcript_download'] === '0';
+                } );
 
-                    if ( isset( $settings['transcript_download'] ) && $settings['transcript_download'] === '0' ) {
-                        return false;
-                    }
+                if ( $refused ) {
+                    return false;
                 }
             }
 
@@ -202,13 +203,13 @@ if ( ! class_exists( 'Better_Messages_Transcripts' ) ) :
 
         public function title_of( $thread_id, $viewer = 0, $overrides = array() ) {
             $thread_id = (int) $thread_id;
-            $chat_id   = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' );
+            $title     = Better_Messages()->network->of_thread( $thread_id, function () use ( $thread_id ) {
+                $chat_id = Better_Messages()->network->linked_id( $thread_id, 'chat_id' );
 
-            if ( $chat_id > 0 && get_post_type( $chat_id ) === 'bpbm-chat' ) {
-                $title = trim( html_entity_decode( get_the_title( $chat_id ), ENT_QUOTES, 'UTF-8' ) );
+                return $chat_id > 0 && get_post_type( $chat_id ) === 'bpbm-chat' ? trim( html_entity_decode( get_the_title( $chat_id ), ENT_QUOTES, 'UTF-8' ) ) : '';
+            } );
 
-                if ( $title !== '' ) return $title;
-            }
+            if ( $title !== '' ) return $title;
 
             $thread = Better_Messages()->functions->get_thread( $thread_id );
 
@@ -408,7 +409,15 @@ if ( ! class_exists( 'Better_Messages_Transcripts' ) ) :
 
             if ( ! is_array( $attachments ) || empty( $attachments ) ) return array();
 
-            $is_private = Better_Messages()->settings['attachmentsProxy'] === '1';
+            return Better_Messages()->network->of_files( $message_id, function () use ( $attachments, $message_id ) {
+                return Better_Messages()->network->has_files_here( $message_id ) ? $this->name_files( $attachments ) : array_map( function ( $url ) {
+                    return array( 'url' => '', 'name' => wp_basename( (string) $url ) );
+                }, array_values( $attachments ) );
+            } );
+        }
+
+        private function name_files( array $attachments ) {
+            $is_private = Better_Messages()->network->own_settings()['attachmentsProxy'] === '1';
             $files      = array();
 
             foreach ( $attachments as $attachment_id => $url ) {

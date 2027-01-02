@@ -21,6 +21,8 @@ if ( ! class_exists( 'Better_Messages_Notification_Levels' ) ):
 
         const SNOOZE_OPTION = 'better_messages_has_snoozes';
 
+        const NOTIFY_HIDDEN = 'notify_while_hidden';
+
         private $default_memo = array();
 
         private $locked_memo = array();
@@ -192,6 +194,17 @@ if ( ! class_exists( 'Better_Messages_Notification_Levels' ) ):
             return $level;
         }
 
+        public function notifies_while_hidden( $thread_id )
+        {
+            $thread_id = (int) $thread_id;
+
+            return $thread_id > 0
+                && Better_Messages()->functions->get_thread_meta( $thread_id, self::NOTIFY_HIDDEN ) === '1'
+                && Better_Messages()->functions->get_thread_meta( $thread_id, 'exclude_from_threads_list' ) === '1'
+                && Better_Messages()->functions->get_thread_type( $thread_id ) === 'chat-room'
+                && ! ( function_exists( 'Better_Messages_Chats' ) && Better_Messages_Chats()->is_ephemeral_thread( $thread_id ) );
+        }
+
         public function is_thread_locked( $thread_id )
         {
             $thread_id = (int) $thread_id;
@@ -204,7 +217,7 @@ if ( ! class_exists( 'Better_Messages_Notification_Levels' ) ):
 
             if ( Better_Messages()->functions->get_thread_type( $thread_id ) === 'chat-room' ) {
                 if ( Better_Messages()->functions->get_thread_meta( $thread_id, 'exclude_from_threads_list' ) === '1' ) {
-                    $locked = true;
+                    $locked = ! $this->notifies_while_hidden( $thread_id );
                 } else if ( function_exists( 'Better_Messages_Chats' ) && Better_Messages_Chats()->is_ephemeral_thread( $thread_id ) ) {
                     $locked = true;
                 }
@@ -278,7 +291,7 @@ if ( ! class_exists( 'Better_Messages_Notification_Levels' ) ):
 
         private function channel_open( $thread_id, $channel )
         {
-            $settings = Better_Messages()->settings;
+            $settings = Better_Messages()->network->thread_settings( $thread_id );
             $type     = Better_Messages()->functions->get_thread_type( $thread_id );
             $open     = true;
 

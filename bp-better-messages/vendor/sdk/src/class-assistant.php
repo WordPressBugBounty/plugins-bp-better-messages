@@ -58,7 +58,7 @@ if ( ! class_exists( 'WordPlus_SDK_Assistant' ) ) {
                 return array( 'id' => (int) $saved['id'], 'secret' => (string) $saved['secret'] );
             }
 
-            $answer = $this->product->licence()->request( 'api/v1/assistant/register', array(
+            $answer = $this->register( array(
                 'plugin'  => $this->product->slug(),
                 'url'     => home_url(),
                 'build'   => $this->product->is_paid_build() ? 'paid' : 'free',
@@ -73,6 +73,25 @@ if ( ! class_exists( 'WordPlus_SDK_Assistant' ) ) {
             update_option( $this->install_option(), $install, false );
 
             return array( 'id' => $install['id'], 'secret' => $install['secret'] );
+        }
+
+        private function register( array $site )
+        {
+            if ( $this->product->licensing() ) {
+                return $this->product->licence()->request( 'api/v1/assistant/register', $site );
+            }
+
+            $response = WordPlus_SDK::remote( 'POST', WordPlus_SDK::instance()->server() . 'api/v1/assistant/register', array(
+                'timeout' => 15,
+                'headers' => array( 'Content-Type' => 'application/json', 'Accept' => 'application/json' ),
+                'body'    => (string) wp_json_encode( $site ),
+            ), array( 'part' => 'support-assistant', 'service' => 'wordplus-cloud', 'credentials' => 'none', 'does' => 'person', 'asked' => true ) );
+
+            if ( is_wp_error( $response ) ) {
+                return $response;
+            }
+
+            return 200 === (int) wp_remote_retrieve_response_code( $response ) ? json_decode( wp_remote_retrieve_body( $response ), true ) : null;
         }
 
         private function consent_meta()
@@ -229,6 +248,10 @@ if ( ! class_exists( 'WordPlus_SDK_Assistant' ) ) {
 
         private function trial_available()
         {
+            if ( ! $this->product->licensing() ) {
+                return null !== $this->product->upgrade() && $this->product->upgrade()->offers_trial();
+            }
+
             return 'none' === $this->licence_state() && ! $this->product->trial()->used();
         }
 

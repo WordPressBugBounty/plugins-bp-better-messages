@@ -51,6 +51,7 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
 
             if ( ! array_key_exists( $user_id, $this->countries ) ) {
                 $last = wordplus_addresses()->last( $user_id );
+                $last = $last && $user_id < 0 && ! Better_Messages()->guests->is_visitor_here( $user_id ) ? null : $last;
 
                 $this->countries[ $user_id ] = $last ? (string) $last['country'] : '';
             }
@@ -110,7 +111,7 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
             if ( $user_id < 0 ) {
                 $guest = Better_Messages()->guests->get_guest_user( $user_id );
 
-                if ( ! $guest || Better_Messages()->guests->guest_bot_id( $guest ) > 0 ) {
+                if ( ! $guest || Better_Messages()->guests->guest_bot_id( $guest ) > 0 || ! Better_Messages()->guests->is_visitor_here( $user_id ) ) {
                     return $this->editable_cache[ $user_id ] = $none;
                 }
 
@@ -165,7 +166,7 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
 
             $guest = Better_Messages()->guests->authenticated_guest_id();
 
-            return $guest < 0 ? $guest : $visitor;
+            return $guest < 0 && Better_Messages()->guests->is_visitor_here( $guest ) ? $guest : $visitor;
         }
 
         public function name_allowed( $allowed, $name, $user_id )
@@ -177,7 +178,7 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
             }
 
             if ( Better_Messages()->guests->names_must_be_unique() && Better_Messages()->guests->is_name_taken( $name, abs( $user_id ) ) ) {
-                return new WP_Error( 'bm_guest_name_taken', _x( 'Sorry, such this name already used by someone else. Please try to use other name.', 'Rest API Error', 'bp-better-messages' ), array( 'status' => 403 ) );
+                return new WP_Error( 'bm_guest_name_taken', _x( 'This name is already taken. Please choose another one.', 'Rest API Error', 'bp-better-messages' ), array( 'status' => 403 ) );
             }
 
             return $allowed;
@@ -191,6 +192,10 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
             $fields  = (array) $fields;
 
             unset( $this->editable_cache[ $user_id ] );
+
+            if ( $user_id < 0 && ! Better_Messages()->guests->is_visitor_here( $user_id ) ) {
+                return;
+            }
 
             if ( $user_id < 0 && in_array( 'name', $fields, true ) && $this->sdk() ) {
                 $guest = Better_Messages()->guests->get_guest_user( $user_id );
@@ -246,6 +251,10 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
                 $guest = Better_Messages()->guests->get_guest_user( $user_id );
 
                 $profile['name'] = $guest ? (string) $guest->name : $profile['name'];
+
+                if ( $guest && ! Better_Messages()->guests->is_visitor_here( $user_id ) ) {
+                    $profile['photo'] = null;
+                }
             }
 
             return $profile;
@@ -307,7 +316,7 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
 
             $guest = Better_Messages()->guests->get_guest_user( $visitor );
 
-            if ( ! $guest || Better_Messages()->guests->guest_bot_id( $guest ) > 0 ) {
+            if ( ! $guest || Better_Messages()->guests->guest_bot_id( $guest ) > 0 || ! Better_Messages()->guests->is_guest_of_visitor( $visitor ) ) {
                 return $items;
             }
 
@@ -329,7 +338,7 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
                 return $visitor;
             }
 
-            $guest = Better_Messages()->guests->authenticated_guest_id();
+            $guest = Better_Messages()->guests->proved_visitor();
 
             return $guest < 0 ? $guest : $visitor;
         }
@@ -339,30 +348,32 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
             $visitor = (int) $visitor;
             $user    = (int) $user;
 
-            if ( $visitor >= 0 || $user <= 0 || ! Better_Messages()->guests->get_guest_user( $visitor ) ) {
+            if ( $visitor >= 0 || $user <= 0 || ! Better_Messages()->guests->get_guest_user( $visitor ) || ! Better_Messages()->guests->is_guest_of_visitor( $visitor ) ) {
                 return;
             }
 
+            Better_Messages_Guest_Joins()->moves( $visitor );
             $this->move_person( $visitor, $user );
-
-            Better_Messages()->guests->delete_guest_user( $visitor, true );
+            Better_Messages_Guest_Joins()->became( $visitor, $user );
         }
 
         public function visitor_forget( $visitor )
         {
             $visitor = (int) $visitor;
 
-            if ( $visitor < 0 && Better_Messages()->guests->get_guest_user( $visitor ) ) {
+            if ( $visitor < 0 && Better_Messages()->guests->get_guest_user( $visitor ) && Better_Messages()->guests->is_guest_of_visitor( $visitor ) ) {
                 Better_Messages()->guests->delete_guest_user( $visitor, true );
             }
         }
 
         public function visitor_signed_in( $visitor, $user )
         {
-            $this->carry_restrictions( (int) $visitor, (int) $user );
+            if ( Better_Messages()->guests->is_guest_of_visitor( $visitor ) ) {
+                $this->carry_restrictions( (int) $visitor, (int) $user );
+            }
         }
 
-        public function carry_restrictions( $from, $to )
+        public function carry_restrictions( $from, $to, $every = false )
         {
             global $wpdb;
 
@@ -372,12 +383,18 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
 
             $moderation = bm_get_table( 'moderation' );
 
-            $wpdb->query( $wpdb->prepare(
+            $carried = $wpdb->query( $wpdb->prepare(
                 "INSERT IGNORE INTO `{$moderation}` ( `user_id`, `thread_id`, `type`, `expiration`, `admin_id`, `created_at` )
-                SELECT %d, `thread_id`, `type`, `expiration`, `admin_id`, `created_at` FROM `{$moderation}` WHERE `user_id` = %d AND `type` IN ( 'ban', 'mute', 'call_ban' )",
+                SELECT %d, `thread_id`, `type`, `expiration`, `admin_id`, `created_at` FROM `{$moderation}` WHERE `user_id` = %d AND `type` IN ( 'ban', 'mute', 'call_ban'" . ( $every ? ", 'force_moderation', 'suspend'" : '' ) . " )",
                 $to,
                 $from
             ) );
+
+            if ( $carried && isset( Better_Messages()->moderation ) ) {
+                Better_Messages()->moderation->forget_restrictions_of( $to );
+            }
+
+            $this->carry_access( $from, $to, (bool) $carried, $every );
 
             if ( $to < 0 ) {
                 return;
@@ -398,6 +415,46 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
             }
         }
 
+        private function carry_access( $from, $to, $bans, $every )
+        {
+            global $wpdb;
+
+            $realtime = Better_Messages()->websocket ?? null;
+
+            if ( ! $realtime ) {
+                return;
+            }
+
+            foreach ( $bans ? (array) $wpdb->get_col( $wpdb->prepare(
+                "SELECT `thread_id` FROM `" . bm_get_table( 'moderation' ) . "` WHERE `user_id` = %d AND `type` = 'ban' AND ( `expiration` IS NULL OR `expiration` > NOW() )",
+                $from
+            ) ) : array() as $thread_id ) {
+                $realtime->on_user_banned( (int) $thread_id, $to );
+            }
+
+            $revoked_by = $every ? Better_Messages()->functions->get_user_meta( $from, $realtime::ACCESS_REVOKED_META, true ) : '';
+
+            if ( ! empty( $revoked_by ) && empty( Better_Messages()->functions->get_user_meta( $to, $realtime::ACCESS_REVOKED_META, true ) ) ) {
+                $realtime->revoke_user( $to, $revoked_by );
+            }
+        }
+
+        private function carry_lists( $from, $to )
+        {
+            $theirs = Better_Messages()->functions->get_user_meta( $from, 'bm_blocked_users', true );
+
+            if ( ! is_array( $theirs ) || array() === $theirs ) {
+                return;
+            }
+
+            $mine = Better_Messages()->functions->get_user_meta( $to, 'bm_blocked_users', true );
+            $mine = is_array( $mine ) ? $mine : array();
+
+            unset( $theirs[ $to ] );
+
+            Better_Messages()->functions->update_user_meta( $to, 'bm_blocked_users', $mine + $theirs );
+        }
+
         public function move_person( $from, $to )
         {
             global $wpdb;
@@ -413,14 +470,42 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
             $messages   = bm_get_table( 'messages' );
             $mentions   = bm_get_table( 'mentions' );
             $meta       = bm_get_table( 'meta' );
-            $files      = bm_get_table( 'files' );
             $threads    = $this->conversations_of( $from );
             $moved      = 0;
 
             $this->carry_restrictions( $from, $to );
+            $this->carry_lists( $from, $to );
 
-            foreach ( $threads as $thread_id ) {
-                $moved += (int) Better_Messages()->functions->with_lock( 'thread_participants|' . $thread_id, function () use ( $wpdb, $recipients, $messages, $mentions, $thread_id, $from, $to ) {
+            $written = array_diff( array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare(
+                "SELECT DISTINCT `messages`.`thread_id` FROM `{$messages}` `messages` INNER JOIN `" . bm_get_table( 'threads' ) . "` `threads` ON `threads`.`id` = `messages`.`thread_id`
+                WHERE `messages`.`sender_id` = %d AND `threads`.`type` = 'chat-room'",
+                $from
+            ) ) ), $threads );
+
+            if ( $to > 0 && function_exists( 'Better_Messages_Chats' ) ) {
+                foreach ( array_keys( Better_Messages_Chats()->guest_presence_rooms( $from ) ) as $chat_id ) {
+                    Better_Messages_Chats()->keep_guest_seat( $from, $to, $chat_id );
+                }
+
+                foreach ( $written as $thread_id ) {
+                    if ( Better_Messages()->network->elsewhere( $thread_id ) && Better_Messages_Chats()->is_ephemeral_thread( $thread_id ) ) {
+                        Better_Messages_Chats()->keep_guest_seat_in( $from, $to, $thread_id );
+                    }
+                }
+            }
+
+            $e2e  = class_exists( 'Better_Messages_E2E_Encryption' ) && ! empty( Better_Messages()->e2e ) ? Better_Messages()->e2e : null;
+            $keys = $e2e && Better_Messages_E2E_Encryption::take_keys( $from, $to );
+
+            foreach ( array_merge( $threads, $written ) as $thread_id ) {
+                $moved += (int) Better_Messages()->functions->with_lock( 'thread_participants|' . $thread_id, function () use ( $wpdb, $recipients, $mentions, $thread_id, $from, $to, $written ) {
+                    if ( in_array( $thread_id, $written, true ) ) {
+                        $this->move_messages( $thread_id, $from, $to );
+                        $this->note_move( $thread_id, $from, $to );
+
+                        return 1;
+                    }
+
                     $theirs = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$recipients}` WHERE `thread_id` = %d AND `user_id` = %d", $thread_id, $from ) );
                     $mine   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM `{$recipients}` WHERE `thread_id` = %d AND `user_id` = %d", $thread_id, $to ) );
 
@@ -435,9 +520,14 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
                     }
 
                     $thread  = Better_Messages()->functions->get_thread( $thread_id );
-                    $chat_id = $thread && 'chat-room' === $thread->type ? (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'chat_id' ) : 0;
+                    $refused = $thread && 'chat-room' === $thread->type && ! $mine && $to > 0 && function_exists( 'Better_Messages_Chats' )
+                        && Better_Messages()->network->of_thread( $thread_id, function () use ( $thread_id, $from, $to ) {
+                            $chat_id = Better_Messages()->network->linked_id( $thread_id, 'chat_id' );
 
-                    if ( $chat_id > 0 && ! $mine && $to > 0 && function_exists( 'Better_Messages_Chats' ) && ! Better_Messages_Chats()->user_can_join( $to, $chat_id ) ) {
+                            return $chat_id > 0 && ! Better_Messages_Chats()->keep_guest_seat_in( $from, $to, $thread_id );
+                        } );
+
+                    if ( $refused ) {
                         $wpdb->delete( $recipients, array( 'thread_id' => $thread_id, 'user_id' => $from ), array( '%d', '%d' ) );
                     } else if ( $mine ) {
                         $wpdb->query( $wpdb->prepare( "UPDATE `{$recipients}` SET `unread_count` = `unread_count` + %d, `is_deleted` = 0 WHERE `thread_id` = %d AND `user_id` = %d", (int) $theirs->unread_count, $thread_id, $to ) );
@@ -446,38 +536,122 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
                         $wpdb->update( $recipients, array( 'user_id' => $to ), array( 'thread_id' => $thread_id, 'user_id' => $from ), array( '%d' ), array( '%d', '%d' ) );
                     }
 
-                    $wpdb->update( $messages, array( 'sender_id' => $to ), array( 'thread_id' => $thread_id, 'sender_id' => $from ), array( '%d' ), array( '%d', '%d' ) );
+                    $this->move_messages( $thread_id, $from, $to );
                     $wpdb->query( $wpdb->prepare( "UPDATE IGNORE `{$mentions}` SET `user_id` = %d WHERE `thread_id` = %d AND `user_id` = %d", $to, $thread_id, $from ) );
                     $wpdb->delete( $mentions, array( 'thread_id' => $thread_id, 'user_id' => $from ), array( '%d', '%d' ) );
+                    $this->note_move( $thread_id, $from, $to );
 
                     return 1;
                 } );
 
                 $this->move_message_meta( $thread_id, $from, $to, $meta, $messages );
 
-                $wpdb->update( $files, array( 'uploader_id' => $to ), array( 'thread_id' => $thread_id, 'uploader_id' => $from ), array( '%d' ), array( '%d', '%d' ) );
+                $here = Better_Messages()->functions->is_user_participant( $thread_id, $to );
 
-                if ( class_exists( 'Better_Messages_E2E_Encryption' ) && Better_Messages_E2E_Encryption::is_e2e_thread( $thread_id ) && Better_Messages()->functions->is_user_participant( $thread_id, $to ) ) {
-                    $pending = (array) Better_Messages_E2E_Encryption::get_pending_users( $thread_id );
-
-                    if ( ! in_array( $to, array_map( 'intval', $pending ), true ) ) {
-                        $pending[] = $to;
-                        Better_Messages_E2E_Encryption::set_pending_users( $thread_id, $pending );
-                    }
+                if ( $e2e && $here ) {
+                    $e2e->person_moved( $thread_id, $from, $to, $keys );
                 }
 
                 wp_cache_delete( 'thread_recipients_' . $thread_id, 'bp_messages' );
                 wp_cache_delete( 'bm_thread_recipients_' . $thread_id, 'bm_messages' );
 
                 do_action( 'better_messages_thread_updated', $thread_id );
-                do_action( 'better_messages_info_changed', $thread_id, array( $to ) );
+                do_action( 'better_messages_info_changed', $thread_id, $here ? array( $to ) : array(), array(
+                    'added'   => $here ? array( $to ) : array(),
+                    'removed' => array( $from ),
+                    'moved'   => array( 'from' => $from, 'to' => $to ),
+                ) );
             }
+
+            $this->move_files( array_merge( array( 0 ), $threads, $written ), $from, $to );
+
+            $quiet = $wpdb->suppress_errors( true );
+
+            foreach ( array( array( 'scheduled', 'sender_id' ), array( 'locked_opened', 'member' ), array( 'call_line', 'person' ), array( 'call_line', 'member' ), array( 'planned_calls', 'host' ) ) as $kept ) {
+                $wpdb->query( $wpdb->prepare( "UPDATE IGNORE `" . bm_get_table( $kept[0] ) . "` SET `{$kept[1]}` = %d WHERE `{$kept[1]}` = %d", $to, $from ) );
+            }
+
+            $wpdb->suppress_errors( $quiet );
 
             Better_Messages()->users->update_last_changed( $to );
 
             do_action( 'better_messages_person_moved', $from, $to, $threads );
 
             return $moved;
+        }
+
+        const MOVED_META = 'bm_people_moved';
+
+        const MOVED_SECONDS = HOUR_IN_SECONDS;
+
+        private function note_move( $thread_id, $from, $to )
+        {
+            if ( $to <= 0 ) {
+                return;
+            }
+
+            $moves   = $this->moves_kept( $thread_id );
+            $moves[] = array( 'from' => (int) $from, 'to' => (int) $to, 'at' => time() );
+
+            Better_Messages()->functions->update_thread_meta( $thread_id, self::MOVED_META, $moves );
+        }
+
+        private function moves_kept( $thread_id )
+        {
+            $moves = Better_Messages()->functions->get_thread_meta( $thread_id, self::MOVED_META );
+
+            return is_array( $moves ) ? array_values( array_filter( $moves, static function ( $one ) {
+                return is_array( $one ) && isset( $one['from'], $one['to'], $one['at'] ) && (int) $one['at'] > time() - self::MOVED_SECONDS;
+            } ) ) : array();
+        }
+
+        public function moved_lately( $thread_id )
+        {
+            $moves = $this->moves_kept( $thread_id );
+
+            if ( ! $moves && Better_Messages()->functions->get_thread_meta( $thread_id, self::MOVED_META ) ) {
+                Better_Messages()->functions->delete_thread_meta( $thread_id, self::MOVED_META );
+            }
+
+            return array_map( static function ( $one ) {
+                return array( 'from' => (int) $one['from'], 'to' => (int) $one['to'] );
+            }, $moves );
+        }
+
+        private function move_messages( $thread_id, $from, $to )
+        {
+            global $wpdb;
+
+            $messages = bm_get_table( 'messages' );
+
+            $wpdb->query( $wpdb->prepare(
+                "UPDATE `{$messages}` SET `sender_id` = %d, `updated_at` = %d WHERE `thread_id` = %d AND `sender_id` = %d ORDER BY `id` DESC LIMIT 200",
+                $to,
+                Better_Messages()->functions->get_microtime(),
+                $thread_id,
+                $from
+            ) );
+            $wpdb->update( $messages, array( 'sender_id' => $to ), array( 'thread_id' => $thread_id, 'sender_id' => $from ), array( '%d' ), array( '%d', '%d' ) );
+        }
+
+        private function move_files( array $threads, $from, $to )
+        {
+            global $wpdb;
+
+            $files = bm_get_table( 'files' );
+            $where = '`uploader_id` = ' . (int) $from . ' AND `thread_id` IN ( ' . implode( ', ', array_map( 'intval', $threads ) ) . ' )';
+
+            foreach ( (array) $wpdb->get_results( "SELECT `blog_id`, `attachment_id` FROM `{$files}` WHERE {$where} AND `attachment_id` > 0" ) as $row ) {
+                $switched = is_multisite() && (int) $row->blog_id !== get_current_blog_id() && switch_to_blog( (int) $row->blog_id );
+
+                update_post_meta( (int) $row->attachment_id, 'bp-better-messages-uploader-user-id', $to, $from );
+
+                if ( $switched ) {
+                    restore_current_blog();
+                }
+            }
+
+            $wpdb->query( "UPDATE `{$files}` SET `uploader_id` = " . (int) $to . " WHERE {$where}" );
         }
 
         private function move_message_meta( $thread_id, $from, $to, $meta, $messages )
@@ -514,6 +688,7 @@ if ( ! class_exists( 'Better_Messages_Profiles' ) ):
                 unset( $reactions[ $from ] );
 
                 $wpdb->update( $meta, array( 'meta_value' => maybe_serialize( $reactions ) ), array( 'meta_id' => (int) $row->meta_id ) );
+                $wpdb->update( $messages, array( 'updated_at' => Better_Messages()->functions->get_microtime() ), array( 'id' => (int) $row->bm_message_id ), array( '%d' ), array( '%d' ) );
                 wp_cache_delete( (int) $row->bm_message_id, 'bm_message_meta' );
             }
 

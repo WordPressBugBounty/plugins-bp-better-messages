@@ -193,10 +193,10 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
 
             $row = $wpdb->get_row( $wpdb->prepare(
                 "SELECT b.id, b.appointmentId, b.customerId, b.status, b.persons, c.externalId, c.firstName, c.lastName, c.email
-                FROM {$wpdb->prefix}amelia_customer_bookings b
-                LEFT JOIN {$wpdb->prefix}amelia_users c ON c.id = b.customerId
+                FROM %i b
+                LEFT JOIN %i c ON c.id = b.customerId
                 WHERE b.id = %d",
-                (int) $id
+                $wpdb->prefix . 'amelia_customer_bookings', $wpdb->prefix . 'amelia_users', (int) $id
             ), ARRAY_A );
 
             if ( ! is_array( $row ) ) {
@@ -249,12 +249,17 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
                     s.name AS service, l.name AS location,
                     p.externalId, p.firstName, p.lastName, p.email,
                     " . self::slot_columns() . ",
-                    EXISTS ( SELECT 1 FROM {$wpdb->prefix}amelia_appointments r WHERE r.parentId = a.id ) AS isParent
-                FROM {$wpdb->prefix}amelia_appointments a
-                LEFT JOIN {$wpdb->prefix}amelia_services s ON s.id = a.serviceId
-                LEFT JOIN {$wpdb->prefix}amelia_locations l ON l.id = a.locationId
-                LEFT JOIN {$wpdb->prefix}amelia_users p ON p.id = a.providerId
+                    EXISTS ( SELECT 1 FROM %i r WHERE r.parentId = a.id ) AS isParent
+                FROM %i a
+                LEFT JOIN %i s ON s.id = a.serviceId
+                LEFT JOIN %i l ON l.id = a.locationId
+                LEFT JOIN %i p ON p.id = a.providerId
                 WHERE a.id = %d",
+                $wpdb->prefix . 'amelia_appointments',
+                $wpdb->prefix . 'amelia_appointments',
+                $wpdb->prefix . 'amelia_services',
+                $wpdb->prefix . 'amelia_locations',
+                $wpdb->prefix . 'amelia_users',
                 $appointment_id
             ), ARRAY_A );
 
@@ -285,9 +290,9 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
         {
             global $wpdb;
 
-            return "s.maxCapacity,
-                ( SELECT MAX(e.maxCapacity) FROM {$wpdb->prefix}amelia_providers_to_services e WHERE e.userId = a.providerId AND e.serviceId = a.serviceId ) AS employeeCapacity,
-                ( SELECT COUNT(*) FROM {$wpdb->prefix}amelia_customer_bookings t WHERE t.appointmentId = a.id AND COALESCE(t.status, '') NOT IN ( 'canceled', 'rejected', 'waiting' ) ) AS takingPart";
+            return $wpdb->prepare( "s.maxCapacity,
+                ( SELECT MAX(e.maxCapacity) FROM %i e WHERE e.userId = a.providerId AND e.serviceId = a.serviceId ) AS employeeCapacity,
+                ( SELECT COUNT(*) FROM %i t WHERE t.appointmentId = a.id AND COALESCE(t.status, '') NOT IN ( 'canceled', 'rejected', 'waiting' ) ) AS takingPart", $wpdb->prefix . 'amelia_providers_to_services', $wpdb->prefix . 'amelia_customer_bookings' );
         }
 
         private static function capacity( array $row )
@@ -307,12 +312,12 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
 
             $rows = $wpdb->get_results( $wpdb->prepare(
                 "SELECT b.id, " . self::slot_columns() . "
-                FROM {$wpdb->prefix}amelia_customer_bookings b
-                INNER JOIN {$wpdb->prefix}amelia_appointments a ON a.id = b.appointmentId
-                LEFT JOIN {$wpdb->prefix}amelia_services s ON s.id = a.serviceId
+                FROM %i b
+                INNER JOIN %i a ON a.id = b.appointmentId
+                LEFT JOIN %i s ON s.id = a.serviceId
                 WHERE ( a.id = %d OR a.parentId = %d ) AND b.customerId = %d
                 ORDER BY a.bookingStart ASC, b.id ASC",
-                (int) $match[1],
+                $wpdb->prefix . 'amelia_customer_bookings', $wpdb->prefix . 'amelia_appointments', $wpdb->prefix . 'amelia_services', (int) $match[1],
                 (int) $match[1],
                 (int) $match[2]
             ), ARRAY_A );
@@ -333,8 +338,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
             global $wpdb;
 
             $event_id = (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT p.eventId FROM {$wpdb->prefix}amelia_customer_bookings_to_events_periods t INNER JOIN {$wpdb->prefix}amelia_events_periods p ON p.id = t.eventPeriodId WHERE t.customerBookingId = %d LIMIT 1",
-                $booking_id
+                "SELECT p.eventId FROM %i t INNER JOIN %i p ON p.id = t.eventPeriodId WHERE t.customerBookingId = %d LIMIT 1",
+                $wpdb->prefix . 'amelia_customer_bookings_to_events_periods', $wpdb->prefix . 'amelia_events_periods', $booking_id
             ) );
 
             if ( $event_id < 1 ) {
@@ -346,12 +351,12 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
                     MIN(p.periodStart) AS periodStart, MAX(p.periodEnd) AS periodEnd,
                     MAX(COALESCE(p.googleMeetUrl, '')) AS googleMeetUrl, MAX(COALESCE(p.microsoftTeamsUrl, '')) AS microsoftTeamsUrl,
                     MAX(COALESCE(p.zoomMeeting, '')) AS zoomMeeting, MAX(COALESCE(p.lessonSpace, '')) AS lessonSpace
-                FROM {$wpdb->prefix}amelia_events e
-                LEFT JOIN {$wpdb->prefix}amelia_locations l ON l.id = e.locationId
-                LEFT JOIN {$wpdb->prefix}amelia_events_periods p ON p.eventId = e.id
+                FROM %i e
+                LEFT JOIN %i l ON l.id = e.locationId
+                LEFT JOIN %i p ON p.eventId = e.id
                 WHERE e.id = %d
                 GROUP BY e.id, e.name, e.status, e.maxCapacity, e.customLocation, e.organizerId, l.name",
-                $event_id
+                $wpdb->prefix . 'amelia_events', $wpdb->prefix . 'amelia_locations', $wpdb->prefix . 'amelia_events_periods', $event_id
             ), ARRAY_A );
 
             if ( ! is_array( $event ) ) {
@@ -377,11 +382,11 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
 
             $rows = $wpdb->get_results( $wpdb->prepare(
                 "SELECT u.id, u.externalId, u.firstName, u.lastName, u.email
-                FROM {$wpdb->prefix}amelia_users u
-                WHERE u.id = %d OR u.id IN ( SELECT userId FROM {$wpdb->prefix}amelia_events_to_providers WHERE eventId = %d )
+                FROM %i u
+                WHERE u.id = %d OR u.id IN ( SELECT userId FROM %i WHERE eventId = %d )
                 ORDER BY u.id = %d DESC, u.id ASC",
-                $organizer_id,
-                $event_id,
+                $wpdb->prefix . 'amelia_users', $organizer_id,
+                $wpdb->prefix . 'amelia_events_to_providers', $event_id,
                 $organizer_id
             ), ARRAY_A );
 
@@ -399,9 +404,9 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
             global $wpdb;
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT id FROM {$wpdb->prefix}amelia_customer_bookings WHERE appointmentId = %d
+                "SELECT id FROM %i WHERE appointmentId = %d
                 ORDER BY COALESCE(status, '') IN ( 'canceled', 'rejected', 'waiting' ) ASC, id ASC LIMIT 1",
-                $appointment_id
+                $wpdb->prefix . 'amelia_customer_bookings', $appointment_id
             ) );
         }
 
@@ -411,17 +416,17 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
 
             if ( 0 === strpos( $booking['group'], 'slot_' ) ) {
                 return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare(
-                    "SELECT id FROM {$wpdb->prefix}amelia_customer_bookings WHERE appointmentId = %d ORDER BY id ASC",
-                    (int) substr( $booking['group'], 5 )
+                    "SELECT id FROM %i WHERE appointmentId = %d ORDER BY id ASC",
+                    $wpdb->prefix . 'amelia_customer_bookings', (int) substr( $booking['group'], 5 )
                 ) ) );
             }
 
             if ( 0 === strpos( $booking['group'], 'event_' ) ) {
                 return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare(
-                    "SELECT DISTINCT t.customerBookingId FROM {$wpdb->prefix}amelia_customer_bookings_to_events_periods t
-                    INNER JOIN {$wpdb->prefix}amelia_events_periods p ON p.id = t.eventPeriodId
+                    "SELECT DISTINCT t.customerBookingId FROM %i t
+                    INNER JOIN %i p ON p.id = t.eventPeriodId
                     WHERE p.eventId = %d ORDER BY t.customerBookingId ASC",
-                    (int) substr( $booking['group'], 6 )
+                    $wpdb->prefix . 'amelia_customer_bookings_to_events_periods', $wpdb->prefix . 'amelia_events_periods', (int) substr( $booking['group'], 6 )
                 ) ) );
             }
 
@@ -433,10 +438,10 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Amelia' ) ) {
             global $wpdb;
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT t.customerBookingId FROM {$wpdb->prefix}amelia_customer_bookings_to_events_periods t
-                INNER JOIN {$wpdb->prefix}amelia_events_periods p ON p.id = t.eventPeriodId
+                "SELECT t.customerBookingId FROM %i t
+                INNER JOIN %i p ON p.id = t.eventPeriodId
                 WHERE p.eventId = %d ORDER BY t.customerBookingId ASC LIMIT 1",
-                $event_id
+                $wpdb->prefix . 'amelia_customer_bookings_to_events_periods', $wpdb->prefix . 'amelia_events_periods', $event_id
             ) );
         }
     }

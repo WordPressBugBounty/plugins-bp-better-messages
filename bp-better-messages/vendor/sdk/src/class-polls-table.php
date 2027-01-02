@@ -45,7 +45,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             $votes   = $wpdb->wordplus_poll_votes;
             $collate = $wpdb->get_charset_collate();
 
-            dbDelta( "CREATE TABLE {$polls} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   context varchar(64) NOT NULL,
   object_id bigint(20) unsigned NOT NULL,
@@ -69,9 +69,9 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
   UNIQUE KEY context_object (context,object_id),
   KEY context_scope (context,scope_id),
   KEY open_deadline (closed_at,closes_at)
-) {$collate};" );
+) ", $polls ) . $collate . ';' );
 
-            dbDelta( "CREATE TABLE {$votes} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   poll_id bigint(20) unsigned NOT NULL,
   user_id bigint(20) NOT NULL,
@@ -81,7 +81,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
   UNIQUE KEY vote (poll_id,user_id,option_id),
   KEY option_voters (poll_id,option_id,created_at),
   KEY user_id (user_id)
-) {$collate};" );
+) ", $votes ) . $collate . ';' );
 
             foreach ( array( $polls, $votes ) as $table ) {
                 if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
@@ -89,7 +89,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 }
             }
 
-            if ( 'max_picks' !== $wpdb->get_var( "SHOW COLUMNS FROM {$polls} LIKE 'max_picks'" ) ) {
+            if ( 'max_picks' !== $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM %i LIKE %s", $wpdb->wordplus_polls, 'max_picks' ) ) ) {
                 return false;
             }
 
@@ -114,8 +114,8 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_poll_votes}" );
-            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_polls}" );
+            $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $wpdb->wordplus_poll_votes ) );
+            $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $wpdb->wordplus_polls ) );
             delete_option( self::SCHEMA_OPTION );
             delete_option( self::COLUMNS_OPTION );
         }
@@ -168,7 +168,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 return null;
             }
 
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_polls} WHERE context = %s AND object_id = %d", (string) $context, (int) $object_id ), ARRAY_A );
+            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM %i WHERE context = %s AND object_id = %d", $wpdb->wordplus_polls, (string) $context, (int) $object_id ), ARRAY_A );
 
             return is_array( $row ) ? self::poll( $row ) : null;
         }
@@ -185,13 +185,13 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
 
             if ( null === $user_id ) {
                 $rows = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT p.* FROM {$wpdb->wordplus_polls} p WHERE p.context = %s AND p.object_id IN (" . implode( ',', array_fill( 0, count( $object_ids ), '%d' ) ) . ')',
-                    array_merge( array( (string) $context ), $object_ids )
+                    "SELECT p.* FROM %i p WHERE p.context = %s AND p.object_id IN (" . implode( ',', array_fill( 0, count( $object_ids ), '%d' ) ) . ')',
+                    array_merge( array( $wpdb->wordplus_polls, (string) $context ), $object_ids )
                 ), ARRAY_A );
             } else {
                 $rows = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT p.*, ( SELECT GROUP_CONCAT( v.option_id ) FROM {$wpdb->wordplus_poll_votes} v WHERE v.poll_id = p.id AND v.user_id = %d ) AS picks FROM {$wpdb->wordplus_polls} p WHERE p.context = %s AND p.object_id IN (" . implode( ',', array_fill( 0, count( $object_ids ), '%d' ) ) . ')',
-                    array_merge( array( (int) $user_id, (string) $context ), $object_ids )
+                    "SELECT p.*, ( SELECT GROUP_CONCAT( v.option_id ) FROM %i v WHERE v.poll_id = p.id AND v.user_id = %d ) AS picks FROM %i p WHERE p.context = %s AND p.object_id IN (" . implode( ',', array_fill( 0, count( $object_ids ), '%d' ) ) . ')',
+                    array_merge( array( $wpdb->wordplus_poll_votes, (int) $user_id, $wpdb->wordplus_polls, (string) $context ), $object_ids )
                 ), ARRAY_A );
             }
 
@@ -246,7 +246,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 return null;
             }
 
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_polls} WHERE id = %d FOR UPDATE", (int) $poll_id ), ARRAY_A );
+            $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM %i WHERE id = %d FOR UPDATE", $wpdb->wordplus_polls, (int) $poll_id ), ARRAY_A );
 
             return is_array( $row ) ? self::poll( $row ) : null;
         }
@@ -259,7 +259,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 return array();
             }
 
-            $picks = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_id FROM {$wpdb->wordplus_poll_votes} WHERE poll_id = %d AND user_id = %d", (int) $poll_id, (int) $user_id ) ) );
+            $picks = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_id FROM %i WHERE poll_id = %d AND user_id = %d", $wpdb->wordplus_poll_votes, (int) $poll_id, (int) $user_id ) ) );
             sort( $picks );
 
             return $picks;
@@ -299,8 +299,8 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
 
             $known = array_keys( $counts );
             $rows  = $wpdb->get_results( $wpdb->prepare(
-                "SELECT option_id, COUNT(*) AS picks FROM {$wpdb->wordplus_poll_votes} WHERE poll_id = %d AND option_id IN (" . implode( ',', array_fill( 0, count( $known ), '%d' ) ) . ') GROUP BY option_id',
-                array_merge( array( (int) $poll['id'] ), $known )
+                "SELECT option_id, COUNT(*) AS picks FROM %i WHERE poll_id = %d AND option_id IN (" . implode( ',', array_fill( 0, count( $known ), '%d' ) ) . ') GROUP BY option_id',
+                array_merge( array( $wpdb->wordplus_poll_votes, (int) $poll['id'] ), $known )
             ), ARRAY_A );
 
             foreach ( (array) $rows as $row ) {
@@ -308,8 +308,8 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             }
 
             $voters = (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COUNT(DISTINCT user_id) FROM {$wpdb->wordplus_poll_votes} WHERE poll_id = %d AND option_id IN (" . implode( ',', array_fill( 0, count( $known ), '%d' ) ) . ')',
-                array_merge( array( (int) $poll['id'] ), $known )
+                "SELECT COUNT(DISTINCT user_id) FROM %i WHERE poll_id = %d AND option_id IN (" . implode( ',', array_fill( 0, count( $known ), '%d' ) ) . ')',
+                array_merge( array( $wpdb->wordplus_poll_votes, (int) $poll['id'] ), $known )
             ) );
 
             if ( ! empty( $poll['anonymous'] ) ) {
@@ -390,8 +390,8 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             }
 
             return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare(
-                "SELECT user_id FROM {$wpdb->wordplus_poll_votes} WHERE poll_id = %d AND option_id = %d ORDER BY created_at DESC, id DESC LIMIT %d OFFSET %d",
-                (int) $poll_id,
+                "SELECT user_id FROM %i WHERE poll_id = %d AND option_id = %d ORDER BY created_at DESC, id DESC LIMIT %d OFFSET %d",
+                $wpdb->wordplus_poll_votes, (int) $poll_id,
                 (int) $option_id,
                 max( 1, (int) $limit ),
                 max( 0, (int) $offset )
@@ -407,8 +407,8 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             }
 
             $rows = $wpdb->get_results( $wpdb->prepare(
-                "SELECT * FROM {$wpdb->wordplus_polls} WHERE closed_at IS NULL AND closes_at IS NOT NULL AND closes_at <= %d AND context = %s ORDER BY closes_at LIMIT %d",
-                (int) $now,
+                "SELECT * FROM %i WHERE closed_at IS NULL AND closes_at IS NOT NULL AND closes_at <= %d AND context = %s ORDER BY closes_at LIMIT %d",
+                $wpdb->wordplus_polls, (int) $now,
                 (string) $context,
                 max( 1, (int) $limit )
             ), ARRAY_A );
@@ -427,7 +427,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             }
 
             foreach ( array_chunk( array_values( array_unique( array_map( 'intval', $object_ids ) ) ), self::CHUNK ) as $chunk ) {
-                $ids      = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->wordplus_polls} WHERE context = %s AND object_id IN (" . implode( ',', array_fill( 0, count( $chunk ), '%d' ) ) . ')', array_merge( array( (string) $context ), $chunk ) ) ) );
+                $ids      = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM %i WHERE context = %s AND object_id IN (" . implode( ',', array_fill( 0, count( $chunk ), '%d' ) ) . ')', array_merge( array( $wpdb->wordplus_polls, (string) $context ), $chunk ) ) ) );
                 $removed += $this->remove_ids( $ids );
             }
 
@@ -442,7 +442,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 return 0;
             }
 
-            $ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->wordplus_polls} WHERE context = %s AND scope_id = %d", (string) $context, (int) $scope_id ) ) );
+            $ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM %i WHERE context = %s AND scope_id = %d", $wpdb->wordplus_polls, (string) $context, (int) $scope_id ) ) );
 
             $removed = 0;
 
@@ -461,12 +461,12 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 return 0;
             }
 
-            $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->wordplus_poll_votes} WHERE poll_id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', $ids ) );
+            $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE poll_id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', array_merge( array( $wpdb->wordplus_poll_votes ), $ids ) ) );
 
-            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->wordplus_polls} WHERE id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', $ids ) );
+            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', array_merge( array( $wpdb->wordplus_polls ), $ids ) ) );
         }
 
-        public function erase_user( $user_id )
+        public function voted( $user_id )
         {
             global $wpdb;
 
@@ -474,13 +474,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
                 return array();
             }
 
-            $polls = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT poll_id FROM {$wpdb->wordplus_poll_votes} WHERE user_id = %d", (int) $user_id ) ) );
-
-            if ( ! empty( $polls ) ) {
-                $wpdb->delete( $wpdb->wordplus_poll_votes, array( 'user_id' => (int) $user_id ), array( '%d' ) );
-            }
-
-            return $polls;
+            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT poll_id FROM %i WHERE user_id = %d", $wpdb->wordplus_poll_votes, (int) $user_id ) ) );
         }
 
         public function user_votes( $user_id, $context, $offset, $limit )
@@ -496,15 +490,15 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
 
             if ( null === $context ) {
                 $voted = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT v.poll_id, GROUP_CONCAT( v.option_id ) AS picks, MAX( v.created_at ) AS voted_at FROM {$wpdb->wordplus_poll_votes} v WHERE v.user_id = %d GROUP BY v.poll_id ORDER BY voted_at DESC, v.poll_id DESC LIMIT %d OFFSET %d",
-                    (int) $user_id,
+                    "SELECT v.poll_id, GROUP_CONCAT( v.option_id ) AS picks, MAX( v.created_at ) AS voted_at FROM %i v WHERE v.user_id = %d GROUP BY v.poll_id ORDER BY voted_at DESC, v.poll_id DESC LIMIT %d OFFSET %d",
+                    $wpdb->wordplus_poll_votes, (int) $user_id,
                     $limit,
                     $offset
                 ), ARRAY_A );
             } else {
                 $voted = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT v.poll_id, GROUP_CONCAT( v.option_id ) AS picks, MAX( v.created_at ) AS voted_at FROM {$wpdb->wordplus_poll_votes} v INNER JOIN {$wpdb->wordplus_polls} p ON p.id = v.poll_id WHERE v.user_id = %d AND p.context = %s GROUP BY v.poll_id ORDER BY voted_at DESC, v.poll_id DESC LIMIT %d OFFSET %d",
-                    (int) $user_id,
+                    "SELECT v.poll_id, GROUP_CONCAT( v.option_id ) AS picks, MAX( v.created_at ) AS voted_at FROM %i v INNER JOIN %i p ON p.id = v.poll_id WHERE v.user_id = %d AND p.context = %s GROUP BY v.poll_id ORDER BY voted_at DESC, v.poll_id DESC LIMIT %d OFFSET %d",
+                    $wpdb->wordplus_poll_votes, $wpdb->wordplus_polls, (int) $user_id,
                     (string) $context,
                     $limit,
                     $offset
@@ -516,7 +510,7 @@ if ( ! class_exists( 'WordPlus_SDK_Polls_Table' ) ) {
             }
 
             $ids   = array_map( 'intval', array_column( $voted, 'poll_id' ) );
-            $rows  = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_polls} WHERE id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', $ids ), ARRAY_A );
+            $rows  = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', array_merge( array( $wpdb->wordplus_polls ), $ids ) ), ARRAY_A );
             $polls = array();
 
             foreach ( (array) $rows as $row ) {

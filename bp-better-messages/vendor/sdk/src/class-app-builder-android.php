@@ -130,7 +130,7 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder_Android' ) ) {
         public function values()
         {
             $defaults = array(
-                'app_name'         => mb_substr( get_bloginfo( 'name' ), 0, 60 ),
+                'app_name'         => get_bloginfo( 'name' ),
                 'package_name'     => self::suggested_package(),
                 'mkt_version'      => '1.0',
                 'version'          => '1',
@@ -138,7 +138,11 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder_Android' ) ) {
                 'dev_app_name'     => '',
                 'dev_package_name' => '',
             );
-            return array_map( 'strval', array_intersect_key( self::option( $this->names['option'] ), $defaults ) + $defaults );
+            $values = array_map( 'strval', array_intersect_key( self::option( $this->names['option'] ), $defaults ) + $defaults );
+            foreach ( array( 'app_name', 'dev_app_name' ) as $name ) {
+                $values[ $name ] = mb_substr( wp_specialchars_decode( $values[ $name ], ENT_QUOTES ), 0, 60 );
+            }
+            return $values;
         }
 
         public static function settings( array $fields )

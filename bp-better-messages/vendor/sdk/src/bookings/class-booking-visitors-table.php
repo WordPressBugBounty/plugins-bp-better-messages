@@ -44,14 +44,14 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Visitors_Table' ) ) {
 
             $table = $wpdb->wordplus_booking_visitors;
 
-            dbDelta( "CREATE TABLE {$table} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   email_hash char(64) NOT NULL,
   number bigint(20) unsigned NOT NULL,
   secret varchar(128) NOT NULL,
   created_at datetime NOT NULL,
   PRIMARY KEY  (email_hash),
   KEY number (number)
-) " . $wpdb->get_charset_collate() . ';' );
+) ", $table ) . $wpdb->get_charset_collate() . ';' );
 
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 return false;
@@ -66,7 +66,7 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Visitors_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_booking_visitors}" );
+            $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $wpdb->wordplus_booking_visitors ) );
             delete_option( self::SCHEMA_OPTION );
         }
 
@@ -79,8 +79,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Visitors_Table' ) ) {
             }
 
             $row = $wpdb->get_row( $wpdb->prepare(
-                "SELECT number, secret FROM {$wpdb->wordplus_booking_visitors} WHERE email_hash = %s",
-                (string) $email_hash
+                "SELECT number, secret FROM %i WHERE email_hash = %s",
+                $wpdb->wordplus_booking_visitors, (string) $email_hash
             ), ARRAY_A );
 
             return is_array( $row ) ? array( 'number' => (int) $row['number'], 'secret' => (string) $row['secret'] ) : null;
@@ -95,8 +95,8 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Visitors_Table' ) ) {
             }
 
             return 1 === (int) $wpdb->query( $wpdb->prepare(
-                "INSERT IGNORE INTO {$wpdb->wordplus_booking_visitors} (email_hash, number, secret, created_at) VALUES (%s, %d, %s, %s)",
-                (string) $email_hash,
+                "INSERT IGNORE INTO %i (email_hash, number, secret, created_at) VALUES (%s, %d, %s, %s)",
+                $wpdb->wordplus_booking_visitors, (string) $email_hash,
                 (int) $number,
                 (string) $secret,
                 current_time( 'mysql', true )
@@ -120,7 +120,7 @@ if ( ! class_exists( 'WordPlus_SDK_Booking_Visitors_Table' ) ) {
                 return array();
             }
 
-            return (array) $wpdb->get_results( $wpdb->prepare( "SELECT email_hash, number, secret FROM {$wpdb->wordplus_booking_visitors} WHERE secret <> '' LIMIT %d", (int) $limit ), ARRAY_A );
+            return (array) $wpdb->get_results( $wpdb->prepare( "SELECT email_hash, number, secret FROM %i WHERE secret <> '' LIMIT %d", $wpdb->wordplus_booking_visitors, (int) $limit ), ARRAY_A );
         }
 
         public function moved( $email_hash )

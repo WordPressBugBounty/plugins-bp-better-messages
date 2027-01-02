@@ -11,10 +11,6 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             'twitter'  => 'Twitter',
         );
 
-        const CDN = 'https://cdn.jsdelivr.net/npm/emoji-datasource-%1$s@14.0.0/img/%1$s/sheets-256/64.png';
-
-        const CDN_IMAGES = 'https://cdn.jsdelivr.net/npm/emoji-datasource-%1$s@14.0.0/img/%1$s/64/';
-
         const DOWNLOADS = 'https://api.wordplus.cloud/api/v1/assets/emoji/';
 
         const INDEX_TRANSIENT = 'wplus_emoji_annotations_index';
@@ -275,6 +271,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
         public function sprite_url( $cdn = true )
         {
             $set = $this->set();
+            $cdn = $cdn && $this->cdn_shipped();
 
             if ( 'native' === $set ) {
                 return '';
@@ -288,12 +285,22 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
                 }
             }
 
-            return $cdn ? sprintf( self::CDN, $set ) : '';
+            return $cdn ? WordPlus_SDK_Emoji_CDN::sheet( $set ) : '';
         }
 
         public function cdn_sprite_url( $set )
         {
-            return array_key_exists( $set, self::SETS ) ? sprintf( self::CDN, $set ) : '';
+            if ( ! array_key_exists( $set, self::SETS ) ) {
+                return '';
+            }
+
+            if ( $this->cdn_offered() ) {
+                return WordPlus_SDK_Emoji_CDN::sheet( $set );
+            }
+
+            $this->adopt();
+
+            return file_exists( $this->sprite_path( $set ) ) ? $this->upload( 'baseurl' ) . '/wordplus/emoji/' . $set . '.png' : '';
         }
 
         public function download_sprite( $set )
@@ -369,13 +376,13 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             $set     = $current ? $this->set() : (string) $set;
 
             if ( 'native' !== $set && array_key_exists( $set, self::SETS ) ) {
-                $cdn   = null === $cdn ? $this->cdn_allowed() : (bool) $cdn;
+                $cdn   = null === $cdn ? $this->cdn_allowed() : $cdn && $this->cdn_shipped();
                 $index = $cdn ? $this->cdn_index_file( $set ) : '';
 
                 if ( '' !== $index ) {
                     return array(
                         'set'     => $set,
-                        'images'  => sprintf( self::CDN_IMAGES, $set ),
+                        'images'  => WordPlus_SDK_Emoji_CDN::images( $set ),
                         'version' => '',
                         'index'   => $this->upload( 'baseurl' ) . '/wordplus/emoji-data/' . basename( $index ),
                     );
@@ -421,8 +428,17 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
 
         public function cdn_allowed()
         {
-            return 'self-hosted' !== (string) $this->pickers->settings()['emojiSpriteDelivery']
-                && (bool) apply_filters( 'wordplus_pickers_emoji_cdn', false );
+            return 'self-hosted' !== (string) $this->pickers->settings()['emojiSpriteDelivery'] && $this->cdn_offered();
+        }
+
+        public function cdn_offered()
+        {
+            return $this->cdn_shipped() && (bool) apply_filters( 'wordplus_pickers_emoji_cdn', false );
+        }
+
+        public function cdn_shipped()
+        {
+            return class_exists( 'WordPlus_SDK_Emoji_CDN', false ) && $this->pickers->sdk()->has_part( 'emoji-cdn' );
         }
 
         private function cdn_index_file( $set )
@@ -434,7 +450,7 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji' ) ) {
             }
 
             $dir  = $this->data_dir();
-            $file = $dir . $set . '-cdn-' . substr( md5( self::CDN_IMAGES . '|' . filesize( $dataset ) . '-' . filemtime( $dataset ) ), 0, 12 ) . '.json';
+            $file = $dir . $set . '-cdn-' . substr( md5( WordPlus_SDK_Emoji_CDN::IMAGES . '|' . filesize( $dataset ) . '-' . filemtime( $dataset ) ), 0, 12 ) . '.json';
 
             if ( file_exists( $file ) ) {
                 return $file;

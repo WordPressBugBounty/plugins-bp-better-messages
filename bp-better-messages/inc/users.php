@@ -273,6 +273,8 @@ class Better_Messages_Users
     public function update_last_activity( $user_id, $time = null ){
         global $wpdb;
 
+        if( (int) $user_id === 0 ) return;
+
         if( ! apply_filters( 'better_messages_update_last_activity', true, (int) $user_id ) ) return;
 
         if( is_numeric( $time ) ) $time = gmdate( 'Y-m-d H:i:s', $time );

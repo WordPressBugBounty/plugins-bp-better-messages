@@ -135,7 +135,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
             global $wpdb;
 
             $found = array();
-            $users = isset( $wpdb->users ) ? WordPlus_SDK::read( fn () => $wpdb->query( "SELECT ID FROM {$wpdb->users} ORDER BY ID LIMIT 1 OFFSET 1" ) ) : array(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $users = isset( $wpdb->users ) ? WordPlus_SDK::read( fn () => $wpdb->query( $wpdb->prepare( "SELECT ID FROM %i ORDER BY ID LIMIT 1 OFFSET 1", $wpdb->users ) ) ) : array(); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
             if ( is_wp_error( $users ) || ! empty( $users ) ) {
                 $found[] = 'members';
@@ -217,7 +217,7 @@ if ( ! class_exists( 'WordPlus_SDK_Site' ) ) {
         {
             global $wpdb;
 
-            $added = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'yes')", WordPlus_SDK::SITE_OPTION, maybe_serialize( $identity ) ) );
+            $added = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, 'yes')", $wpdb->options, WordPlus_SDK::SITE_OPTION, maybe_serialize( $identity ) ) );
 
             if ( false === $added ) {
                 return false;

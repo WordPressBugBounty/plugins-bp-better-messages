@@ -19,9 +19,7 @@ if ( ! class_exists( 'Better_Messages_SureDash' ) ) {
 
         public function __construct()
         {
-            if ( Better_Messages()->settings['SDenableProfileButton'] === '1' || Better_Messages()->settings['SDenableAuthorButton'] === '1' ) {
-                add_action( 'suredash_before_user_badges', array( $this, 'message_button' ), 10, 1 );
-            }
+            add_action( 'suredash_before_user_badges', array( $this, 'message_button' ), 10, 1 );
 
             if ( Better_Messages()->settings['SDenableSidebarMessages'] === '1' ) {
                 add_action( 'wp_footer', array( $this, 'sidebar_js' ) );
@@ -50,44 +48,47 @@ if ( ! class_exists( 'Better_Messages_SureDash' ) ) {
 
         public function message_button( $user_id )
         {
-            if ( ! is_user_logged_in() ) {
-                return;
-            }
-
             $user_id = (int) $user_id;
-
-            if ( $user_id === (int) get_current_user_id() ) {
-                return;
-            }
 
             if ( $user_id <= 0 ) {
                 return;
             }
 
             $is_user_view = $this->is_user_view_page();
+            $setting      = $is_user_view ? 'SDenableProfileButton' : 'SDenableAuthorButton';
+            $can_message  = is_user_logged_in() && $user_id !== (int) get_current_user_id() && Better_Messages()->settings[ $setting ] === '1';
+            $url          = $can_message ? Better_Messages()->functions->private_message_link( $user_id ) : '';
+            $label        = esc_attr_x( 'Send Message', 'SureDash Integration', 'bp-better-messages' );
 
-            if ( $is_user_view && Better_Messages()->settings['SDenableProfileButton'] !== '1' ) {
+            if ( ! $is_user_view ) {
+                if ( $can_message ) {
+                    $this->render_author_button( $url, $label, $user_id );
+                }
+
                 return;
             }
 
-            if ( ! $is_user_view && Better_Messages()->settings['SDenableAuthorButton'] !== '1' ) {
+            ob_start();
+
+            do_action( 'better_messages_suredash_profile_actions', $user_id );
+
+            $added = trim( ob_get_clean() );
+
+            if ( ! $can_message && '' === $added ) {
                 return;
             }
 
-            $url   = Better_Messages()->functions->private_message_link( $user_id );
-            $label = esc_attr_x( 'Send Message', 'SureDash Integration', 'bp-better-messages' );
+            echo '<div class="bm-suredash-profile-actions" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">';
 
-            if ( $is_user_view ) {
+            if ( $can_message ) {
                 $this->render_profile_button( $url, $label, $user_id );
-            } else {
-                $this->render_author_button( $url, $label, $user_id );
             }
+
+            echo $added . '</div>';
         }
 
         private function render_profile_button( $url, $label, $user_id )
         {
-            echo '<div class="bm-suredash-profile-actions" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">';
-
             echo '<a href="' . esc_url( $url ) . '" class="bm-suredash-pm-button portal-button button-secondary" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;">';
             echo '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
             echo '<span>' . esc_html( $label ) . '</span>';
@@ -112,8 +113,6 @@ if ( ! class_exists( 'Better_Messages_SureDash' ) ) {
                     echo '</a>';
                 }
             }
-
-            echo '</div>';
         }
 
         private function render_author_button( $url, $label, $user_id )

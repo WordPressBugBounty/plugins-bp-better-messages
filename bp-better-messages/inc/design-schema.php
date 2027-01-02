@@ -9,6 +9,14 @@ function better_messages_design_outline_note() {
     return _x( 'Only the Outlined design draws an outline. Chat rooms that pick it in their own settings still follow this', 'Settings page', 'bp-better-messages' );
 }
 
+function better_messages_design_website_time_zone() {
+    $zone = wp_timezone_string();
+    if ( preg_match( '/^[+-]\d/', $zone ) ) {
+        $zone = 'UTC' . ( '+00:00' === $zone ? '' : $zone );
+    }
+    return str_replace( '_', ' ', $zone );
+}
+
 function better_messages_design_zone_parts() {
     static $parts = null;
     if ( null !== $parts ) {
@@ -391,6 +399,20 @@ function better_messages_design_schema() {
                             ),
                         ),
                         array(
+                            'id'        => 'timeZone',
+                            'scriptVar' => 'timeZone',
+                            'kind'      => 'radio',
+                            'source'    => 'option',
+                            'label'     => _x( 'Time zone', 'Settings page', 'bp-better-messages' ),
+                            'help'      => _x( 'For messages, calls and recordings. Times still to come, such as bookings, stay on the visitor\'s device', 'Settings page', 'bp-better-messages' ),
+                            'default'   => 'device',
+                            'choices'   => array(
+                                array( 'value' => 'device',  'label' => _x( 'Visitor\'s device', 'Settings page', 'bp-better-messages' ) ),
+                                /* translators: %s: the time zone of the website, as "Europe/Madrid" or "UTC+05:30" */
+                                array( 'value' => 'website', 'label' => sprintf( _x( 'Website (%s)', 'Settings page', 'bp-better-messages' ), better_messages_design_website_time_zone() ) ),
+                            ),
+                        ),
+                        array(
                             'id'        => 'dateEnabled',
                             'kind'      => 'switch',
                             'source'    => 'option',
@@ -511,6 +533,21 @@ function better_messages_design_schema() {
                                 array( 'value' => 'heading2',  'label' => _x( 'Medium heading', 'Settings page', 'bp-better-messages' ), 'icon' => 'heading2' ),
                                 array( 'value' => 'heading3',  'label' => _x( 'Small heading', 'Settings page', 'bp-better-messages' ),  'icon' => 'heading3' ),
                                 array( 'value' => 'link',      'label' => _x( 'Link', 'Settings page', 'bp-better-messages' ),           'icon' => 'link' ),
+                            ),
+                        ),
+                        array(
+                            'id'        => 'largerMessageField',
+                            'scriptVar' => 'largerMessageField',
+                            'kind'      => 'radio',
+                            'stacked'   => true,
+                            'source'    => 'option',
+                            'label'     => _x( 'Larger message field', 'Settings page', 'bp-better-messages' ),
+                            'help'      => _x( 'A button in the message field that gives it most of the conversation, to write and read over a long message. On desktop, on phones and in mini chats. Sending the message makes the field small again', 'Settings page', 'bp-better-messages' ),
+                            'default'   => 'long',
+                            'choices'   => array(
+                                array( 'value' => 'long',   'label' => _x( 'When the message outgrows the field', 'Settings page', 'bp-better-messages' ) ),
+                                array( 'value' => 'always', 'label' => _x( 'Always shown', 'Settings page', 'bp-better-messages' ) ),
+                                array( 'value' => 'hidden', 'label' => _x( 'Hidden', 'Settings page', 'bp-better-messages' ) ),
                             ),
                         ),
                     ),

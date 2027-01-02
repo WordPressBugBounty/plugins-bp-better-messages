@@ -30,7 +30,19 @@ if ( ! class_exists( 'WordPlus_SDK_Script_Words' ) ) {
             $this->scripts   = isset( $args['scripts'] ) ? array_map( 'strval', (array) $args['scripts'] ) : array();
             $this->folder    = isset( $args['folder'] ) && '' !== (string) $args['folder'] ? trim( (string) $args['folder'], '/' ) : $this->domain . '/i18n';
             $this->version   = isset( $args['version'] ) ? (string) $args['version'] : '';
-            $this->languages = isset( $args['languages'] ) && '' !== (string) $args['languages'] ? (string) $args['languages'] : false;
+            $this->languages = isset( $args['languages'] ) && '' !== (string) $args['languages'] ? $this->languages_folder( (string) $args['languages'] ) : false;
+        }
+
+        private function languages_folder( $folder )
+        {
+            if ( path_is_absolute( $folder ) ) {
+                return trailingslashit( $folder );
+            }
+
+            $folder = trailingslashit( ltrim( $folder, '/' ) );
+            $at     = strrpos( $this->maps, '/' . strtok( $folder, '/' ) . '/' );
+
+            return false === $at ? false : substr( $this->maps, 0, $at + 1 ) . $folder;
         }
 
         public function domain()
@@ -198,11 +210,11 @@ if ( ! class_exists( 'WordPlus_SDK_Script_Words' ) ) {
             if ( ! $this->loaded ) {
                 $this->loaded = true;
 
-                if ( false !== $this->languages && defined( 'WP_PLUGIN_DIR' ) ) {
+                if ( false !== $this->languages ) {
                     get_translations_for_domain( $this->domain );
 
                     $locale = determine_locale();
-                    $file   = WP_PLUGIN_DIR . '/' . trim( (string) $this->languages, '/' ) . '/' . $this->domain . '-' . $locale . '.mo';
+                    $file   = $this->languages . $this->domain . '-' . $locale . '.mo';
                     if ( is_readable( $file ) ) {
                         load_textdomain( $this->domain, $file, $locale );
                     }
@@ -248,10 +260,6 @@ if ( ! class_exists( 'WordPlus_SDK_Script_Words' ) ) {
             $samples = array();
 
             try {
-                if ( ! class_exists( 'Plural_Forms' ) && defined( 'WPINC' ) && is_readable( ABSPATH . WPINC . '/pomo/plural-forms.php' ) ) {
-                    require_once ABSPATH . WPINC . '/pomo/plural-forms.php';
-                }
-
                 if ( ! class_exists( 'Plural_Forms' ) ) {
                     throw new Exception( 'No reader of plural rules' );
                 }

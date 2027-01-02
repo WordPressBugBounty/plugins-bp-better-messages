@@ -17,6 +17,7 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
         const UPGRADE_TRIAL = 'wordplus-sdk-upgrade-trial';
 
         const SUPPORT = 'wordplus-sdk-support';
+        const SUPPORT_ASSISTANT = 'wordplus-sdk-support-assistant';
 
         const PARTS = array(
             'data'    => false,
@@ -88,7 +89,7 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
             $parts = array();
 
             foreach ( self::PARTS as $part => $style ) {
-                $parts[ $part ] = array( 'js' => $sdk->asset_url( 'ui/ui-' . $part . '.min.js' ) );
+                $parts[ $part ] = array( 'js' => 'ai' === $part ? self::ai_script( $sdk ) : $sdk->asset_url( 'ui/ui-' . $part . '.min.js' ) );
 
                 if ( $style ) {
                     $parts[ $part ]['css'] = $sdk->asset_url( 'ui/ui-' . $part . '.min.css' );
@@ -96,6 +97,14 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
             }
 
             wp_add_inline_script( self::UI, 'window.wordplusUiParts = ' . wp_json_encode( $parts ) . ';', 'before' );
+
+            if ( $sdk->has_part( 'ai' ) ) {
+                require_once $sdk->path( 'src/class-ai.php' );
+
+                if ( method_exists( 'WordPlus_SDK_AI_Loader', 'search_words' ) ) {
+                    wp_add_inline_script( self::UI, 'window.wordplusUiWords = ' . wp_json_encode( array( 'ai' => WordPlus_SDK_AI_Loader::search_words() ) ) . ';', 'before' );
+                }
+            }
 
             wp_register_script( self::PAGES, $sdk->url( 'pages/pages.min.js' ), $i18n->deps( self::PAGES, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'pages/pages.min.js' ), true );
             wp_register_style( self::PAGES, $sdk->url( 'pages/pages.min.css' ), array( self::UI ), self::asset_version( 'pages/pages.min.css' ) );
@@ -115,10 +124,26 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
                 wp_register_script( self::UPGRADE_TRIAL, $sdk->url( 'upgrade/upgrade-trial.min.js' ), $i18n->deps( self::UPGRADE_TRIAL, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'upgrade/upgrade-trial.min.js' ), true );
             }
 
+            if ( $sdk->has_part( 'support' ) && $sdk->has_part( 'support-assistant' ) ) {
+                wp_register_script( self::SUPPORT_ASSISTANT, $sdk->url( 'support/support-assistant.min.js' ), $i18n->deps( self::SUPPORT_ASSISTANT, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'support/support-assistant.min.js' ), true );
+            }
+
             if ( $sdk->has_part( 'support' ) ) {
                 wp_register_script( self::SUPPORT, $sdk->url( 'support/support.min.js' ), $i18n->deps( self::SUPPORT, array( self::UI, 'wp-element', 'wp-i18n', 'wp-api-fetch' ) ), self::asset_version( 'support/support.min.js' ), true );
                 wp_register_style( self::SUPPORT, $sdk->url( 'support/support.min.css' ), array( self::UI ), self::asset_version( 'support/support.min.css' ) );
             }
+        }
+
+        private static function ai_script( $sdk )
+        {
+            $file = 'ui/ui-ai.min.js';
+            $copy = $sdk->has_part( 'ai' ) ? $sdk->part_copy( 'ai' ) : '';
+
+            if ( '' === $copy || file_exists( $sdk->path( $file ) ) || ! file_exists( $copy . '/' . $file ) ) {
+                return $sdk->asset_url( $file );
+            }
+
+            return WordPlus_SDK_Assets::versioned( plugins_url( $file, $copy . '/start.php' ), (string) filemtime( $copy . '/' . $file ) );
         }
 
         public static function copy()
@@ -189,13 +214,14 @@ if ( ! class_exists( 'WordPlus_SDK_UI' ) ) {
             } );
         }
 
-        public static function enqueue_support( array $data )
+        public static function enqueue_support( array $data, $assistant = false )
         {
-            add_action( 'admin_enqueue_scripts', function () use ( $data ) {
+            add_action( 'admin_enqueue_scripts', function () use ( $data, $assistant ) {
                 self::register();
-                wp_enqueue_script( self::SUPPORT );
+                $script = $assistant && wp_script_is( self::SUPPORT_ASSISTANT, 'registered' ) ? self::SUPPORT_ASSISTANT : self::SUPPORT;
+                wp_enqueue_script( $script );
                 wp_enqueue_style( self::SUPPORT );
-                wp_add_inline_script( self::SUPPORT, 'window.wordplusSdkSupport = ' . wp_json_encode( $data ) . ';', 'before' );
+                wp_add_inline_script( $script, 'window.wordplusSdkSupport = ' . wp_json_encode( $data ) . ';', 'before' );
             } );
 
             add_filter( 'admin_body_class', function ( $classes ) {

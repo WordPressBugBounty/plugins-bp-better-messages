@@ -193,7 +193,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Sweeper' ) ) {
             }
 
             $keys = array_map( 'strval', array_keys( $candidates ) );
-            $rows = $storage->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT DISTINCT object_key FROM {$wpdb->wordplus_storage_objects} WHERE object_key IN (" . implode( ',', array_fill( 0, count( $keys ), '%s' ) ) . ") AND state <> 'orphan'", $keys ) ) );
+            $rows = $storage->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT DISTINCT object_key FROM %i WHERE object_key IN (" . implode( ',', array_fill( 0, count( $keys ), '%s' ) ) . ") AND state <> 'orphan'", array_merge( array( $wpdb->wordplus_storage_objects ), $keys ) ) ) );
 
             if ( is_wp_error( $rows ) ) {
                 return $rows;
@@ -205,8 +205,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Sweeper' ) ) {
             ) );
 
             $found = $storage->read( fn () => $wpdb->query( $wpdb->prepare(
-                "SELECT id, object_key, created_at FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND location = %s AND state = 'orphan' AND object_key IN (" . implode( ',', array_fill( 0, count( $keys ), '%s' ) ) . ')',
-                array_merge( array( get_current_blog_id(), $location['id'] ), $keys )
+                "SELECT id, object_key, created_at FROM %i WHERE blog_id = %d AND location = %s AND state = 'orphan' AND object_key IN (" . implode( ',', array_fill( 0, count( $keys ), '%s' ) ) . ')',
+                array_merge( array( $wpdb->wordplus_storage_objects, get_current_blog_id(), $location['id'] ), $keys )
             ) ) );
 
             if ( is_wp_error( $found ) ) {
@@ -265,8 +265,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Sweeper' ) ) {
             global $wpdb;
 
             $wpdb->query( $wpdb->prepare(
-                "DELETE FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND location = %s AND state = 'orphan' AND updated_at < %d",
-                get_current_blog_id(), $location['id'], (int) $state['started']
+                "DELETE FROM %i WHERE blog_id = %d AND location = %s AND state = 'orphan' AND updated_at < %d",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(), $location['id'], (int) $state['started']
             ) );
 
             $state['running']  = false;

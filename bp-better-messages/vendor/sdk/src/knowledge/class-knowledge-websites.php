@@ -180,7 +180,7 @@ if ( ! class_exists( 'WordPlus_SDK_Knowledge_Websites' ) ) {
         private function delete_options( string $prefix ): void {
             global $wpdb;
 
-            $names = (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $prefix ) . '%' ) );
+            $names = (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM %i WHERE option_name LIKE %s", $wpdb->options, $wpdb->esc_like( $prefix ) . '%' ) );
             foreach ( $names as $name ) {
                 delete_option( (string) $name );
             }

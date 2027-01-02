@@ -238,12 +238,29 @@ if ( ! class_exists( 'Better_Messages_Mobile_App_Builder' ) ):
         {
             $builds = Better_Messages_Mobile_App_Builds::instance();
 
-            return array(
+            $build = array(
                 'domain'       => Better_Messages()->functions->get_site_domain(),
                 'api_url'      => esc_url_raw( get_rest_url( null, '/better-messages/v1/' ) ),
                 'links_host'   => $builds->get_links_host(),
                 'links_prefix' => $builds->get_links_prefix(),
             );
+
+            if ( 'android' === $platform ) {
+                $build['android_location'] = self::android_location();
+            }
+
+            return $build;
+        }
+
+        public static function android_location(): string
+        {
+            $settings = Better_Messages()->settings;
+
+            if ( '1' !== (string) ( $settings['locationEnable'] ?? '0' ) || '1' !== (string) ( $settings['locationAllowGeolocate'] ?? '1' ) ) {
+                return 'none';
+            }
+
+            return '1' === (string) ( $settings['locationHighAccuracy'] ?? '1' ) ? 'precise' : 'approximate';
         }
 
         public function bundle( $platform = '', $type = '' ): string

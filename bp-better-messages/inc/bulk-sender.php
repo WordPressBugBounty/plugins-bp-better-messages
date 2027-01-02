@@ -63,7 +63,7 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
             }
 
             try {
-                $this->process_job( $job );
+                $this->process_job_as_its_subsite( $job );
             } catch ( \Throwable $e ) {
                 $this->log_error( $job->id, 0, $e->getMessage() );
             } finally {
@@ -73,6 +73,20 @@ if ( !class_exists( 'Better_Messages_Bulk_Sender' ) ):
 
                 delete_transient( 'better_messages_bulk_processing_lock' );
             }
+        }
+
+        private function process_job_as_its_subsite( $job )
+        {
+            $attachment_ids = json_decode( (string) $job->attachment_ids, true );
+            $attachment_ids = is_array( $attachment_ids ) ? array_map( 'intval', $attachment_ids ) : [];
+
+            Better_Messages()->network->run( Better_Messages()->network->job_site( $job->id, $attachment_ids ), function () use ( $job, $attachment_ids ) {
+                if ( Better_Messages()->network->is_active() ) {
+                    $job->attachment_ids = wp_json_encode( Better_Messages()->network->files_of_job( $job->id, $attachment_ids ) );
+                }
+
+                $this->process_job( $job );
+            } );
         }
 
         private function process_job( $job )

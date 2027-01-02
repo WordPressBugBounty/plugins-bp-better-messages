@@ -31,6 +31,8 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
 
         const SYSTEM_TYPES = array( 'booking_rescheduled', 'booking_cancelled', 'booking_approved', 'booking_rejected' );
 
+        private $bookings_read = array();
+
         public static function instance()
         {
             static $instance = null;
@@ -235,7 +237,7 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
                     global $wpdb;
 
                     $wpdb->update( bm_get_table( 'threads' ), array( 'type' => 'booking' ), array( 'id' => $thread_id ), array( '%s' ), array( '%d' ) );
-                    wp_cache_delete( 'thread_' . $thread_id . '_type', 'bm_messages' );
+                    wp_cache_delete( Better_Messages()->functions->thread_type_key( $thread_id ), 'bm_messages' );
                     Better_Messages()->hooks->clean_thread_cache( $thread_id );
                 }
 
@@ -372,6 +374,8 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
             if ( 0 === $thread_id ) {
                 return;
             }
+
+            unset( $this->bookings_read[ (int) $thread_id ] );
 
             Better_Messages()->functions->with_lock( 'booking_conversation|' . $this->key_of( $booking ), function () use ( $thread_id, $booking ) {
                 $this->apply_change( $thread_id, $booking );
@@ -515,6 +519,8 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
                 return;
             }
 
+            unset( $this->bookings_read[ $thread_id ] );
+
             $functions = Better_Messages()->functions;
             $state     = $functions->get_thread_meta( $thread_id, self::META_STATE );
             $state     = is_array( $state ) ? $state : array();
@@ -576,12 +582,10 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
 
         public function booking_of_conversation( $thread_id )
         {
-            static $bookings = array();
-
             $thread_id = (int) $thread_id;
 
-            if ( array_key_exists( $thread_id, $bookings ) ) {
-                return $bookings[ $thread_id ];
+            if ( array_key_exists( $thread_id, $this->bookings_read ) ) {
+                return $this->bookings_read[ $thread_id ];
             }
 
             $ref   = Better_Messages()->functions->get_thread_meta( $thread_id, self::META_REF );
@@ -589,9 +593,9 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
 
             $booking = null === $parts ? null : wordplus_bookings()->get( $parts['plugin'], $parts['id'] );
 
-            $bookings[ $thread_id ] = null === $booking ? null : $this->current_date( $booking );
+            $this->bookings_read[ $thread_id ] = null === $booking ? null : $this->current_date( $booking );
 
-            return $bookings[ $thread_id ];
+            return $this->bookings_read[ $thread_id ];
         }
 
         public function call_minutes()
@@ -614,6 +618,24 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
             return WordPlus_SDK_Bookings::call_window( $booking, $this->call_minutes() );
         }
 
+        private function awaits_confirmation( array $booking, $user_id )
+        {
+            if ( $this->is_group( $booking ) || ( Better_Messages()->settings['bookingsCallPending'] ?? '0' ) === '1' ) {
+                return false;
+            }
+
+            if ( ! in_array( $booking['status'], array( WordPlus_SDK_Bookings::PENDING, WordPlus_SDK_Bookings::WAITING ), true ) || in_array( (int) $user_id, $this->staff_users( $booking ), true ) ) {
+                return false;
+            }
+
+            return $booking['end'] <= $booking['start'] || time() <= (int) $booking['end'];
+        }
+
+        private function confirm_first()
+        {
+            return _x( 'You can call once this booking is confirmed', 'Bookings', 'bp-better-messages' );
+        }
+
         public function call_window_item( $thread_item, $thread_id, $thread_type, $include_personal, $user_id = null )
         {
             if ( ! $include_personal || 'thread' !== $thread_type || ! isset( $thread_item['permissions'] ) || ! is_array( $thread_item['permissions'] ) ) {
@@ -626,7 +648,20 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
                 return $thread_item;
             }
 
-            $window = $this->call_window_for( $thread_id, null === $user_id ? Better_Messages()->functions->get_current_user_id() : (int) $user_id );
+            $user_id = null === $user_id ? Better_Messages()->functions->get_current_user_id() : (int) $user_id;
+            $booking = $this->booking_of_conversation( $thread_id );
+
+            if ( null !== $booking && $this->awaits_confirmation( $booking, $user_id ) ) {
+                foreach ( array( 'canVideoCall', 'canAudioCall' ) as $call ) {
+                    if ( true === ( $permissions[ $call ] ?? false ) ) {
+                        $thread_item['permissions'][ $call ] = $this->confirm_first();
+                    }
+                }
+
+                return $thread_item;
+            }
+
+            $window = $this->call_window_for( $thread_id, $user_id );
 
             if ( null !== $window ) {
                 $thread_item['permissions']['callWindow'] = $window;
@@ -649,6 +684,10 @@ if ( ! class_exists( 'Better_Messages_Bookings' ) ) :
 
             if ( WordPlus_SDK_Bookings::is_closed( $booking ) ) {
                 return _x( 'This booking was cancelled, so calls are closed.', 'Bookings', 'bp-better-messages' );
+            }
+
+            if ( $this->awaits_confirmation( $booking, $user_id ) ) {
+                return $this->confirm_first();
             }
 
             $window = $this->call_window_for( $thread_id, $user_id );

@@ -51,6 +51,8 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
 
             add_action('fluent_community/on_wp_init', array( $this, 'on_wp_init' ), 10, 1 );
 
+            add_action( 'better_messages_sync_space_members', array( $this, 'sync_settled_thread' ) );
+
             add_filter( 'better_messages_bulk_get_all_groups', array($this, 'bulk_get_all_groups') );
             add_filter( 'better_messages_bulk_get_group_members', array($this, 'bulk_get_group_members'), 10, 3 );
         }
@@ -94,7 +96,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
 
         public function is_valid_group( $is_valid_group, $thread_id )
         {
-            $group_id = (int) Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
+            $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
 
             if ( !! $group_id ) {
                 $group = Space::find( $group_id );
@@ -123,6 +125,11 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
             }
 
             $thread_id = $this->get_group_thread_id( $space->id );
+
+            if( ! $thread_id ){
+                return;
+            }
+
             $this->sync_thread_members( $thread_id );
         }
 
@@ -130,7 +137,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
             $thread_type = Better_Messages()->functions->get_thread_type( $thread_id );
             if( $thread_type !== 'group' ) return $url;
 
-            $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
+            $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
 
             $space = Space::find( $group_id );
 
@@ -145,7 +152,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
             $thread_type = Better_Messages()->functions->get_thread_type( $thread_id );
             if( $thread_type !== 'group' ) return $title;
 
-            $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
+            $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
 
             $space = Space::find( $group_id );
             if( $space ){
@@ -159,7 +166,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
             $thread_type = Better_Messages()->functions->get_thread_type( $thread_id );
             if( $thread_type !== 'group' ) return $image;
 
-            $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
+            $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
 
             $space = Space::find( $group_id );
 
@@ -195,6 +202,10 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
             }
 
             $thread_id = $this->get_group_thread_id( $space_id );
+
+            if( ! $thread_id ){
+                return $links;
+            }
 
             $url = Better_Messages()->functions->get_user_messages_url( get_current_user_id(), $thread_id );
 
@@ -268,7 +279,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
         }
 
         public function has_access_to_group_chat( $has_access, $thread_id, $user_id ){
-            $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
+            $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
 
             if ( !! $group_id ) {
                 if( $this->is_group_messages_enabled( $group_id ) && $this->user_has_access( $group_id, $user_id ) ){
@@ -280,10 +291,16 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
         }
 
         public function can_reply_to_group_chat( $allowed, $user_id, $thread_id ){
+            if( Better_Messages()->network->elsewhere( $thread_id ) ){
+                return Better_Messages()->network->of_thread( $thread_id, function () use ( $allowed, $user_id, $thread_id ) {
+                    return $this->can_reply_to_group_chat( $allowed, $user_id, $thread_id );
+                } );
+            }
+
             $type = Better_Messages()->functions->get_thread_type( $thread_id );
 
             if( $type === 'group' ){
-                $group_id = Better_Messages()->functions->get_thread_meta($thread_id, 'fluentcommunity_group_id');
+                $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
                 if ( !! $group_id ) {
                     if( $this->is_group_messages_enabled( $group_id ) && $this->user_has_access( $group_id, $user_id ) ){
                         return true;
@@ -330,6 +347,11 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
                     }
 
                     $thread_id = $this->get_group_thread_id( $space->id );
+
+                    if( ! $thread_id ){
+                        continue;
+                    }
+
                     $image = $this->get_space_image( $space->toArray() );
 
                     $return[] = [
@@ -347,7 +369,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
         }
 
         public function get_group_thread_id( $group_id ){
-            return Better_Messages()->functions->with_lock( 'fluent_space_thread|' . (int) $group_id, function () use ( $group_id ) {
+            return Better_Messages()->functions->with_lock( 'fluent_space_thread|' . get_current_blog_id() . '|' . (int) $group_id, function () use ( $group_id ) {
                 return $this->find_or_create_group_thread( $group_id );
             } );
         }
@@ -355,12 +377,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
         private function find_or_create_group_thread( $group_id ){
             global $wpdb;
 
-            $thread_id = (int) $wpdb->get_var( $wpdb->prepare( "
-            SELECT bm_thread_id 
-            FROM `" . bm_get_table('threadsmeta') . "` 
-            WHERE `meta_key` = 'fluentcommunity_group_id' 
-            AND   `meta_value` = %s
-            ", $group_id ) );
+            $thread_id = Better_Messages()->network->find_thread( 'fluentcommunity_group_id', $group_id );
 
             $thread_exist = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*)  FROM `" . bm_get_table('threads') . "` WHERE `id` = %d", $thread_id));
 
@@ -369,16 +386,11 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
             }
 
             if( ! $thread_id ) {
-                if( ! $this->is_group_messages_enabled( $group_id ) ){
+                if( ! $this->is_group_messages_enabled( $group_id ) || Better_Messages()->network->waits_for( 'fluentcommunity_group_id', $group_id ) ){
                     return false;
                 }
 
-                $wpdb->query( $wpdb->prepare( "
-                DELETE
-                FROM `" . bm_get_table('threadsmeta') . "`
-                WHERE `meta_key` = 'fluentcommunity_group_id'
-                AND   `meta_value` = %s
-                ", $group_id ) );
+                Better_Messages()->network->forget_links( 'fluentcommunity_group_id', $group_id );
 
                 $space = Space::find( $group_id );
 
@@ -395,6 +407,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
 
                     $thread_id = $wpdb->insert_id;
 
+                    Better_Messages()->network->keep_thread_site( $thread_id );
                     Better_Messages()->functions->update_thread_meta( $thread_id, 'fluentcommunity_group_thread', true );
                     Better_Messages()->functions->update_thread_meta( $thread_id, 'fluentcommunity_group_id', $group_id );
 
@@ -424,11 +437,19 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Spaces' ) ) {
         }
 
 
+        public function sync_settled_thread( $thread_id ){
+            $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
+
+            if( $group_id && $this->is_group_messages_enabled( $group_id ) ){
+                $this->sync_thread_members( $thread_id );
+            }
+        }
+
         public function sync_thread_members( $thread_id ){
             wp_cache_delete( 'thread_recipients_' . $thread_id, 'bp_messages' );
             wp_cache_delete( 'bm_thread_recipients_' . $thread_id, 'bm_messages' );
 
-            $group_id = Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_group_id' );
+            $group_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_group_id' );
 
             $members = $this->get_group_members( $group_id );
             $members = apply_filters( 'better_messages_fluent_community_group_chat_members', $members, (int) $group_id, (int) $thread_id );

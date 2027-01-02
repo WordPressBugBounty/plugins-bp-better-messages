@@ -28,7 +28,7 @@ if ( ! trait_exists( 'Better_Messages_Presence_Room_Lines' ) ):
             $graces = array();
 
             foreach ( (array) $thread_ids as $thread_id ) {
-                $chat_id = (int) Better_Messages()->functions->get_thread_meta( (int) $thread_id, 'chat_id' );
+                $chat_id = Better_Messages()->network->linked_id( (int) $thread_id, 'chat_id' );
                 if ( $chat_id <= 0 ) {
                     continue;
                 }

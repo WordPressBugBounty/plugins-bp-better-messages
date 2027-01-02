@@ -60,17 +60,13 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             }
 
             if ( ! function_exists( 'dbDelta' ) ) {
-                if ( ! is_readable( ABSPATH . 'wp-admin/includes/upgrade.php' ) ) {
-                    return false;
-                }
-
                 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
             }
 
             $table = $this->table();
             $quiet = $wpdb->suppress_errors( true );
 
-            dbDelta( "CREATE TABLE {$table} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   person bigint(20) NOT NULL,
   ip varbinary(16) NOT NULL,
@@ -85,7 +81,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
   UNIQUE KEY person_ip (person,ip),
   KEY ip (ip),
   KEY last_seen (last_seen)
-) " . $wpdb->get_charset_collate() . ';' );
+) ", $table ) . $wpdb->get_charset_collate() . ';' );
 
             $error = (string) $wpdb->last_error;
             $wpdb->suppress_errors( $quiet );
@@ -141,7 +137,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return null;
             }
 
-            $raw = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d AND ip = %s", (int) $person, inet_pton( $ip ) ), ARRAY_A );
+            $raw = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM %i WHERE person = %d AND ip = %s", $wpdb->prefix . 'wordplus_addresses', (int) $person, inet_pton( $ip ) ), ARRAY_A );
 
             return self::row( $raw );
         }
@@ -157,8 +153,8 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             $sealed = isset( $row['sealed'] ) ? (string) $row['sealed'] : '';
 
             return false !== $wpdb->query( $wpdb->prepare(
-                "INSERT IGNORE INTO {$wpdb->prefix}wordplus_addresses ( person, ip, country, region, city, first_seen, last_seen, seen, sealed ) VALUES ( %d, %s, %s, %s, %s, %s, %s, 1, NULLIF( %s, '' ) )",
-                (int) $row['person'],
+                "INSERT IGNORE INTO %i ( person, ip, country, region, city, first_seen, last_seen, seen, sealed ) VALUES ( %d, %s, %s, %s, %s, %s, %s, 1, NULLIF( %s, '' ) )",
+                $wpdb->prefix . 'wordplus_addresses', (int) $row['person'],
                 inet_pton( $row['ip'] ),
                 (string) $row['country'],
                 (string) $row['region'],
@@ -180,13 +176,13 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return false;
             }
 
-            if ( $new !== $old && null !== $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d AND ip = %s", (int) $person, $new ) ) ) {
-                return false !== $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d AND ip = %s", (int) $person, $old ) );
+            if ( $new !== $old && null !== $wpdb->get_var( $wpdb->prepare( "SELECT id FROM %i WHERE person = %d AND ip = %s", $wpdb->prefix . 'wordplus_addresses', (int) $person, $new ) ) ) {
+                return false !== $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE person = %d AND ip = %s", $wpdb->prefix . 'wordplus_addresses', (int) $person, $old ) );
             }
 
             return false !== $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->prefix}wordplus_addresses SET ip = %s, country = %s, region = %s, city = %s, sealed = NULLIF( %s, '' ) WHERE person = %d AND ip = %s",
-                $new,
+                "UPDATE %i SET ip = %s, country = %s, region = %s, city = %s, sealed = NULLIF( %s, '' ) WHERE person = %d AND ip = %s",
+                $wpdb->prefix . 'wordplus_addresses', $new,
                 (string) $row['country'],
                 (string) $row['region'],
                 (string) $row['city'],
@@ -201,10 +197,10 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             global $wpdb;
 
             $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->prefix}wordplus_addresses SET last_seen = %s, seen = seen + 1,
+                "UPDATE %i SET last_seen = %s, seen = seen + 1,
                  country = IF( country = '', %s, country ), region = IF( country = '' OR region = '', %s, region ), city = IF( country = '' OR city = '', %s, city )
                  WHERE person = %d AND ip = %s",
-                gmdate( 'Y-m-d H:i:s', (int) $time ),
+                $wpdb->prefix . 'wordplus_addresses', gmdate( 'Y-m-d H:i:s', (int) $time ),
                 (string) $location['country'],
                 (string) $location['region'],
                 (string) $location['city'],
@@ -221,7 +217,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return array();
             }
 
-            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d ORDER BY last_seen DESC LIMIT %d", (int) $person, (int) $limit ), ARRAY_A );
+            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE person = %d ORDER BY last_seen DESC LIMIT %d", $wpdb->prefix . 'wordplus_addresses', (int) $person, (int) $limit ), ARRAY_A );
 
             return array_values( array_filter( array_map( array( __CLASS__, 'row' ), (array) $rows ) ) );
         }
@@ -238,10 +234,10 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
 
             $rows = $wpdb->get_results(
                 $wpdb->prepare(
-                    "SELECT a.* FROM {$wpdb->prefix}wordplus_addresses a
-                     INNER JOIN ( SELECT person, MAX( last_seen ) AS newest FROM {$wpdb->prefix}wordplus_addresses WHERE person IN ( " . implode( ',', array_fill( 0, count( $persons ), '%d' ) ) . " ) GROUP BY person ) b
+                    "SELECT a.* FROM %i a
+                     INNER JOIN ( SELECT person, MAX( last_seen ) AS newest FROM %i WHERE person IN ( " . implode( ',', array_fill( 0, count( $persons ), '%d' ) ) . " ) GROUP BY person ) b
                      ON a.person = b.person AND a.last_seen = b.newest",
-                    ...$persons
+                    $wpdb->prefix . 'wordplus_addresses', $wpdb->prefix . 'wordplus_addresses', ...$persons
                 ),
                 ARRAY_A
             );
@@ -267,18 +263,18 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return array();
             }
 
-            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT person FROM {$wpdb->prefix}wordplus_addresses WHERE ip = %s AND person <> %d ORDER BY last_seen DESC LIMIT %d", inet_pton( $ip ), (int) $person, (int) $limit ) ) );
+            return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT person FROM %i WHERE ip = %s AND person <> %d ORDER BY last_seen DESC LIMIT %d", $wpdb->prefix . 'wordplus_addresses', inet_pton( $ip ), (int) $person, (int) $limit ) ) );
         }
 
         public function trim( $person, $keep )
         {
             global $wpdb;
 
-            $ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d ORDER BY last_seen DESC LIMIT 1000 OFFSET %d", (int) $person, (int) $keep ) );
+            $ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM %i WHERE person = %d ORDER BY last_seen DESC LIMIT 1000 OFFSET %d", $wpdb->prefix . 'wordplus_addresses', (int) $person, (int) $keep ) );
 
             if ( ! empty( $ids ) ) {
                 $ids = array_map( 'intval', $ids );
-                $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ' )', ...$ids ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE id IN ( " . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ' )', $wpdb->prefix . 'wordplus_addresses', ...$ids ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             }
         }
 
@@ -290,7 +286,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
                 return 0;
             }
 
-            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE last_seen < %s LIMIT 5000", gmdate( 'Y-m-d H:i:s', (int) $before ) ) );
+            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE last_seen < %s LIMIT 5000", $wpdb->prefix . 'wordplus_addresses', gmdate( 'Y-m-d H:i:s', (int) $before ) ) );
         }
 
         public function forget( $person )
@@ -298,7 +294,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             global $wpdb;
 
             if ( $this->exists() ) {
-                $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_addresses WHERE person = %d", (int) $person ) );
+                $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE person = %d", $wpdb->prefix . 'wordplus_addresses', (int) $person ) );
             }
         }
 
@@ -307,7 +303,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
             global $wpdb;
 
             if ( $this->exists() ) {
-                $wpdb->query( "TRUNCATE TABLE {$wpdb->prefix}wordplus_addresses" );
+                $wpdb->query( $wpdb->prepare( "TRUNCATE TABLE %i", $wpdb->prefix . 'wordplus_addresses' ) );
             }
         }
 
@@ -315,7 +311,7 @@ if ( ! class_exists( 'WordPlus_SDK_Addresses_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}wordplus_addresses" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+            $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $wpdb->prefix . 'wordplus_addresses' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
             delete_option( self::SCHEMA_OPTION );
         }
     }

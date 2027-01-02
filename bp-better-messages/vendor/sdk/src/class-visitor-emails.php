@@ -764,7 +764,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
 
             $table = $this->name();
 
-            dbDelta( "CREATE TABLE {$table} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   number bigint(20) unsigned NOT NULL,
   email_key char(64) NOT NULL DEFAULT '',
   words varchar(40) NOT NULL DEFAULT '',
@@ -780,7 +780,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitor_Emails_Table' ) ) {
   PRIMARY KEY  (number),
   UNIQUE KEY claim (claim),
   KEY email_key (email_key)
-) " . $wpdb->get_charset_collate() . ';' );
+) ", $table ) . $wpdb->get_charset_collate() . ';' );
 
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 return false;

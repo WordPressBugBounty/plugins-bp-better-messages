@@ -39,14 +39,14 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
             if ( (int) get_option( self::SCHEMA_OPTION, 0 ) < self::SCHEMA || $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-                dbDelta( "CREATE TABLE {$table} (
+                dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   plugin varchar(40) NOT NULL,
   name char(32) NOT NULL,
   hits int(10) unsigned NOT NULL DEFAULT 0,
   ends bigint(20) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY  (plugin,name),
   KEY ends (ends)
-) {$wpdb->get_charset_collate()};" );
+) {$wpdb->get_charset_collate()};", $table ) );
 
                 if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                     return false;
@@ -78,7 +78,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
             global $wpdb;
 
             if ( $this->ready() ) {
-                $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}wordplus_spam_counters" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+                $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $wpdb->prefix . 'wordplus_spam_counters' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
             }
 
             delete_option( self::SCHEMA_OPTION );
@@ -114,7 +114,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
 
             $this->schedule_prune();
 
-            $done = $this->run( fn () => $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}wordplus_spam_counters (plugin, name, hits, ends) VALUES (%s, %s, LAST_INSERT_ID(1), %d) ON DUPLICATE KEY UPDATE hits = LAST_INSERT_ID( IF( ends <= %d, 1, hits + 1 ) ), ends = IF( ends <= %d, %d, ends )", $plugin, (string) $name, $ends, $now, $now, $ends ) ) );
+            $done = $this->run( fn () => $wpdb->query( $wpdb->prepare( "INSERT INTO %i (plugin, name, hits, ends) VALUES (%s, %s, LAST_INSERT_ID(1), %d) ON DUPLICATE KEY UPDATE hits = LAST_INSERT_ID( IF( ends <= %d, 1, hits + 1 ) ), ends = IF( ends <= %d, %d, ends )", $wpdb->prefix . 'wordplus_spam_counters', $plugin, (string) $name, $ends, $now, $now, $ends ) ) );
 
             if ( false === $done ) {
                 return 0;
@@ -134,7 +134,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
             }
 
             $quiet = $wpdb->suppress_errors( true );
-            $hits  = $wpdb->get_var( $wpdb->prepare( "SELECT hits FROM {$wpdb->prefix}wordplus_spam_counters WHERE plugin = %s AND name = %s AND ends > %d", substr( (string) $plugin, 0, 40 ), (string) $name, (int) $now ) );
+            $hits  = $wpdb->get_var( $wpdb->prepare( "SELECT hits FROM %i WHERE plugin = %s AND name = %s AND ends > %d", $wpdb->prefix . 'wordplus_spam_counters', substr( (string) $plugin, 0, 40 ), (string) $name, (int) $now ) );
             $wpdb->suppress_errors( $quiet );
 
             return (int) $hits;
@@ -149,7 +149,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
             }
 
             $quiet = $wpdb->suppress_errors( true );
-            $ends  = $wpdb->get_var( $wpdb->prepare( "SELECT ends FROM {$wpdb->prefix}wordplus_spam_counters WHERE plugin = %s AND name = %s", substr( (string) $plugin, 0, 40 ), (string) $name ) );
+            $ends  = $wpdb->get_var( $wpdb->prepare( "SELECT ends FROM %i WHERE plugin = %s AND name = %s", $wpdb->prefix . 'wordplus_spam_counters', substr( (string) $plugin, 0, 40 ), (string) $name ) );
             $wpdb->suppress_errors( $quiet );
 
             return (int) $ends;
@@ -175,7 +175,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
 
                 $hits = max( 0, (int) ( $row['hits'] ?? 0 ) );
                 $ends = (int) $row['ends'];
-                $done = $this->run( fn () => $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->prefix}wordplus_spam_counters (plugin, name, hits, ends) VALUES (%s, %s, %d, %d) ON DUPLICATE KEY UPDATE hits = GREATEST( hits, VALUES( hits ) ), ends = GREATEST( ends, VALUES( ends ) )", $plugin, $name, $hits, $ends ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $done = $this->run( fn () => $wpdb->query( $wpdb->prepare( "INSERT INTO %i (plugin, name, hits, ends) VALUES (%s, %s, %d, %d) ON DUPLICATE KEY UPDATE hits = GREATEST( hits, VALUES( hits ) ), ends = GREATEST( ends, VALUES( ends ) )", $wpdb->prefix . 'wordplus_spam_counters', $plugin, $name, $hits, $ends ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
                 if ( false !== $done ) {
                     ++$taken;
@@ -194,7 +194,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
             }
 
             $quiet = $wpdb->suppress_errors( true );
-            $done  = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_spam_counters WHERE plugin = %s", substr( (string) $plugin, 0, 40 ) ) );
+            $done  = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE plugin = %s", $wpdb->prefix . 'wordplus_spam_counters', substr( (string) $plugin, 0, 40 ) ) );
             $wpdb->suppress_errors( $quiet );
 
             return (int) $done;
@@ -209,7 +209,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Counters_Table' ) ) {
             }
 
             $quiet = $wpdb->suppress_errors( true );
-            $done  = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wordplus_spam_counters WHERE ends <= %d", (int) $now ) );
+            $done  = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE ends <= %d", $wpdb->prefix . 'wordplus_spam_counters', (int) $now ) );
             $wpdb->suppress_errors( $quiet );
 
             return (int) $done;

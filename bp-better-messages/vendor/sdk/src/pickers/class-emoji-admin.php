@@ -35,29 +35,27 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji_Admin' ) ) {
             $namespace = WordPlus_SDK_Pickers::REST_NAMESPACE;
 
             register_rest_route( $namespace, '/pickers/emoji/settings', array(
-                array(
-                    'methods'             => 'GET',
-                    'callback'            => array( $this, 'rest_state' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_save' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_state' ),
+                'permission_callback' => array( $this, 'can_manage' ),
+            ) );
+
+            register_rest_route( $namespace, '/pickers/emoji/settings', array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_save' ),
+                'permission_callback' => array( $this, 'can_manage' ),
             ) );
 
             register_rest_route( $namespace, '/pickers/emoji/sheets/(?P<set>[a-z]+)', array(
-                array(
-                    'methods'             => 'POST',
-                    'callback'            => array( $this, 'rest_download' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
-                array(
-                    'methods'             => 'DELETE',
-                    'callback'            => array( $this, 'rest_delete' ),
-                    'permission_callback' => array( $this, 'can_manage' ),
-                ),
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_download' ),
+                'permission_callback' => array( $this, 'can_manage' ),
+            ) );
+
+            register_rest_route( $namespace, '/pickers/emoji/sheets/(?P<set>[a-z]+)', array(
+                'methods'             => 'DELETE',
+                'callback'            => array( $this, 'rest_delete' ),
+                'permission_callback' => array( $this, 'can_manage' ),
             ) );
         }
 
@@ -77,10 +75,12 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji_Admin' ) ) {
             }
 
             $set = (string) $settings['emojiSet'];
+            $cdn = $this->pickers->emoji()->cdn_offered();
 
             return array(
                 'set'      => 'native' === $set || array_key_exists( $set, WordPlus_SDK_Emoji::SETS ) ? $set : 'native',
-                'delivery' => 'self-hosted' === $settings['emojiSpriteDelivery'] ? 'self-hosted' : 'cdn',
+                'cdn'      => $cdn ? WordPlus_SDK_Emoji_CDN::words() : null,
+                'delivery' => $cdn && 'self-hosted' !== $settings['emojiSpriteDelivery'] ? 'cdn' : 'self-hosted',
                 'sets'     => $sets,
                 'sheets'   => $this->pickers->emoji()->sprite_status(),
                 'heldBy'   => $held ? array( 'name' => $held['name'], 'url' => $held['url'] ) : null,
@@ -113,8 +113,12 @@ if ( ! class_exists( 'WordPlus_SDK_Emoji_Admin' ) ) {
             }
 
             if ( null !== $way ) {
+                if ( 'self-hosted' !== $way && ! $this->pickers->emoji()->cdn_offered() ) {
+                    return new WP_Error( 'invalid_delivery', __( 'The emoji pictures come from the site.', 'wordplus-sdk' ), array( 'status' => 400 ) );
+                }
+
                 if ( ! in_array( (string) $way, self::DELIVERIES, true ) ) {
-                    return new WP_Error( 'invalid_delivery', __( 'The emoji pictures come from jsDelivr or from the site.', 'wordplus-sdk' ), array( 'status' => 400 ) );
+                    return new WP_Error( 'invalid_delivery', WordPlus_SDK_Emoji_CDN::words()['invalid'], array( 'status' => 400 ) );
                 }
 
                 $values['emojiSpriteDelivery'] = (string) $way;

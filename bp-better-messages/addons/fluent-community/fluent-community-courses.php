@@ -44,6 +44,8 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
             add_action( 'fluent_community/on_wp_init',             array( $this, 'on_wp_init' ), 10, 1 );
 
+            add_action( 'better_messages_sync_space_members',      array( $this, 'sync_settled_thread' ) );
+
             add_filter( 'better_messages_bulk_get_all_groups',     array( $this, 'bulk_get_all_groups' ) );
             add_filter( 'better_messages_bulk_get_group_members',  array( $this, 'bulk_get_group_members' ), 10, 3 );
 
@@ -166,7 +168,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
         public function is_valid_group( $is_valid, $thread_id )
         {
-            $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
 
             if ( $course_id ) {
                 $course = Course::find( $course_id );
@@ -180,7 +182,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
         public function has_access_to_group_chat( $has_access, $thread_id, $user_id )
         {
-            $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
 
             if ( $course_id ) {
                 if ( $this->is_course_messages_enabled( $course_id ) && $this->user_has_access( $course_id, $user_id ) ) {
@@ -193,10 +195,16 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
         public function can_reply_to_group_chat( $allowed, $user_id, $thread_id )
         {
+            if ( Better_Messages()->network->elsewhere( $thread_id ) ) {
+                return Better_Messages()->network->of_thread( $thread_id, function () use ( $allowed, $user_id, $thread_id ) {
+                    return $this->can_reply_to_group_chat( $allowed, $user_id, $thread_id );
+                } );
+            }
+
             $type = Better_Messages()->functions->get_thread_type( $thread_id );
 
             if ( $type === 'course' ) {
-                $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+                $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
 
                 if ( $course_id ) {
                     if ( $this->is_course_messages_enabled( $course_id ) && $this->user_has_access( $course_id, $user_id ) ) {
@@ -265,6 +273,8 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
                 if ( ! $this->is_course_messages_enabled( $course_id ) ) continue;
 
                 $thread_id = $this->get_course_thread_id( $course_id );
+                if ( ! $thread_id ) continue;
+
                 $image     = $this->get_course_image( $course->toArray() );
                 if ( $image === '' ) $image = $this->get_default_course_image_html();
 
@@ -295,7 +305,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
             $thread_type = Better_Messages()->functions->get_thread_type( $thread_id );
             if ( $thread_type !== 'course' ) return $url;
 
-            $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
             if ( ! $course_id ) return $url;
 
             $course = Course::find( $course_id );
@@ -311,7 +321,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
             $thread_type = Better_Messages()->functions->get_thread_type( $thread_id );
             if ( $thread_type !== 'course' ) return $title;
 
-            $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
             if ( ! $course_id ) return $title;
 
             $course = Course::find( $course_id );
@@ -327,7 +337,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
             $thread_type = Better_Messages()->functions->get_thread_type( $thread_id );
             if ( $thread_type !== 'course' ) return $image;
 
-            $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
             if ( ! $course_id ) return $image;
 
             $course = Course::find( $course_id );
@@ -348,7 +358,13 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
         {
             if ( Better_Messages()->settings['coursesShowInfoCard'] !== '1' ) return $thread_item;
 
-            $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+            if ( Better_Messages()->network->elsewhere( $thread_id ) ) {
+                return Better_Messages()->network->of_thread( $thread_id, function () use ( $thread_item, $thread_id, $thread_type, $include_personal, $user_id ) {
+                    return $this->thread_item( $thread_item, $thread_id, $thread_type, $include_personal, $user_id );
+                } );
+            }
+
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
 
             if ( ! $course_id ) {
                 $unique_tag = Better_Messages()->functions->get_thread_meta( $thread_id, 'unique_tag' );
@@ -363,8 +379,14 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
             if ( ! $course_id ) return $thread_item;
 
+            $tag_site = Better_Messages()->network->tag_site( $thread_id );
+
+            if ( $tag_site < 0 ) return $thread_item;
+
             $thread_info  = isset( $thread_item['threadInfo'] ) ? $thread_item['threadInfo'] : '';
-            $thread_info .= $this->course_thread_info_html( $course_id );
+            $thread_info .= Better_Messages()->network->run( $tag_site, function () use ( $course_id ) {
+                return $this->course_thread_info_html( $course_id );
+            } );
             $thread_item['threadInfo'] = $thread_info;
 
             return $thread_item;
@@ -438,7 +460,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
         public function get_course_thread_id( $course_id )
         {
-            return Better_Messages()->functions->with_lock( 'fluent_course_thread|' . (int) $course_id, function () use ( $course_id ) {
+            return Better_Messages()->functions->with_lock( 'fluent_course_thread|' . get_current_blog_id() . '|' . (int) $course_id, function () use ( $course_id ) {
                 return $this->find_or_create_course_thread( $course_id );
             } );
         }
@@ -447,12 +469,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
         {
             global $wpdb;
 
-            $thread_id = (int) $wpdb->get_var( $wpdb->prepare( "
-                SELECT bm_thread_id
-                FROM `" . bm_get_table( 'threadsmeta' ) . "`
-                WHERE `meta_key` = 'fluentcommunity_course_id'
-                AND   `meta_value` = %s
-            ", $course_id ) );
+            $thread_id = Better_Messages()->network->find_thread( 'fluentcommunity_course_id', $course_id );
 
             $thread_exist = $thread_id ? (int) $wpdb->get_var( $wpdb->prepare(
                 "SELECT COUNT(*) FROM `" . bm_get_table( 'threads' ) . "` WHERE `id` = %d", $thread_id
@@ -463,12 +480,11 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
             }
 
             if ( ! $thread_id ) {
-                $wpdb->query( $wpdb->prepare( "
-                    DELETE
-                    FROM `" . bm_get_table( 'threadsmeta' ) . "`
-                    WHERE `meta_key` = 'fluentcommunity_course_id'
-                    AND   `meta_value` = %s
-                ", $course_id ) );
+                if ( Better_Messages()->network->waits_for( 'fluentcommunity_course_id', $course_id ) ) {
+                    return false;
+                }
+
+                Better_Messages()->network->forget_links( 'fluentcommunity_course_id', $course_id );
 
                 $course = Course::find( $course_id );
 
@@ -483,6 +499,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
 
                     $thread_id = (int) $wpdb->insert_id;
 
+                    Better_Messages()->network->keep_thread_site( $thread_id );
                     Better_Messages()->functions->update_thread_meta( $thread_id, 'fluentcommunity_course_thread', true );
                     Better_Messages()->functions->update_thread_meta( $thread_id, 'fluentcommunity_course_id', $course_id );
 
@@ -514,6 +531,15 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
             return array_values( array_unique( array_filter( $result ) ) );
         }
 
+        public function sync_settled_thread( $thread_id )
+        {
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
+
+            if ( $course_id && $this->is_course_messages_enabled( $course_id ) ) {
+                $this->sync_thread_members( $thread_id );
+            }
+        }
+
         public function sync_thread_members( $thread_id )
         {
             $thread_id = (int) $thread_id;
@@ -522,7 +548,7 @@ if ( ! class_exists( 'Better_Messages_Fluent_Community_Courses' ) ) {
             wp_cache_delete( 'thread_recipients_' . $thread_id, 'bp_messages' );
             wp_cache_delete( 'bm_thread_recipients_' . $thread_id, 'bm_messages' );
 
-            $course_id = (int) Better_Messages()->functions->get_thread_meta( $thread_id, 'fluentcommunity_course_id' );
+            $course_id = Better_Messages()->network->linked_id( $thread_id, 'fluentcommunity_course_id' );
             if ( ! $course_id ) return false;
 
             $members = $this->get_course_members( $course_id );

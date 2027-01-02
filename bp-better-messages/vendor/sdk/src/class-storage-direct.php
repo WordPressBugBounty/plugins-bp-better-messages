@@ -93,8 +93,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Direct' ) ) {
             }
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND plugin = %s AND user_id = %d AND state = 'uploading'",
-                get_current_blog_id(), (string) $plugin, (int) $user_id
+                "SELECT COUNT(*) FROM %i WHERE blog_id = %d AND plugin = %s AND user_id = %d AND state = 'uploading'",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(), (string) $plugin, (int) $user_id
             ) );
         }
 
@@ -347,8 +347,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Direct' ) ) {
 
             $deadline = time() + self::ABANDON_TIME;
             $held     = $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->wordplus_storage_objects} SET next_attempt_at = %d, updated_at = %d WHERE id = %d AND state = 'uploading'",
-                $deadline, time(), (int) $row->id
+                "UPDATE %i SET next_attempt_at = %d, updated_at = %d WHERE id = %d AND state = 'uploading'",
+                $wpdb->wordplus_storage_objects, $deadline, time(), (int) $row->id
             ) );
 
             if ( 1 !== (int) $held ) {
@@ -432,15 +432,15 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Direct' ) ) {
 
             $now  = time();
             $rows = $wpdb->get_results( $wpdb->prepare(
-                "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND state = 'uploading' AND next_attempt_at <= %d ORDER BY id ASC LIMIT %d",
-                get_current_blog_id(), $now, (int) $limit
+                "SELECT * FROM %i WHERE blog_id = %d AND state = 'uploading' AND next_attempt_at <= %d ORDER BY id ASC LIMIT %d",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(), $now, (int) $limit
             ) );
             $gone = 0;
 
             foreach ( $rows as $row ) {
                 $taken = $wpdb->query( $wpdb->prepare(
-                    "UPDATE {$wpdb->wordplus_storage_objects} SET state = 'removing', updated_at = %d WHERE id = %d AND state = 'uploading' AND next_attempt_at <= %d",
-                    $now, (int) $row->id, $now
+                    "UPDATE %i SET state = 'removing', updated_at = %d WHERE id = %d AND state = 'uploading' AND next_attempt_at <= %d",
+                    $wpdb->wordplus_storage_objects, $now, (int) $row->id, $now
                 ) );
 
                 if ( 1 !== (int) $taken ) {

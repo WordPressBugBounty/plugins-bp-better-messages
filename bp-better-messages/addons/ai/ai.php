@@ -2602,21 +2602,15 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             }
             $chat_labels = array();
             if ( ! empty( $chat_room_ids ) ) {
-                $cr_placeholders = implode( ',', array_fill( 0, count( $chat_room_ids ), '%d' ) );
-                $chat_id_rows = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT bm_thread_id, meta_value FROM " . bm_get_table('threadsmeta') . "
-                     WHERE bm_thread_id IN ($cr_placeholders) AND meta_key = 'chat_id'",
-                    ...$chat_room_ids
-                ) );
-                $post_ids = array();
-                foreach ( $chat_id_rows as $r ) {
-                    $post_ids[ (int) $r->bm_thread_id ] = (int) $r->meta_value;
-                }
-                foreach ( $post_ids as $tid => $pid ) {
-                    $chat_post = get_post( $pid );
-                    if ( $chat_post ) {
-                        $chat_labels[ $tid ] = $chat_post->post_title;
-                    }
+                update_meta_cache( 'bm_thread', $chat_room_ids );
+
+                foreach ( $chat_room_ids as $tid ) {
+                    Better_Messages()->network->of_thread( $tid, function () use ( $tid, &$chat_labels ) {
+                        $chat_post = get_post( Better_Messages()->network->linked_id( $tid, 'chat_id' ) ?: -1 );
+                        if ( $chat_post ) {
+                            $chat_labels[ $tid ] = $chat_post->post_title;
+                        }
+                    } );
                 }
             }
 
@@ -3389,9 +3383,10 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 }
             }
 
-            $room_link = Better_Messages()->chats->thread_room_link( $thread_id );
+            $recipient_ids = Better_Messages()->notification_levels->get_notify_recipients( $message, 'push' );
+            $urls          = Better_Messages()->functions->member_thread_urls( $recipient_ids, $thread_id );
 
-            foreach ( Better_Messages()->notification_levels->get_notify_recipients( $message, 'push' ) as $recipient_id ) {
+            foreach ( $recipient_ids as $recipient_id ) {
                 if ( $recipient_id === 0 || $recipient_id === $sender_id ) {
                     continue;
                 }
@@ -3400,8 +3395,7 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                     continue;
                 }
 
-                $url          = $room_link !== '' ? $room_link : Better_Messages()->functions->get_user_thread_url( $thread_id, $recipient_id );
-                $notification = Better_Messages()->push_content->for_message( $message, $recipient_id, $url );
+                $notification = Better_Messages()->push_content->for_message( $message, $recipient_id, $urls[ (int) $recipient_id ] ?? '' );
 
                 Better_Messages()->websocket->send_push_notification( $recipient_id, $notification, 'new_message', $thread_id, $message->id, $sender_id );
             }
@@ -3487,10 +3481,16 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             $meta_table = bm_get_table( 'meta' );
             $now        = time();
 
+            $own_sql = Better_Messages()->network->own_files_sql( '`meta`.`bm_message_id`' );
+
+            if ( $own_sql !== '' ) {
+                $own_sql = " AND ( {$own_sql} OR CAST( `meta`.`meta_value` AS UNSIGNED ) < " . ( $now - 1800 ) . ' )';
+            }
+
             $rows = $wpdb->get_results(
                 "SELECT meta.bm_message_id as id, meta.meta_value as pending_since
                  FROM $meta_table meta
-                 WHERE meta.meta_key = 'bm_transcription_pending'
+                 WHERE meta.meta_key = 'bm_transcription_pending'{$own_sql}
                  ORDER BY meta.bm_message_id ASC
                  LIMIT 10"
             );
@@ -3510,10 +3510,14 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
 
                 if ( $age > 1800 ) {
                     Better_Messages()->functions->delete_message_meta( $message_id, 'bm_transcription_pending' );
-                    $attachment_id = Better_Messages()->functions->get_message_meta( $message_id, 'bpbm_voice_messages', true );
+                    $attachment_id = $this->get_voice_attachment_id( $message_id );
                     if ( $attachment_id ) {
                         delete_transient( 'bm_transcribing_' . $attachment_id );
                     }
+                    continue;
+                }
+
+                if ( ! Better_Messages()->network->has_files_here( $message_id ) ) {
                     continue;
                 }
 
@@ -3581,6 +3585,10 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
         }
 
         public function get_voice_attachment_id( $message_id ) {
+            if ( ! Better_Messages()->network->has_files_here( $message_id ) ) {
+                return 0;
+            }
+
             $attachment_id = Better_Messages()->functions->get_message_meta( $message_id, 'bpbm_voice_messages', true );
 
             return $attachment_id ? (int) $attachment_id : 0;
@@ -3633,6 +3641,12 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
         }
 
         public function get_voice_transcript( $message_id, $transcribe = false ) {
+            return Better_Messages()->network->of_files( $message_id, function () use ( $message_id, $transcribe ) {
+                return $this->read_voice_transcript( $message_id, $transcribe );
+            } );
+        }
+
+        private function read_voice_transcript( $message_id, $transcribe ) {
             $attachment_id = $this->get_voice_attachment_id( $message_id );
 
             if ( ! $attachment_id ) {
@@ -4733,10 +4747,10 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             <div class="bm-ai-chat-bot-settings"
                  data-bot-id="<?php echo esc_attr($post->ID); ?>"
                  data-bot-user-id="<?php echo $bot_user_id; ?>"
-                 data-settings="<?php echo esc_attr(json_encode($settings)); ?>"
-                 data-roles="<?php echo esc_attr(json_encode($roles)); ?>"
-                 data-voices="<?php echo esc_attr(json_encode($voices)); ?>"
-                 data-providers="<?php echo esc_attr(json_encode($providers)); ?>"
+                 data-settings="<?php echo Better_Messages()->functions->json_attribute( $settings, true ); ?>"
+                 data-roles="<?php echo Better_Messages()->functions->json_attribute( $roles, true ); ?>"
+                 data-voices="<?php echo Better_Messages()->functions->json_attribute( $voices, true ); ?>"
+                 data-providers="<?php echo Better_Messages()->functions->json_attribute( $providers, true ); ?>"
                  data-voice-messages-banner="<?php echo esc_attr($voice_messages_banner); ?>">
                 <p style="text-align: center"><?php _ex( 'Loading',  'WP Admin', 'bp-better-messages' ); ?></p>
             </div>
@@ -5556,6 +5570,12 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             return $locked ? trim( $content . "\n\n" . $locked['text'] ) : $content;
         }
 
+        private function get_image_data_uris_of_message( $message_id, $attachment_ids ) {
+            return Better_Messages()->network->of_files( $message_id, function () use ( $message_id, $attachment_ids ) {
+                return Better_Messages()->network->has_files_here( $message_id ) ? $this->get_image_data_uris_from_attachments( $attachment_ids ) : array();
+            } );
+        }
+
         private function build_bm_moderate_payload( $message_id, $content, $thread_id = 0, $sender_id = 0 ) {
             $settings = Better_Messages()->settings;
             $locked   = $this->locked_part( $message_id );
@@ -5569,7 +5589,7 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             if ( $settings['aiModerationImages'] === '1' ) {
                 $attachments = Better_Messages()->functions->get_message_meta( $message_id, 'attachments', true );
                 if ( is_array( $attachments ) && ! empty( $attachments ) ) {
-                    $image_data_uris = $this->get_image_data_uris_from_attachments( array_keys( $attachments ) );
+                    $image_data_uris = $this->get_image_data_uris_of_message( $message_id, array_keys( $attachments ) );
                     if ( ! empty( $image_data_uris ) ) {
                         $moderate['images'] = $image_data_uris;
                     }
@@ -5710,7 +5730,7 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 $attachments = Better_Messages()->functions->get_message_meta( $message_id, 'attachments', true );
                 if( is_array( $attachments ) && ! empty( $attachments ) ) {
                     $attachment_ids = array_keys( $attachments );
-                    $image_data_uris = $this->get_image_data_uris_from_attachments( $attachment_ids );
+                    $image_data_uris = $this->get_image_data_uris_of_message( $message_id, $attachment_ids );
                 }
             }
 
@@ -5832,18 +5852,8 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
             $attachments = Better_Messages()->functions->get_message_meta( $message->id, 'attachments', true );
             if ( is_array( $attachments ) && ! empty( $attachments ) ) {
                 $body .= _x( 'Attachments:', 'AI Moderation', 'bp-better-messages' ) . "\n";
-                foreach ( array_keys( $attachments ) as $att_id ) {
-                    if ( Better_Messages()->encryption->files()->is_encrypted( $att_id ) ) {
-                        $body .= '  - ' . Better_Messages_Storage()->original_name( $att_id ) . "\n";
-                        continue;
-                    }
-                    $url = Better_Messages_Storage()->get_file_url( $att_id, 'email' );
-                    if ( ! $url ) {
-                        $url = wp_get_attachment_url( $att_id );
-                    }
-                    if ( $url ) {
-                        $body .= '  - ' . $url . "\n";
-                    }
+                foreach ( Better_Messages()->moderation->lines_of_files( (int) $message->id, array_keys( $attachments ) ) as $line ) {
+                    $body .= '  - ' . $line . "\n";
                 }
             }
 
@@ -5892,11 +5902,13 @@ if ( !class_exists( 'Better_Messages_AI' ) ) {
                 );
             }
 
-            if ( metadata_exists( 'post', $attachment_id, 'bm_voice_transcription' ) ) {
-                return Better_Messages_Rest_Api()->get_messages( (int) $message->thread_id, [ $message_id ] );
-            }
+            $result = Better_Messages()->network->of_files( $message_id, function () use ( $message_id, $attachment_id ) {
+                if ( metadata_exists( 'post', $attachment_id, 'bm_voice_transcription' ) || ! Better_Messages()->network->has_files_here( $message_id ) ) {
+                    return '';
+                }
 
-            $result = $this->transcribe_voice_attachment( $message_id, $attachment_id );
+                return $this->transcribe_voice_attachment( $message_id, $attachment_id );
+            } );
 
             if ( is_wp_error( $result ) && ! in_array( $result->get_error_code(), array( 'cloud_ai_timeout', 'cloud_ai_unavailable', 'unreadable_audio' ), true ) ) {
                 return $result;

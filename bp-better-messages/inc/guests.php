@@ -603,7 +603,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
 
             $this->write_meta( (int) $guest->id, array( 'address_seen' => $ip . '|' . time() ) );
 
-            if( wordplus_addresses() ){
+            if( wordplus_addresses() && $this->is_visitor_here( -1 * abs( (int) $guest->id ) ) ){
                 wordplus_addresses()->seen( -1 * abs( (int) $guest->id ), $ip );
             }
         }
@@ -619,6 +619,10 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 return true;
             } else {
                 if( $this->guest_authorization_failed ){
+                    if( 'not_found' === $this->guest_authorization_failed_reason && Better_Messages_Guest_Joins()->member_of( -1 * abs( intval( $_SERVER['HTTP_BM_GUEST_ID'] ?? 0 ) ) ) > 0 ){
+                        return Better_Messages_Guest_Joins::asks_as_member();
+                    }
+
                     $message = _x( 'Guest authorization failed', 'Rest API Error', 'bp-better-messages' );
                     return new WP_Error(
                         'guest_' . $this->guest_authorization_failed_reason,
@@ -702,6 +706,51 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             return $this->current_guest_id ? -1 * abs( (int) $this->current_guest_id ) : 0;
         }
 
+        private function shares_number( $user_id ){
+            if( is_multisite() && ms_is_switched() ){
+                return null;
+            }
+
+            $registry = $this->registry();
+            $known    = $registry && method_exists( $registry, 'store' ) ? $registry->store()->find( abs( (int) $user_id ) ) : null;
+            $hash     = is_array( $known ) ? (string) $known['secret_hash'] : '';
+            $guest    = '' === $hash ? false : $this->get_guest_user( (int) $user_id );
+            $secret   = $guest ? (string) $guest->secret : '';
+
+            return '' === $hash || '' === $secret ? null : hash_equals( $hash, WordPlus_SDK_Visitors::hash( $secret ) );
+        }
+
+        public function is_visitor_here( $user_id ){
+            $same = (int) $user_id < 0 ? $this->shares_number( $user_id ) : false;
+
+            return null === $same ? ! is_multisite() : $same;
+        }
+
+        public function is_guest_of_visitor( $visitor ){
+            $visitor = (int) $visitor;
+
+            return $visitor < 0 && ( $this->authenticated_guest_id() === $visitor || $this->is_visitor_here( $visitor ) );
+        }
+
+        public function is_number_of_another( $visitor ){
+            global $wpdb;
+
+            $visitor = (int) $visitor;
+
+            if( $visitor >= 0 || $this->is_guest_of_visitor( $visitor ) || ! $this->is_guest_exists( $visitor ) ){
+                return false;
+            }
+
+            return (bool) $this->get_guest_user( $visitor ) || ! $this->blog_column()
+                || get_current_blog_id() !== (int) $wpdb->get_var( $wpdb->prepare( "SELECT `blog_id` FROM `{$this->table}` WHERE `id` = %d", abs( $visitor ) ) );
+        }
+
+        public function proved_visitor(){
+            $guest = $this->authenticated_guest_id();
+
+            return $guest < 0 && false !== $this->shares_number( $guest ) ? $guest : 0;
+        }
+
         public function delete_guest_user( int $user_id, bool $silent = false ){
             global $wpdb;
 
@@ -709,6 +758,8 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             $guest = $this->get_guest_user( $user_id );
 
             if( $guest ){
+                $visitor_here = $this->is_visitor_here( $guest_user_id );
+
                 $hashes = Better_Messages_Encryption::widened() ? ", `email_hash` = NULL, `ip_hash` = NULL" : '';
 
                 $wpdb->query( $wpdb->prepare( "UPDATE `" . bm_get_table('guests') . "` SET `deleted_at` = current_timestamp(), `email` = '', `ip` = '', `secret` = ''{$hashes} WHERE `id` = %d", $guest->id ) );
@@ -718,11 +769,11 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
 
                 do_action( 'better_messages_revoke_user', $guest_user_id );
 
-                if( function_exists( 'wordplus_profiles' ) && wordplus_profiles() ){
+                if( $visitor_here && function_exists( 'wordplus_profiles' ) && wordplus_profiles() ){
                     wordplus_profiles()->forget( $guest_user_id );
                 }
 
-                if( function_exists( 'wordplus_addresses' ) && wordplus_addresses() ){
+                if( $visitor_here && function_exists( 'wordplus_addresses' ) && wordplus_addresses() ){
                     wordplus_addresses()->forget( $guest_user_id );
                 }
 
@@ -794,7 +845,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                 } else {
                     $photo = ( function_exists( 'wordplus_profiles' ) && wordplus_profiles() && Better_Messages()->settings['guestPhotos'] === '1' ) ? wordplus_profiles()->photo( $user_id ) : null;
 
-                    if( $photo ){
+                    if( $photo && $this->is_visitor_here( $user_id ) ){
                         $item['avatar'] = $photo['small'];
                     } else if( ! empty( $guest_user->email ) ){
                         $avatar = Better_Messages()->functions->avatar_url( get_avatar_url( $guest_user->email ) );
@@ -803,6 +854,12 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                         }
                     }
                 }
+            } else if( $member = Better_Messages_Guest_Joins()->member_of( $user_id ) ){
+                $now = Better_Messages()->functions->rest_user_item( $member, false );
+
+                $item['name']   = $now['name'];
+                $item['avatar'] = $now['avatar'];
+                $item['url']    = $now['url'];
             } else {
                 $item['name'] = __('Deleted Guest', 'bp-better-messages');
                 $item['is_bot']    = 0;
@@ -1045,7 +1102,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
                     wp_cache_delete( 'guest_user_' . absint($user_id), 'bm_messages' );
                     $guest_user = $this->get_guest_user( $user_id );
 
-                    if( isset( $data['name'] ) && function_exists( 'wordplus_profiles' ) && wordplus_profiles() ){
+                    if( isset( $data['name'] ) && function_exists( 'wordplus_profiles' ) && wordplus_profiles() && $this->is_visitor_here( -1 * absint( $user_id ) ) ){
                         wordplus_profiles()->set_name( -1 * absint( $user_id ), $data['name'] );
                     }
 
@@ -1300,7 +1357,7 @@ if ( !class_exists( 'Better_Messages_Guests' ) ):
             if( $this->names_must_be_unique() && $this->is_name_taken( $name, absint( $exclude_id ) ) ){
                 return new WP_Error(
                     'bm_guest_name_taken',
-                    _x( 'Sorry, such this name already used by someone else. Please try to use other name.', 'Rest API Error', 'bp-better-messages' ),
+                    _x( 'This name is already taken. Please choose another one.', 'Rest API Error', 'bp-better-messages' ),
                     array( 'status' => 403 )
                 );
             }

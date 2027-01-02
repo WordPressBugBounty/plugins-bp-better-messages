@@ -36,8 +36,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             }
 
             $rows = $wpdb->get_results( $wpdb->prepare(
-                "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND origin <> '' AND location = '' AND state = 'local' AND ( error IS NULL OR error <> %s ) LIMIT 100",
-                get_current_blog_id(),
+                "SELECT * FROM %i WHERE blog_id = %d AND origin <> '' AND location = '' AND state = 'local' AND ( error IS NULL OR error <> %s ) LIMIT 100",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(),
                 self::FROM_COPY_MISSING
             ) );
 
@@ -45,7 +45,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 $path = $storage->local_path_for( (string) $row->path );
 
                 if ( $path && file_exists( $path ) ) {
-                    $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->wordplus_storage_objects} SET origin = '' WHERE id = %d", (int) $row->id ) );
+                    $wpdb->query( $wpdb->prepare( "UPDATE %i SET origin = '' WHERE id = %d", $wpdb->wordplus_storage_objects, (int) $row->id ) );
                 } else {
                     $storage->update_row( $row->id, array( 'error' => self::FROM_COPY_MISSING, 'next_attempt_at' => WordPlus_SDK_Storage::NEVER ) );
                 }
@@ -60,7 +60,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 return 0;
             }
 
-            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND origin <> '' AND error = %s", get_current_blog_id(), self::FROM_COPY_MISSING ) );
+            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE blog_id = %d AND origin <> '' AND error = %s", $wpdb->wordplus_storage_objects, get_current_blog_id(), self::FROM_COPY_MISSING ) );
         }
 
         public function run( $budget = 25 )
@@ -89,8 +89,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             }
 
             $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->wordplus_storage_objects} SET state = CASE WHEN object_key <> '' AND location <> '' THEN 'stored' WHEN location <> '' AND target IS NULL THEN 'pending_move' ELSE 'local' END, next_attempt_at = %d WHERE blog_id = %d AND state = 'moving' AND updated_at < %d",
-                $now, $blog_id, $now - 1800
+                "UPDATE %i SET state = CASE WHEN object_key <> '' AND location <> '' THEN 'stored' WHEN location <> '' AND target IS NULL THEN 'pending_move' ELSE 'local' END, next_attempt_at = %d WHERE blog_id = %d AND state = 'moving' AND updated_at < %d",
+                $wpdb->wordplus_storage_objects, $now, $blog_id, $now - 1800
             ) );
 
             $storage->direct()->sweep_abandoned();
@@ -137,8 +137,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
 
             if ( $storage->table_exists() ) {
                 $next = (int) $wpdb->get_var( $wpdb->prepare(
-                    "SELECT MIN(next_attempt_at) FROM {$wpdb->wordplus_storage_objects} WHERE blog_id IN (%d, 0) AND ( state IN ('pending_move','deleting','delete_failed','removing','uploading') OR target IS NOT NULL ) AND next_attempt_at < %d",
-                    get_current_blog_id(), WordPlus_SDK_Storage::NEVER
+                    "SELECT MIN(next_attempt_at) FROM %i WHERE blog_id IN (%d, 0) AND ( state IN ('pending_move','deleting','delete_failed','removing','uploading') OR target IS NOT NULL ) AND next_attempt_at < %d",
+                    $wpdb->wordplus_storage_objects, get_current_blog_id(), WordPlus_SDK_Storage::NEVER
                 ) );
 
                 if ( $next > 0 ) {
@@ -163,12 +163,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             do {
                 $rows = $targets
                     ? $wpdb->get_results( $wpdb->prepare(
-                        "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND target IS NOT NULL AND state IN ('local','failed','stored') AND next_attempt_at <= %d AND id > %d ORDER BY id ASC LIMIT 20",
-                        get_current_blog_id(), $now, $cursor
+                        "SELECT * FROM %i WHERE blog_id = %d AND target IS NOT NULL AND state IN ('local','failed','stored') AND next_attempt_at <= %d AND id > %d ORDER BY id ASC LIMIT 20",
+                        $wpdb->wordplus_storage_objects, get_current_blog_id(), $now, $cursor
                     ) )
                     : $wpdb->get_results( $wpdb->prepare(
-                        "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND state = 'pending_move' AND next_attempt_at <= %d AND id > %d ORDER BY id ASC LIMIT 20",
-                        get_current_blog_id(), $now, $cursor
+                        "SELECT * FROM %i WHERE blog_id = %d AND state = 'pending_move' AND next_attempt_at <= %d AND id > %d ORDER BY id ASC LIMIT 20",
+                        $wpdb->wordplus_storage_objects, get_current_blog_id(), $now, $cursor
                     ) );
 
                 foreach ( $rows as $row ) {
@@ -221,7 +221,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
 
             ignore_user_abort( true );
 
-            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', $ids ) );
+            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', array_merge( array( $wpdb->wordplus_storage_objects ), $ids ) ) );
 
             $later = false;
 
@@ -329,8 +329,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             }
 
             $stored = $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->wordplus_storage_objects} SET state = 'stored', object_key = %s, size = %d, attempts = 0, error = NULL, updated_at = %d WHERE id = %d AND state = 'moving' AND ref IS NOT NULL",
-                $key, $size, time(), (int) $row->id
+                "UPDATE %i SET state = 'stored', object_key = %s, size = %d, attempts = 0, error = NULL, updated_at = %d WHERE id = %d AND state = 'moving' AND ref IS NOT NULL",
+                $wpdb->wordplus_storage_objects, $key, $size, time(), (int) $row->id
             ) );
 
             $storage->reset_caches();
@@ -472,8 +472,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             }
 
             $others = $this->storage->read( fn () => $wpdb->query( $wpdb->prepare(
-                "SELECT DISTINCT location FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND object_key = %s AND location <> %s",
-                (int) $row->blog_id, (string) $row->object_key, (string) $row->location
+                "SELECT DISTINCT location FROM %i WHERE blog_id = %d AND ref IS NOT NULL AND object_key = %s AND location <> %s",
+                $wpdb->wordplus_storage_objects, (int) $row->blog_id, (string) $row->object_key, (string) $row->location
             ) ) );
 
             if ( is_wp_error( $others ) ) {
@@ -752,14 +752,14 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             $also    = ! empty( $retired ) ? 0 : $blog;
 
             $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->wordplus_storage_objects} SET state = 'deleting', next_attempt_at = %d WHERE blog_id IN (%d, %d) AND state = 'removing' AND updated_at < %d",
-                $now, $blog, $also, $now - 600
+                "UPDATE %i SET state = 'deleting', next_attempt_at = %d WHERE blog_id IN (%d, %d) AND state = 'removing' AND updated_at < %d",
+                $wpdb->wordplus_storage_objects, $now, $blog, $also, $now - 600
             ) );
 
             do {
                 $rows = $wpdb->get_results( $wpdb->prepare(
-                    "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id IN (%d, %d) AND state IN ('deleting','delete_failed') AND next_attempt_at <= %d ORDER BY id ASC LIMIT 20",
-                    $blog, $also, $now
+                    "SELECT * FROM %i WHERE blog_id IN (%d, %d) AND state IN ('deleting','delete_failed') AND next_attempt_at <= %d ORDER BY id ASC LIMIT 20",
+                    $wpdb->wordplus_storage_objects, $blog, $also, $now
                 ) );
 
                 foreach ( $rows as $row ) {
@@ -775,7 +775,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
                 $left = $retired;
 
                 foreach ( array_keys( $retired ) as $location_id ) {
-                    $rows = $storage->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT 1 FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = 0 AND location = %s LIMIT 1", (string) $location_id ) ) );
+                    $rows = $storage->read( fn () => $wpdb->query( $wpdb->prepare( "SELECT 1 FROM %i WHERE blog_id = 0 AND location = %s LIMIT 1", $wpdb->wordplus_storage_objects, (string) $location_id ) ) );
 
                     if ( array() === $rows ) {
                         unset( $left[ $location_id ] );
@@ -921,8 +921,8 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             global $wpdb;
 
             $wpdb->query( $wpdb->prepare(
-                "DELETE FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NULL AND plugin = '' AND state = 'deleting' AND location = %s AND object_key = %s",
-                get_current_blog_id(), (string) $location_id, (string) $key
+                "DELETE FROM %i WHERE blog_id = %d AND ref IS NULL AND plugin = '' AND state = 'deleting' AND location = %s AND object_key = %s",
+                $wpdb->wordplus_storage_objects, get_current_blog_id(), (string) $location_id, (string) $key
             ) );
         }
 
@@ -972,12 +972,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
 
             $row = '' === $from
                 ? $wpdb->get_row( $wpdb->prepare(
-                    "SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND state IN ('local','failed') AND id > %d",
-                    get_current_blog_id(), (int) $cursor
+                    "SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM %i WHERE blog_id = %d AND ref IS NOT NULL AND state IN ('local','failed') AND id > %d",
+                    $wpdb->wordplus_storage_objects, get_current_blog_id(), (int) $cursor
                 ) )
                 : $wpdb->get_row( $wpdb->prepare(
-                    "SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND state = 'stored' AND location = %s AND id > %d",
-                    get_current_blog_id(), $from, (int) $cursor
+                    "SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM %i WHERE blog_id = %d AND ref IS NOT NULL AND state = 'stored' AND location = %s AND id > %d",
+                    $wpdb->wordplus_storage_objects, get_current_blog_id(), $from, (int) $cursor
                 ) );
 
             return array( 'files' => (int) $row->files, 'bytes' => (int) $row->bytes );
@@ -1137,12 +1137,12 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
 
                     $row = '' === $state['from']
                         ? $wpdb->get_row( $wpdb->prepare(
-                            "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND state IN ('local','failed') AND id > %d ORDER BY id ASC LIMIT 1",
-                            get_current_blog_id(), (int) $state['cursor']
+                            "SELECT * FROM %i WHERE blog_id = %d AND ref IS NOT NULL AND state IN ('local','failed') AND id > %d ORDER BY id ASC LIMIT 1",
+                            $wpdb->wordplus_storage_objects, get_current_blog_id(), (int) $state['cursor']
                         ) )
                         : $wpdb->get_row( $wpdb->prepare(
-                            "SELECT * FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND state = 'stored' AND location = %s AND id > %d ORDER BY id ASC LIMIT 1",
-                            get_current_blog_id(), (string) $state['from'], (int) $state['cursor']
+                            "SELECT * FROM %i WHERE blog_id = %d AND ref IS NOT NULL AND state = 'stored' AND location = %s AND id > %d ORDER BY id ASC LIMIT 1",
+                            $wpdb->wordplus_storage_objects, get_current_blog_id(), (string) $state['from'], (int) $state['cursor']
                         ) );
 
                     if ( ! $row ) {
@@ -1214,10 +1214,10 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             if ( $storage->table_exists() ) {
                 foreach ( $wpdb->get_results( $wpdb->prepare(
                     "SELECT IF(state = 'stored', location, '') AS place, COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes
-                     FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d AND ref IS NOT NULL AND state IN ('local','failed','stored','pending_move')
+                     FROM %i WHERE blog_id = %d AND ref IS NOT NULL AND state IN ('local','failed','stored','pending_move')
                      AND ( %s = '' OR plugin = %s )
                      GROUP BY place",
-                    get_current_blog_id(),
+                    $wpdb->wordplus_storage_objects, get_current_blog_id(),
                     $plugin,
                     $plugin
                 ) ) as $item ) {
@@ -1277,7 +1277,7 @@ if ( ! class_exists( 'WordPlus_SDK_Storage_Queue' ) ) {
             }
 
             $retired = is_array( $retired ) ? $retired : array();
-            $rows    = $wpdb->get_results( $wpdb->prepare( "SELECT id, location, object_key, state FROM {$wpdb->wordplus_storage_objects} WHERE blog_id = %d", (int) $blog_id ) );
+            $rows    = $wpdb->get_results( $wpdb->prepare( "SELECT id, location, object_key, state FROM %i WHERE blog_id = %d", $wpdb->wordplus_storage_objects, (int) $blog_id ) );
 
             foreach ( $rows as $row ) {
                 $in_storage = '' !== $row->location && '' !== $row->object_key && isset( $locations[ $row->location ] )

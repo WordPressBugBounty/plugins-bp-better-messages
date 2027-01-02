@@ -25,7 +25,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Usage', false ) ) {
             }
 
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-            $made = $wpdb->query( "CREATE TABLE IF NOT EXISTS {$wpdb->prefix}wordplus_ai_usage (
+            $made = $wpdb->query( $wpdb->prepare( "CREATE TABLE IF NOT EXISTS %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   plugin varchar(64) NOT NULL DEFAULT '',
   feature varchar(32) NOT NULL DEFAULT '',
@@ -39,7 +39,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Usage', false ) ) {
   PRIMARY KEY  (id),
   KEY feature (plugin,feature,created_at),
   KEY member (user_id,plugin,feature,created_at)
-) " . $wpdb->get_charset_collate() );
+) " . $wpdb->get_charset_collate(), $wpdb->prefix . 'wordplus_ai_usage' ) );
 
             if ( false === $made ) {
                 return false;
@@ -84,7 +84,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Usage', false ) ) {
             $feature = sanitize_key( (string) $feature );
 
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-            $row = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS requests, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM {$wpdb->prefix}wordplus_ai_usage WHERE plugin = %s AND created_at >= %d AND ( %s = '' OR feature = %s ) AND ( %d = 0 OR user_id = %d )", (string) $plugin, (int) $since, $feature, $feature, null === $user_id ? 0 : 1, (int) $user_id ) );
+            $row = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS requests, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM %i WHERE plugin = %s AND created_at >= %d AND ( %s = '' OR feature = %s ) AND ( %d = 0 OR user_id = %d )", $wpdb->prefix . 'wordplus_ai_usage', (string) $plugin, (int) $since, $feature, $feature, null === $user_id ? 0 : 1, (int) $user_id ) );
 
             if ( null === $row ) {
                 return new WP_Error( 'ai_usage_unread', 'The usage could not be read.' );
@@ -101,7 +101,7 @@ if ( ! class_exists( 'WordPlus_SDK_AI_Usage', false ) ) {
                 return array();
             }
 
-            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT feature, COUNT(*) AS requests, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM {$wpdb->prefix}wordplus_ai_usage WHERE plugin = %s AND created_at >= %d GROUP BY feature ORDER BY feature", (string) $plugin, (int) $since ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $rows = $wpdb->get_results( $wpdb->prepare( "SELECT feature, COUNT(*) AS requests, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM %i WHERE plugin = %s AND created_at >= %d GROUP BY feature ORDER BY feature", $wpdb->prefix . 'wordplus_ai_usage', (string) $plugin, (int) $since ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             $out  = array();
 
             foreach ( (array) $rows as $row ) {

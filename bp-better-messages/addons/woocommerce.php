@@ -919,14 +919,14 @@ if ( ! class_exists( 'Better_Messages_WooCommerce' ) ) {
             $current = (int) get_post_meta( $post->ID, self::PRODUCT_META_KEY, true );
             $default = (int) Better_Messages()->settings['wooCommerceProductSupportUser'];
 
-            $initial_json = 'null';
+            $initial = null;
             if ( $current > 0 && Better_Messages()->functions->is_user_exists( $current ) ) {
                 $user_item = Better_Messages()->functions->rest_user_item( $current );
-                $initial_json = wp_json_encode( array(
+                $initial = array(
                     'value'  => (int) $user_item['user_id'],
                     'label'  => $user_item['name'],
                     'avatar' => $user_item['avatar'],
-                ) );
+                );
             }
 
             $default_name = '';
@@ -944,7 +944,7 @@ if ( ! class_exists( 'Better_Messages_WooCommerce' ) ) {
             printf(
                 '<div class="bm-wc-product-support-picker" data-field="%s" data-initial="%s" data-default-name="%s"></div>',
                 esc_attr( 'bm_wc_product_support_user' ),
-                esc_attr( $initial_json ),
+                Better_Messages()->functions->json_attribute( $initial, true ),
                 esc_attr( $default_name )
             );
         }

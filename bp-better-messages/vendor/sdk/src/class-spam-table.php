@@ -37,7 +37,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             $table   = $wpdb->wordplus_spam;
             $collate = $wpdb->get_charset_collate();
 
-            dbDelta( "CREATE TABLE {$table} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   plugin varchar(40) NOT NULL,
   actor bigint(20) NOT NULL,
@@ -56,7 +56,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
   KEY actor_action (plugin,actor,action,created_at),
   KEY fingerprint (fingerprint,created_at),
   KEY created_at (created_at)
-) {$collate};" );
+) ", $table ) . $collate . ';' );
 
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 return false;
@@ -86,7 +86,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_spam}" );
+            $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $wpdb->wordplus_spam ) );
             delete_option( self::SCHEMA_OPTION );
             wp_clear_scheduled_hook( WordPlus_SDK_Spam::PRUNE );
         }
@@ -134,8 +134,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COUNT(*) FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d',
-                array_merge( array( $plugin, $actor ), $actions, array( $since ) )
+                "SELECT COUNT(*) FROM %i WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d',
+                array_merge( array( $wpdb->wordplus_spam, $plugin, $actor ), $actions, array( $since ) )
             ) );
         }
 
@@ -150,8 +150,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(contacts), 0) FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d',
-                array_merge( array( $plugin, $actor ), $actions, array( $since ) )
+                "SELECT COALESCE(SUM(contacts), 0) FROM %i WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d',
+                array_merge( array( $wpdb->wordplus_spam, $plugin, $actor ), $actions, array( $since ) )
             ) );
         }
 
@@ -164,8 +164,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare(
-                "SELECT DISTINCT scope FROM {$wpdb->wordplus_spam} WHERE fingerprint = %s AND created_at > %d AND plugin = %s AND actor = %d",
-                $fingerprint, $since, $plugin, $actor
+                "SELECT DISTINCT scope FROM %i WHERE fingerprint = %s AND created_at > %d AND plugin = %s AND actor = %d",
+                $wpdb->wordplus_spam, $fingerprint, $since, $plugin, $actor
             ) ) );
         }
 
@@ -178,8 +178,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare(
-                "SELECT DISTINCT actor FROM {$wpdb->wordplus_spam} WHERE fingerprint = %s AND created_at > %d AND plugin = %s AND trust = %s",
-                $fingerprint, $since, $plugin, $trust
+                "SELECT DISTINCT actor FROM %i WHERE fingerprint = %s AND created_at > %d AND plugin = %s AND trust = %s",
+                $wpdb->wordplus_spam, $fingerprint, $since, $plugin, $trust
             ) ) );
         }
 
@@ -194,8 +194,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare(
-                "SELECT created_at FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d ORDER BY created_at ASC, id ASC LIMIT %d',
-                array_merge( array( $plugin, $actor ), $actions, array( $since, (int) $limit ) )
+                "SELECT created_at FROM %i WHERE plugin = %s AND actor = %d AND action IN (" . implode( ',', array_fill( 0, count( $actions ), '%s' ) ) . ') AND created_at > %d ORDER BY created_at ASC, id ASC LIMIT %d',
+                array_merge( array( $wpdb->wordplus_spam, $plugin, $actor ), $actions, array( $since, (int) $limit ) )
             ) ) );
         }
 
@@ -208,8 +208,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             $row = $wpdb->get_row( $wpdb->prepare(
-                "SELECT COALESCE(SUM(strikes), 0) AS strikes, COALESCE(SUM(monitored), 0) AS monitored FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND created_at > %d",
-                $plugin, $actor, $since
+                "SELECT COALESCE(SUM(strikes), 0) AS strikes, COALESCE(SUM(monitored), 0) AS monitored FROM %i WHERE plugin = %s AND actor = %d AND created_at > %d",
+                $wpdb->wordplus_spam, $plugin, $actor, $since
             ), ARRAY_A );
 
             return array(
@@ -227,8 +227,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             return (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COUNT(DISTINCT scope) FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND action = %s AND created_at > %d",
-                $plugin, $actor, $action, $since
+                "SELECT COUNT(DISTINCT scope) FROM %i WHERE plugin = %s AND actor = %d AND action = %s AND created_at > %d",
+                $wpdb->wordplus_spam, $plugin, $actor, $action, $since
             ) );
         }
 
@@ -241,8 +241,8 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             }
 
             return (array) $wpdb->get_results( $wpdb->prepare(
-                "SELECT * FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d AND created_at > %d ORDER BY created_at DESC, id DESC LIMIT %d",
-                $plugin, $actor, $since, (int) $limit
+                "SELECT * FROM %i WHERE plugin = %s AND actor = %d AND created_at > %d ORDER BY created_at DESC, id DESC LIMIT %d",
+                $wpdb->wordplus_spam, $plugin, $actor, $since, (int) $limit
             ), ARRAY_A );
         }
 
@@ -256,12 +256,12 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
 
             $rows = (array) $wpdb->get_results( $wpdb->prepare(
                 "SELECT actor, SUM(strikes) AS strikes, SUM(monitored) AS monitored, MAX(created_at) AS last
-                FROM {$wpdb->wordplus_spam}
+                FROM %i
                 WHERE plugin = %s AND created_at > %d AND ( strikes > 0 OR monitored > 0 OR rules <> '' )
                 GROUP BY actor
                 ORDER BY last DESC
                 LIMIT %d",
-                $plugin, $since, (int) $limit
+                $wpdb->wordplus_spam, $plugin, $since, (int) $limit
             ), ARRAY_A );
 
             return array_map( function ( $row ) {
@@ -282,7 +282,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
                 return 0;
             }
 
-            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->wordplus_spam} WHERE plugin = %s AND actor = %d", $plugin, $actor ) );
+            return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE plugin = %s AND actor = %d", $wpdb->wordplus_spam, $plugin, $actor ) );
         }
 
         public function prune( $before )
@@ -296,7 +296,7 @@ if ( ! class_exists( 'WordPlus_SDK_Spam_Table' ) ) {
             $removed = 0;
 
             do {
-                $done     = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->wordplus_spam} WHERE created_at < %d LIMIT 5000", $before ) );
+                $done     = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE created_at < %d LIMIT 5000", $wpdb->wordplus_spam, $before ) );
                 $removed += $done;
             } while ( 5000 === $done );
 

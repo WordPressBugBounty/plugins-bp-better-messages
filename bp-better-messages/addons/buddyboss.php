@@ -447,6 +447,8 @@ if ( !class_exists( 'Better_Messages_BuddyBoss' ) ) {
 
             $recipients = Better_Messages()->notification_levels->get_notify_recipients( $message, 'push' );
 
+            $urls = Better_Messages()->functions->member_thread_urls( $recipients, $thread_id, array( 'scrollToContainer' => '' ), false );
+
             foreach ($recipients as $user_id) {
                 if( $user_id <= 0 || $user_id === (int) $message->sender_id ) continue;
 
@@ -456,8 +458,7 @@ if ( !class_exists( 'Better_Messages_BuddyBoss' ) ) {
                     continue;
                 }
 
-                $url     = Better_Messages()->functions->get_user_thread_url( $thread_id, $user_id );
-                $content = Better_Messages()->push_content->for_provider( Better_Messages()->push_content->for_message( $message, $user_id, $url ) );
+                $content = Better_Messages()->push_content->for_provider( Better_Messages()->push_content->for_message( $message, $user_id, $urls[ (int) $user_id ] ?? '' ) );
                 unset( $content['icon'] );
 
                 $notification = apply_filters( 'better_messages_push_notification', $content, $user_id, 'new_message', $thread_id, $message->id, $message->sender_id );

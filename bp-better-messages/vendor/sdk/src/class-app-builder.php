@@ -971,7 +971,7 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder' ) ) {
                 $user   = get_userdata( $row['user_id'] );
                 $rows[] = array(
                     'device'   => $row['device'],
-                    'name'     => $user ? $user->display_name : '',
+                    'name'     => $user ? wp_specialchars_decode( $user->display_name, ENT_QUOTES ) : '',
                     'avatar'   => $user ? (string) get_avatar_url( $row['user_id'], array( 'size' => 40 ) ) : '',
                     'url'      => $user ? (string) get_edit_user_link( $row['user_id'] ) : '',
                     'app'      => $row['app'],
@@ -1192,7 +1192,11 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder' ) ) {
                 'dev_notification_identifier' => '',
                 'dev_broadcast_identifier'    => '',
             );
-            return array_intersect_key( $old, $defaults ) + $defaults;
+            $values = array_intersect_key( $old, $defaults ) + $defaults;
+            foreach ( array( 'app_name', 'dev_app_name' ) as $name ) {
+                $values[ $name ] = wp_specialchars_decode( (string) $values[ $name ], ENT_QUOTES );
+            }
+            return $values;
         }
 
         private static function extension_ids( $app, array $values, $dev )
@@ -2878,7 +2882,7 @@ if ( ! class_exists( 'WordPlus_SDK_App_Builder' ) ) {
                 'secure'        => 'https' === wp_parse_url( home_url(), PHP_URL_SCHEME ),
             ) + $this->keys();
             ?>
-            <div id="wordplus-ios-builder" data-settings="<?php echo esc_attr( wp_json_encode( $data ) ); ?>"></div>
+            <div id="wordplus-ios-builder" data-settings="<?php echo esc_attr( wp_json_encode( $data, JSON_HEX_AMP ) ); ?>"></div>
             <?php
         }
     }

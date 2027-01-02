@@ -36,6 +36,21 @@ if ( ! interface_exists( 'Better_Messages_Locked_Wallet', false ) ) :
 
 endif;
 
+if ( ! interface_exists( 'Better_Messages_Locked_Payments', false ) ) :
+
+    interface Better_Messages_Locked_Payments {
+
+        public function money( $seller, array $coins );
+
+        public function begin( array $sale, $way, array $sent );
+
+        public function payment( $ticket );
+
+        public function waiting( array $tickets );
+    }
+
+endif;
+
 if ( ! class_exists( 'Better_Messages_Locked' ) ) :
 
     class Better_Messages_Locked {
@@ -49,6 +64,9 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
         const TASK   = 'better_messages_locked_job';
         const AGAIN = 'again';
         const USED = 'better_messages_locked_used';
+        const PAID = 'better_messages_locked_money';
+        const NO_ORDER = 'pay:';
+        const BACK = 'bm_paid';
 
         private $sending = null;
 
@@ -57,6 +75,8 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
         private $sellers = array();
 
         private $to_many = array();
+
+        private $money = array();
 
         public static function instance() {
             static $instance = null;
@@ -96,12 +116,23 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             return $wallet instanceof Better_Messages_Locked_Wallet ? $wallet : null;
         }
 
+        public function payments() {
+            $wallet = $this->wallet();
+
+            return $wallet instanceof Better_Messages_Locked_Payments ? $wallet : null;
+        }
+
         public function files() {
             return Better_Messages_Locked_Files::instance();
         }
 
         private static function no( $code, $text, $status = 409, array $more = array() ) {
             return new WP_Error( $code, $text, array( 'status' => $status ) + $more );
+        }
+
+        private static function sign_in() {
+            return self::no( 'locked_sign_in', _x( 'Log in to open this.', 'Locked messages', 'bp-better-messages' ), 401,
+                array( 'actions' => array( array( 'do' => 'sign_in', 'text' => _x( 'Log in', 'Paid calls', 'bp-better-messages' ), 'url' => wp_login_url() ) ) ) );
         }
 
         public static function unsure() {
@@ -128,6 +159,7 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $this->known   = array();
             $this->sellers = array();
             $this->to_many = array();
+            $this->money   = array();
             $this->files()->forget();
         }
 
@@ -182,6 +214,7 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $of    = array_filter( array_map( function ( $send ) { return $this->known[ 's' . $send ]; }, $sends ) );
             $items = array_values( array_unique( array_column( $of, 'item' ) ) );
             $this->files()->ahead( $items );
+            $this->money_ahead( $of );
 
             $asked = array();
 
@@ -272,7 +305,7 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             }
 
             foreach ( $rows as $file => $row ) {
-                $asks   = $wallet && 'open' === $row->state && ! $row->request && get_current_blog_id() === $row->blog_id;
+                $asks   = $wallet && 'open' === $row->state && ! $row->request && get_current_blog_id() === $row->blog_id && ( ! self::is_money( $row->ticket ) || $this->payments() );
                 $stands = $asks ? $wallet->stands( $row->ticket ) : 'open' === $row->state;
 
                 if ( null === $stands ) {
@@ -335,6 +368,21 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $files  = $this->files()->shown( $send );
             $wallet = $this->wallet();
             $priced = ! $wallet || $wallet->shows();
+            $money  = $priced ? $this->card_money( $send ) : array();
+            $whole  = Better_Messages()->hooks->is_whole();
+
+            if ( ! $whole && self::in_app() ) {
+                $priced = $priced && empty( $money['only'] );
+                $money  = array();
+            } elseif ( ! empty( $money['only'] ) ) {
+                $files = array_map( static function ( $file ) use ( $money ) { return isset( $money['money'][ $file['id'] ] ) ? $file : array( 'price' => 0 ) + $file; }, $files );
+            }
+
+            if ( $whole && ( $money || ( self::took_money() && ! $send->request ) ) ) {
+                $money = array( 'money' => true ) + $money;
+            } elseif ( isset( $money['money'] ) ) {
+                $money['money'] = (object) $money['money'];
+            }
 
             return array(
                 'send'  => $send->id,
@@ -342,9 +390,90 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                 'price' => $priced ? $send->price : 0,
                 'text'  => '' !== (string) $send->hidden,
                 'files' => $priced ? $files : array_map( static function ( $file ) { return array( 'price' => 0 ) + $file; }, $files ),
-            ) + ( $send->many ? array( 'many' => true ) : array() )
+            ) + $money
+              + ( $send->many ? array( 'many' => true ) : array() )
               + ( $send->request ? array( 'request' => true ) : array() )
               + $this->opened_there( $send );
+        }
+
+        private static function in_app() {
+            return isset( Better_Messages()->mobile_app->auth ) && Better_Messages()->mobile_app->auth->is_mobile_app();
+        }
+
+        private function monies( $seller, array $coins ) {
+            $payments = $this->payments();
+            $known    = $this->money[ $seller ] ?? array( 'only' => false );
+            $new      = $payments ? array_values( array_unique( array_diff( array_filter( $coins ), array_keys( $known ) ) ) ) : array();
+
+            if ( $new ) {
+                $said  = $payments->money( $seller, $new );
+                $said  = is_array( $said ) ? $said : array();
+                $known = array( 'only' => ! empty( $said['only'] ) ) + $known + array_map( 'strval', array_intersect_key( $said, array_flip( $new ) ) ) + array_fill_keys( $new, '' );
+
+                $this->money[ $seller ] = $known;
+            }
+
+            return array_filter( array_intersect_key( $known, array_flip( $coins ) ), 'strlen' );
+        }
+
+        private function money_only( $seller, $coins ) {
+            $this->monies( $seller, array( $coins ) );
+
+            return ! empty( $this->money[ $seller ]['only'] );
+        }
+
+        public function earns( $seller, array $coins ) {
+            $payments = self::in_app() ? null : $this->payments();
+
+            return ! $payments || ! $this->monies( $seller, $coins ) ? null : ( is_callable( array( $payments, 'earns' ) ) ? (string) $payments->earns( $seller ) : '' );
+        }
+
+        private static function prices_of( $send ) {
+            return array_merge( array( $send->price ), array_values( $send->prices ), array_map( static function ( $price ) use ( $send ) { return max( 0, $send->price - $price ); }, array_values( $send->prices ) ) );
+        }
+
+        private function money_ahead( array $sends ) {
+            $coins = array();
+
+            foreach ( $this->payments() ? $sends : array() as $send ) {
+                if ( 'offered' === $send->state && ! $send->request ) {
+                    $coins[ $send->seller ] = array_merge( $coins[ $send->seller ] ?? array(), self::prices_of( $send ) );
+                }
+            }
+
+            foreach ( $coins as $seller => $prices ) {
+                $this->monies( $seller, $prices );
+            }
+        }
+
+        private function card_money( $send ) {
+            if ( 'offered' !== $send->state || $send->request || ! $this->payments() ) {
+                return array();
+            }
+
+            $texts = $this->monies( $send->seller, self::prices_of( $send ) );
+            $only  = $this->money_only( $send->seller, $send->price );
+            $money = array();
+
+            foreach ( array( 0 => $send->price ) + $send->prices as $file => $price ) {
+                $rest = $send->price - $price;
+
+                if ( isset( $texts[ $price ] ) && ( ! $only || ! $file || $rest < 1 || isset( $texts[ $rest ] ) ) ) {
+                    $money[ $file ] = $texts[ $price ];
+                }
+            }
+
+            return ( $money ? array( 'money' => $money ) : array() ) + ( $only ? array( 'only' => true ) : array() );
+        }
+
+        public function card_of( $member, $send_id ) {
+            $send = $this->sent( $send_id );
+
+            if ( ! $send || ! $this->readable( Better_Messages()->functions->get_message( $send->message_id ), $member ) || $this->send_of( $send->message_id ) !== $send->id ) {
+                return false === $send ? self::unsure() : self::gone();
+            }
+
+            return array( 'card' => $this->card( $send ), 'me' => $this->state_of( $send, $member ) );
         }
 
         private function opened_there( $send ) {
@@ -403,21 +532,32 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
         }
 
         public function state_of( $send, $member ) {
+            $team = $send && $send->seller !== $member && $this->team_decides( $send, $member ) ? array( 'team' => true ) : array();
+
             if ( ! $send || 'removed' === $send->state ) {
-                return array( 'all' => false, 'files' => array(), 'left' => 0, 'here' => false );
+                return array( 'all' => false, 'files' => array(), 'left' => 0, 'here' => false ) + $team;
             }
 
             $has    = $this->written( $send, $send->seller !== $member ? $member : 0 );
             $wallet = $this->wallet();
 
-            $here = $wallet && $wallet->sells() && $wallet->shows();
+            $here  = $wallet && $wallet->sells() && $wallet->shows();
+            $left  = $here ? self::left( $send, $has ) : 0;
+            $sells = $left && 'offered' === $send->state && $send->seller !== $member;
+            $money = $sells && ! self::in_app() ? $this->monies( $send->seller, array( $left ) ) : array();
+
+            if ( $sells && ! $money && ! $has['without'] && $this->money_only( $send->seller, $left ) ) {
+                $here = false;
+                $left = 0;
+            }
 
             return array(
                 'all'   => $send->seller === $member || $has['all'],
                 'files' => $has['without'] ? $this->files_of( $send, $has ) : array_values( array_filter( array_keys( $has['open'] ) ) ),
-                'left'  => $here ? self::left( $send, $has ) : 0,
+                'left'  => $left,
                 'here'  => $here,
-            ) + ( $has['without'] ? array( 'without' => $has['without'] ) : array() )
+            ) + $team + ( $money && $left !== $send->price ? array( 'money' => $money[ $left ] ) : array() )
+              + ( $has['without'] ? array( 'without' => $has['without'] ) : array() )
               + ( $here && $send->seller === $member && ! $send->many && Better_Messages_Locked_Many()->can( $send ) ? array( 'many' => true ) : array() )
               + ( self::AGAIN === $send->why && $send->seller === $member ? array( 'again' => true ) : array() );
         }
@@ -493,7 +633,10 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                 return false;
             }
 
-            return (bool) array_filter( array_keys( $functions->get_recipients( $thread_id ) ), static function ( $id ) use ( $member ) { return (int) $id > 0 && (int) $id !== $member; } );
+            $others = array_diff( array_map( 'intval', array_keys( $functions->get_recipients( $thread_id ) ) ), array( $member ) );
+            $guests = array_filter( $others, static function ( $id ) use ( $functions ) { return $id < 0 && ! $functions->is_ai_bot_user( $id ); } );
+
+            return count( array_filter( $others, static function ( $id ) { return $id > 0; } ) ) > 0 || ( $guests && Better_Messages_Guest_Joins()->pays() );
         }
 
         public function send( $thread_id, $member, array $asked ) {
@@ -954,6 +1097,22 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             );
         }
 
+        public function opens_to( $guest, $send_id, $file = 0 ) {
+            $send    = $this->sent( $send_id );
+            $message = $send ? Better_Messages()->functions->get_message( $send->message_id ) : null;
+
+            if ( false === $send ) {
+                return self::unsure();
+            }
+
+            if ( ! $send || 'offered' !== $send->state || $send->request || ! $this->readable( $message, $guest ) || $this->send_of( $send->message_id ) !== $send->id ||
+                ( $file && ! isset( $send->prices[ $file ] ) ) ) {
+                return self::gone();
+            }
+
+            return $this->wallet() && $this->ready( $send, $file ) ? true : self::unsure();
+        }
+
         private function lowest( $send, $member ) {
             $rows = self::rows( 'SELECT MIN(s.price) AS price FROM ' . bm_get_table( 'locked_sends' ) . ' s JOIN ' . bm_get_table( 'recipients' ) . ' r ON r.thread_id=s.thread_id AND r.user_id=%d AND r.is_deleted=0
                 WHERE s.item=%d AND s.message_id>0', $member, $send->item );
@@ -984,7 +1143,13 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                 }
 
                 if ( $sale['price'] > $price ) {
-                    return self::no( 'price_changed', _x( 'The price has changed. Look at it again. Nothing was charged.', 'Locked messages', 'bp-better-messages' ), 409, array( 'coins' => $sale['price'] ) );
+                    return self::dearer( $sale );
+                }
+
+                $paid = $this->arrived( $sale, true );
+
+                if ( null !== $paid ) {
+                    return $paid;
                 }
 
                 $done = $this->buy( $wallet, $sale );
@@ -1019,6 +1184,8 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $has = $this->standing( $sale['item'], $sale['member'] );
 
             if ( $has && self::got( $has, $sale['file'] ) ) {
+                self::took_money() && $wallet->look( $sale['ticket'] );
+
                 return true;
             }
 
@@ -1056,7 +1223,7 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                     return self::unsure();
                 }
 
-                if ( 'asked' === $row->state ) {
+                if ( 'asked' === $row->state && self::NO_ORDER !== $row->ticket && ( ! self::is_money( $row->ticket ) || $this->payments() ) ) {
                     $wallet->look( $row->ticket );
                 }
 
@@ -1064,6 +1231,10 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             }
 
             return array( 'row' => $row->id, 'try' => $row->try, 'ticket' => $wallet->ticket( array( 'try' => $row->try ) + $sale ) ) + $sale;
+        }
+
+        private static function dearer( array $sale ) {
+            return self::no( 'price_changed', _x( 'The price has changed. Look at it again. Nothing was charged.', 'Locked messages', 'bp-better-messages' ), 409, array( 'coins' => $sale['price'] ) );
         }
 
         private function let_out( array $sale ) {
@@ -1085,11 +1256,25 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             return null === $rows ? null : ( $rows && (int) $rows[0]->try === (int) $try ? $rows[0]->state : 'closed' );
         }
 
-        public function paid_back( $member, $item, $file, $try ) {
+        public function paid_back( $member, $item, $file, $try, $ticket = '' ) {
             global $wpdb;
 
+            if ( self::took_money() ) {
+                $row = ( (array) $this->row( $member, $item, $file ) )[0] ?? null;
+
+                if ( $row && self::is_money( $row->ticket ) ) {
+                    $stands = '' !== $ticket ? $ticket !== $row->ticket : ( $this->payments() ? $this->wallet()->stands( $row->ticket ) : null );
+
+                    if ( null === $stands ? $row->try !== (int) $try : $stands ) {
+                        return;
+                    }
+
+                    $try = $row->try;
+                }
+            }
+
             $done = $wpdb->query( $wpdb->prepare( 'UPDATE ' . bm_get_table( 'locked_opened' ) . " SET state='closed',why=IF((SELECT i.state FROM " . bm_get_table( 'locked_items' ) . " i WHERE i.id=%d)='removed','removed','returned'),
-                closed_at=%d WHERE item=%d AND member=%d AND file=%d AND try=%d AND state='open'", $item, time(), $item, $member, $file, $try ) );
+                closed_at=%d WHERE item=%d AND member=%d AND file=%d AND try=%d AND (state='open' OR why='team')", $item, time(), $item, $member, $file, $try ) );
             $this->forget();
 
             if ( $done ) {
@@ -1106,6 +1291,450 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
         private function look_again( $thread_id, $message_id ) {
             Better_Messages()->functions->update_message_update_time( $message_id );
             do_action( 'better_messages_message_meta_updated', $thread_id, $message_id, 'locked', null );
+        }
+
+        private static function took_money() {
+            return isset( wp_load_alloptions()[ self::PAID ] );
+        }
+
+        private static function is_money( $ticket ) {
+            return false !== strpos( (string) $ticket, '|pay:' );
+        }
+
+        private static function unread() {
+            return self::no( 'locked_payment', _x( 'Your payment can’t be looked up right now. You can’t be charged twice. It opens by itself once the payment has arrived.', 'Locked messages', 'bp-better-messages' ), 503 );
+        }
+
+        private function row( $member, $item, $file ) {
+            $rows = self::rows( 'SELECT * FROM ' . bm_get_table( 'locked_opened' ) . ' WHERE item=%d AND member=%d AND file=%d', $item, $member, $file );
+
+            return null === $rows ? null : array_map( array( $this, 'typed' ), $rows );
+        }
+
+        private function holds( array $sale ) {
+            $this->forget();
+            $has = $this->standing( $sale['item'], $sale['member'] );
+
+            return $has && self::got( $has, $sale['file'] );
+        }
+
+        public function pay( $member, $send_id, $file, $price, $way, array $sent ) {
+            $send = $this->sent( $send_id );
+
+            if ( ! $send ) {
+                return false === $send ? self::unsure() : self::gone();
+            }
+
+            if ( ! $this->payments() || self::in_app() ) {
+                return self::no( 'locked_way', _x( 'This can’t be paid for that way now. Nothing was charged.', 'Locked messages', 'bp-better-messages' ) );
+            }
+
+            $lock = Better_Messages()->functions->lock( 'locked_open:' . $send->item . ':' . $member );
+
+            if ( false === $lock ) {
+                return self::unsure();
+            }
+
+            try {
+                $this->forget();
+                $sale = $this->quote( $member, $send_id, $file );
+
+                if ( is_wp_error( $sale ) ) {
+                    return 'locked_have' === $sale->get_error_code() ? true : $sale;
+                }
+
+                if ( $sale['price'] > $price ) {
+                    return self::dearer( $sale );
+                }
+
+                $paid = $this->arrived( $sale, false );
+
+                if ( null !== $paid ) {
+                    return $paid;
+                }
+
+                $sale = $this->ask_to_pay( $sale );
+
+                return is_wp_error( $sale ) ? $sale : $this->begun( $sale, $this->payments()->begin( $sale, $way, $sent ) );
+            } finally {
+                $this->forget();
+                Better_Messages()->functions->unlock( $lock );
+            }
+        }
+
+        private function ask_to_pay( array $sale ) {
+            global $wpdb;
+
+            self::took_money() || add_option( self::PAID, 1, '', true );
+
+            $table   = bm_get_table( 'locked_opened' );
+            $key     = array( $sale['item'], $sale['member'], $sale['file'] );
+            $now     = time();
+            $message = $this->sent( $sale['send'] )->message_id;
+            $made    = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO $table (item,member,file,blog_id,send,message_id,try,state,price,whole,ticket,asked_at)
+                VALUES (%d,%d,%d,%d,%d,%d,1,'asked',%d,%d,%s,%d)", array_merge( $key, array( get_current_blog_id(), $sale['send'], $message, $sale['price'], $sale['whole'], self::NO_ORDER, $now ) ) ) );
+            $rows    = false === $made ? null : $this->row( $sale['member'], $sale['item'], $sale['file'] );
+
+            if ( ! $rows ) {
+                return self::unsure();
+            }
+
+            $row    = $rows[0];
+            $same   = 'asked' === $row->state && ( self::NO_ORDER === $row->ticket || self::is_money( $row->ticket ) );
+            $try    = $same ? $row->try : $row->try + 1;
+            $ticket = $same ? $row->ticket : self::NO_ORDER;
+
+            if ( ! $made ) {
+                $next = $wpdb->query( $wpdb->prepare( "UPDATE $table SET try=%d,state='asked',price=%d,whole=%d,send=%d,message_id=%d,ticket=%s,why='',asked_at=%d,opened_at=0,closed_at=0
+                    WHERE id=%d AND try=%d AND state=%s AND ticket=%s", $try, $sale['price'], $sale['whole'], $sale['send'], $message, $ticket, $now, $row->id, $row->try, $row->state, $row->ticket ) );
+
+                $is = $next ? null : $this->row( $sale['member'], $sale['item'], $sale['file'] );
+
+                if ( ! $next && ! ( $is && 'asked' === $is[0]->state && $is[0]->try === $try && $is[0]->ticket === $ticket ) ) {
+                    return self::unsure();
+                }
+
+                if ( 'asked' === $row->state && ! $same ) {
+                    $this->wallet()->look( $row->ticket );
+                }
+            }
+
+            return array( 'row' => $row->id, 'try' => $try, 'ticket' => self::is_money( $ticket ) ? $ticket : $this->wallet()->ticket( array( 'try' => $try ) + $sale ) ) + $sale;
+        }
+
+        private function begun( array $sale, $begun ) {
+            global $wpdb;
+
+            $ticket = is_array( $begun ) && is_string( $begun['ticket'] ?? null ) ? $begun['ticket'] : '';
+
+            if ( ! self::is_money( $ticket ) || strlen( $ticket ) > 190 ) {
+                self::is_money( $sale['ticket'] ) || $this->close_try( $sale, 'refused' );
+
+                return is_wp_error( $begun ) ? $begun : self::unsure();
+            }
+
+            $wpdb->query( $wpdb->prepare( 'UPDATE ' . bm_get_table( 'locked_opened' ) . " SET ticket=%s,state='asked',why='',closed_at=0 WHERE id=%d AND try=%d AND state<>'open' AND opened_at=0 AND why<>'team'",
+                $ticket, $sale['row'], $sale['try'] ) );
+
+            if ( $this->holds( $sale ) ) {
+                return true;
+            }
+
+            if ( ! empty( $begun['open'] ) ) {
+                return $this->became( (object) ( array( 'ticket' => $ticket ) + $sale ) );
+            }
+
+            return array( 'url' => (string) ( $begun['url'] ?? '' ), 'step' => ! empty( $begun['step'] ), 'order' => $begun['order'] ?? '' ) +
+                ( isset( $begun['crypto'] ) ? array( 'crypto' => $begun['crypto'] ) : array() );
+        }
+
+        private function arrived( array $sale, $coins ) {
+            foreach ( $this->begun_for( $sale['item'], $sale['member'], $sale['file'] ) as $row ) {
+                $part = $row->file !== $sale['file'];
+
+                if ( ! $part && ! $coins ) {
+                    continue;
+                }
+
+                $is = $this->became( $row );
+
+                if ( is_wp_error( $is ) || ( true === $is && ! $part ) ) {
+                    return $is;
+                }
+
+                if ( true === $is ) {
+                    $this->forget();
+                    $now = $this->quote( $sale['member'], $sale['send'], $sale['file'] );
+
+                    return ! is_wp_error( $now ) ? self::dearer( $now ) : ( 'locked_have' === $now->get_error_code() ? true : $now );
+                }
+
+                if ( 'waits' === $is['state'] && empty( $is['hand'] ) ) {
+                    return self::no( 'locked_waits', $part ? self::part_on_its_way( $row->file ) : ( '' !== $is['said'] ? $is['said'] : self::on_its_way() ) );
+                }
+
+                if ( $part && $coins && in_array( $is['state'], array( 'waits', 'open' ), true ) && is_callable( array( $this->payments(), 'end' ) ) ) {
+                    $ended = $this->payments()->end( $row->ticket );
+
+                    if ( true !== $ended ) {
+                        return is_wp_error( $ended ) ? $ended : self::unsure();
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private function begun_for( $item, $member, $file ) {
+            $rows = self::took_money() && $this->payments() ? (array) $this->mine( $item, $member ) : array();
+            $rows = array_filter( $rows, static function ( $row ) use ( $file ) {
+                return 'asked' === $row->state && self::is_money( $row->ticket ) && ( $row->file === $file || ! $row->file || ! $file );
+            } );
+
+            usort( $rows, static function ( $a, $b ) use ( $file ) {
+                return array( $b->file === $file, $b->asked_at, $b->id ) <=> array( $a->file === $file, $a->asked_at, $a->id );
+            } );
+
+            return $rows;
+        }
+
+        private static function on_its_way() {
+            return _x( 'Your payment is on its way. It opens by itself.', 'Locked messages', 'bp-better-messages' );
+        }
+
+        private static function part_on_its_way( $file ) {
+            return $file ? _x( 'Your payment for a part of this is on its way. Once it is here, you pay only for the rest, so you pay nothing twice.', 'Locked messages', 'bp-better-messages' )
+                : _x( 'Your payment for everything here is on its way, and this is in it. It opens by itself, so you pay nothing twice.', 'Locked messages', 'bp-better-messages' );
+        }
+
+        private function became( $row ) {
+            $payments = $this->payments();
+            $is       = $payments ? $payments->payment( $row->ticket ) : null;
+            $state    = is_array( $is ) ? $is['state'] ?? '' : '';
+            $said     = is_array( $is ) && is_string( $is['said'] ?? null ) ? $is['said'] : '';
+
+            if ( 'paid' === $state ) {
+                $to = $this->paid_for( array( 'item' => $row->item, 'member' => $row->member, 'file' => $row->file, 'try' => $row->try, 'send' => $row->send ), $row->ticket );
+
+                if ( null === $to ) {
+                    return self::unread();
+                }
+
+                if ( 'gone' !== $to ) {
+                    return true;
+                }
+
+                $state = 'team';
+                $said  = _x( 'Your payment arrived, but this can’t be opened any more. The team has been told.', 'Locked messages', 'bp-better-messages' );
+            }
+
+            if ( ! in_array( $state, array( 'waits', 'open', 'ended', 'team' ), true ) ) {
+                return self::unread();
+            }
+
+            $hand = 'waits' === $state && is_array( $is['hand'] ?? null ) ? array_filter( array_intersect_key( $is['hand'], array( 'text' => 1, 'page' => 1 ) ), 'is_string' ) : array();
+
+            return array( 'state' => $state, 'said' => 'waits' === $state && '' === $said ? self::on_its_way() : $said ) + ( $hand ? array( 'hand' => $hand ) : array() );
+        }
+
+        public function payment( $member, $send_id, $file ) {
+            $this->forget();
+            $send = $this->sent( $send_id );
+
+            if ( ! $send ) {
+                return false === $send ? self::unread() : self::gone();
+            }
+
+            $rows = $this->mine( $send->item, $member );
+            $has  = null === $rows ? null : $this->standing( $send->item, $member );
+            $row  = null === $rows ? null : $rows[ $file ] ?? null;
+
+            if ( null === $has ) {
+                return self::unread();
+            }
+
+            if ( 'removed' !== $send->state && self::got( $has, $file ) ) {
+                return true;
+            }
+
+            if ( $row && 'open' === $row->state && 'removed' === $send->state && self::is_money( $row->ticket ) ) {
+                return array( 'state' => 'team', 'said' => _x( 'The team decides about your payment.', 'Locked messages', 'bp-better-messages' ) );
+            }
+
+            if ( ! $row || 'asked' !== $row->state ) {
+                $unread = null;
+
+                foreach ( $this->begun_for( $send->item, $member, $file ) as $other ) {
+                    $is = $this->became( $other );
+
+                    if ( true === $is && $this->holds( array( 'item' => $send->item, 'member' => $member, 'file' => $file ) ) ) {
+                        return true;
+                    }
+
+                    if ( is_array( $is ) && 'waits' === $is['state'] ) {
+                        return empty( $is['hand'] ) ? array( 'said' => self::part_on_its_way( $other->file ) ) + $is : $is;
+                    }
+
+                    $unread = $unread ?? ( is_wp_error( $is ) ? $is : null );
+                }
+
+                if ( $unread && ! $row ) {
+                    return $unread;
+                }
+            }
+
+            if ( ! $row ) {
+                return $rows ? array( 'state' => 'ended', 'said' => '' ) : self::gone();
+            }
+
+            return self::is_money( $row->ticket ) ? $this->became( $row ) : array( 'state' => 'asked' === $row->state && self::NO_ORDER === $row->ticket ? 'open' : 'ended', 'said' => '' );
+        }
+
+        public function paid_for( array $row, $ticket ) {
+            global $wpdb;
+
+            list( $item, $member, $file ) = array( (int) ( $row['item'] ?? 0 ), (int) ( $row['member'] ?? 0 ), (int) ( $row['file'] ?? 0 ) );
+
+            if ( ! $this->installed() || ! self::is_money( $ticket ) || strlen( $ticket ) > 190 ) {
+                return null;
+            }
+
+            self::took_money() || add_option( self::PAID, 1, '', true );
+
+            for ( $look = 0; $look < 3; ++$look ) {
+                $this->forget();
+                $is    = self::rows( "SELECT state,hidden<>'' AS text FROM " . bm_get_table( 'locked_items' ) . ' WHERE id=%d', $item );
+                $rows  = $this->mine( $item, $member );
+                $files = $this->files()->has( $item, $file );
+
+                if ( null === $is || null === $rows || null === $files ) {
+                    return null;
+                }
+
+                $old = $rows[ $file ] ?? null;
+
+                if ( $old && 'open' === $old->state && $old->ticket === $ticket ) {
+                    $paid = array( (int) ( $row['coins'] ?? $old->price ), (int) ( $row['whole'] ?? $old->whole ) );
+
+                    if ( array( $old->price, $old->whole ) !== $paid ) {
+                        $done = $wpdb->query( $wpdb->prepare( 'UPDATE ' . bm_get_table( 'locked_opened' ) . " SET price=%d,whole=%d WHERE id=%d AND state='open' AND ticket=%s", $paid[0], $paid[1], $old->id, $ticket ) );
+                        $this->forget();
+
+                        if ( false === $done ) {
+                            return null;
+                        }
+
+                        $this->changed( $item );
+                    }
+
+                    return 'open';
+                }
+
+                $there = $is && 'removed' !== $is[0]->state && ( $files || ( ! $file && (int) $is[0]->text ) );
+
+                if ( ! $there || ! $old || ( 'closed' === $old->state && $old->opened_at > 0 && $old->ticket !== $ticket ) ) {
+                    return $this->never_opens( $old, $ticket ) ? 'gone' : null;
+                }
+
+                $has = $this->standing( $item, $member );
+
+                if ( null === $has ) {
+                    return null;
+                }
+
+                if ( self::got( $has, $file ) ) {
+                    return 'has';
+                }
+
+                $try  = self::NO_ORDER === $old->ticket || self::is_money( $old->ticket ) ? $old->try : $old->try + 1;
+                $now  = max( array_merge( array( time() ), array_map( static function ( $one ) { return self::since( $one ) + 1; }, array_values( array_diff_key( $has['open'], array( $file => 1 ) ) ) ) ) );
+                $day  = $old->ticket === $ticket ? $old->opened_at : 0;
+                $done = $wpdb->query( $wpdb->prepare( 'UPDATE ' . bm_get_table( 'locked_opened' ) . " SET state='open',try=%d,ticket=%s,price=%d,whole=%d,why='',opened_at=%d,closed_at=%d WHERE id=%d AND try=%d AND state=%s AND ticket=%s
+                    AND EXISTS (SELECT 1 FROM " . bm_get_table( 'locked_items' ) . " i WHERE i.id=%d AND i.state<>'removed')",
+                    $try, $ticket, (int) ( $row['coins'] ?? $old->price ), (int) ( $row['whole'] ?? $old->whole ), $day ?: $now, $day ? $now : 0, $old->id, $old->try, $old->state, $old->ticket, $item ) );
+                $this->forget();
+
+                if ( false === $done ) {
+                    return null;
+                }
+
+                if ( $done ) {
+                    $this->changed( $item );
+
+                    return 'open';
+                }
+            }
+
+            return null;
+        }
+
+        private static function since( $row ) {
+            return '' === $row->why ? max( $row->opened_at, $row->closed_at ) : $row->opened_at;
+        }
+
+        public function twice( array $row, $ticket ) {
+            $this->forget();
+            $rows = $this->mine( (int) ( $row['item'] ?? 0 ), (int) ( $row['member'] ?? 0 ) );
+            $mine = null === $rows ? null : $rows[ (int) ( $row['file'] ?? 0 ) ] ?? null;
+
+            if ( ! $mine || 'open' !== $mine->state || $mine->ticket !== $ticket ) {
+                return null === $rows ? null : 0;
+            }
+
+            $before = array_filter( $rows, static function ( $one ) use ( $mine ) { return 'open' === $one->state && self::since( $one ) < self::since( $mine ); } );
+
+            return $before ? max( 0, $mine->price - max( 0, $mine->whole - array_sum( array_column( $before, 'price' ) ) ) ) : 0;
+        }
+
+        private function never_opens( $row, $ticket ) {
+            global $wpdb;
+
+            if ( ! $row || 'open' === $row->state || ( $row->opened_at > 0 && $row->ticket !== $ticket ) || ( $row->ticket === $ticket && in_array( $row->why, array( 'team', 'removed', 'decided' ), true ) ) ) {
+                return true;
+            }
+
+            $done = $wpdb->query( $wpdb->prepare( 'UPDATE ' . bm_get_table( 'locked_opened' ) . " SET state='closed',why='team',ticket=%s,closed_at=%d WHERE id=%d AND try=%d AND state=%s AND ticket=%s",
+                $ticket, time(), $row->id, $row->try, $row->state, $row->ticket ) );
+            $this->forget();
+
+            if ( $done ) {
+                $this->changed( $row->item );
+            }
+
+            return (bool) $done;
+        }
+
+        public function not_paid( array $row, $ticket ) {
+            global $wpdb;
+
+            $done = $wpdb->query( $wpdb->prepare( 'UPDATE ' . bm_get_table( 'locked_opened' ) . " SET state='closed',why='unpaid',ticket=%s,closed_at=%d WHERE item=%d AND member=%d AND file=%d AND state='asked'
+                AND (ticket=%s OR (try=%d AND ticket=%s))", $ticket, time(), $row['item'] ?? 0, $row['member'] ?? 0, $row['file'] ?? 0, $ticket, $row['try'] ?? 0, self::NO_ORDER ) );
+            $this->forget();
+
+            return false === $done ? null : true;
+        }
+
+        private function team_decides( $send, $member ) {
+            $rows = $member > 0 && self::took_money() ? (array) $this->mine( $send->item, $member ) : array();
+
+            return (bool) array_filter( $rows, static function ( $row ) use ( $send ) {
+                return self::is_money( $row->ticket ) && ( 'team' === $row->why || ( 'removed' === $send->state && 'open' === $row->state ) );
+            } );
+        }
+
+        private function decided() {
+            global $wpdb;
+
+            $rows = self::took_money() && $this->payments() ? (array) self::rows( 'SELECT * FROM ' . bm_get_table( 'locked_opened' ) . " WHERE state='closed' AND why='team' AND blog_id=%d AND closed_at<%d ORDER BY closed_at,id LIMIT 25",
+                get_current_blog_id(), time() - HOUR_IN_SECONDS ) : array();
+
+            foreach ( $rows as $row ) {
+                $waits = is_wp_error( $this->wallet()->back( $row->ticket ) );
+
+                $wpdb->query( $wpdb->prepare( 'UPDATE ' . bm_get_table( 'locked_opened' ) . " SET why=%s,closed_at=%d WHERE id=%d AND state='closed' AND why='team'", $waits ? 'team' : 'decided', time(), $row->id ) );
+                $waits || $this->changed( (int) $row->item );
+            }
+        }
+
+        private function still_paid_for( array $items ) {
+            $items = array_map( 'intval', array_column( array_filter( $items, static function ( $item ) { return 'withdrawn' === $item->state; } ), 'id' ) );
+
+            if ( ! $items || ! self::took_money() ) {
+                return array();
+            }
+
+            $rows = self::rows( 'SELECT item,ticket FROM ' . bm_get_table( 'locked_opened' ) . " WHERE state<>'open' AND LOCATE('|pay:',ticket)>0 AND item IN (" . implode( ',', array_fill( 0, count( $items ), '%d' ) ) . ')', ...$items );
+
+            if ( null === $rows ) {
+                return $items;
+            }
+
+            $payments = $rows ? $this->payments() : null;
+            $waiting  = $payments ? $payments->waiting( array_values( array_unique( array_column( $rows, 'ticket' ) ) ) ) : null;
+
+            return array_values( array_unique( array_map( 'intval', array_column( array_filter( $rows, static function ( $row ) use ( $waiting ) {
+                return ! is_array( $waiting ) || in_array( $row->ticket, $waiting, true );
+            } ), 'item' ) ) ) );
         }
 
         public function content( $member, $send_id ) {
@@ -1127,14 +1756,16 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                 return self::unsure();
             }
 
+            $money = array_filter( $has['open'], static function ( $row ) { return self::is_money( $row->ticket ); } );
+
             return array(
                 'send'    => $send->id,
                 'all'     => $has['all'],
                 'text'    => $text,
                 'files'   => $this->files()->opened( $send, $member, $has['all'] ? null : $this->files_of( $send, $has ) ),
-                'paid'    => array_sum( array_column( $has['open'], 'price' ) ),
+                'paid'    => $money ? 0 : array_sum( array_column( $has['open'], 'price' ) ),
                 'without' => $has['without'],
-            );
+            ) + ( $money ? array( 'money' => true ) : array() );
         }
 
         private function files_of( $send, array $has ) {
@@ -1320,7 +1951,8 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                     $recent = true;
                     $back   = Better_Messages_Locked_Requests()->taken_down( $row->item );
                 } else {
-                    $back = $recent ? ( $wallet ? $wallet->back( $row->ticket ) : self::unsure() ) : true;
+                    $asks = $wallet && ( ! self::is_money( $row->ticket ) || $this->payments() );
+                    $back = $recent ? ( $asks ? $wallet->back( $row->ticket ) : self::unsure() ) : true;
                 }
 
                 $state  = is_wp_error( $back ) ? 'open' : 'closed';
@@ -1329,6 +1961,7 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                     'open' === $state ? 'waits' : ( $recent ? 'removed' : 'old' ), time(), $row->id, $row->try ) );
             }
 
+            $this->decided();
             $this->forget();
             Better_Messages_Locked_Requests()->work();
             $more = $this->unfinished();
@@ -1393,22 +2026,37 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $opened = bm_get_table( 'locked_opened' );
             $items  = bm_get_table( 'locked_items' );
             $files  = bm_get_table( 'locked_files' );
-            $rows   = (array) self::rows( "SELECT i.id,EXISTS(SELECT 1 FROM $opened p WHERE p.item=i.id AND p.opened_at>0) AS bought FROM $items i
-                WHERE i.blog_id=%d AND ((i.state='withdrawn' AND i.updated_at<%d) OR (i.state='removed' AND i.updated_at<%d) OR (i.state<>'offered' AND i.why IN ('gone','erased')))
-                AND NOT EXISTS(SELECT 1 FROM $opened o WHERE o.item=i.id AND (o.state='open' OR (o.state='asked' AND o.asked_at>%d)))
-                AND (i.hidden<>'' OR EXISTS(SELECT 1 FROM $files f WHERE f.item=i.id)) ORDER BY i.id LIMIT 50",
-                get_current_blog_id(), time() - Better_Messages_Locked_Files::UNSENT * DAY_IN_SECONDS, time() - self::RECENT * DAY_IN_SECONDS, time() - DAY_IN_SECONDS );
+            $after  = 0;
 
-            foreach ( $rows as $row ) {
-                $this->files()->clear( (int) $row->id );
-                $wpdb->update( $items, array( 'hidden' => '' ), array( 'id' => (int) $row->id ), array( '%s' ), array( '%d' ) );
+            for ( $page = 0; $page < 10; ++$page ) {
+                $rows = (array) self::rows( "SELECT i.id,i.state,EXISTS(SELECT 1 FROM $opened p WHERE p.item=i.id AND (p.opened_at>0 OR p.why='team')) AS bought FROM $items i
+                    WHERE i.blog_id=%d AND ((i.state='withdrawn' AND i.updated_at<%d) OR (i.state='removed' AND i.updated_at<%d) OR (i.state<>'offered' AND i.why IN ('gone','erased')))
+                    AND NOT EXISTS(SELECT 1 FROM $opened o WHERE o.item=i.id AND ((o.state='open' AND NOT (i.state='removed' AND LOCATE('|pay:',o.ticket)>0)) OR (o.state='asked' AND o.asked_at>%d)))
+                    AND (i.hidden<>'' OR EXISTS(SELECT 1 FROM $files f WHERE f.item=i.id)) AND i.id>%d ORDER BY i.id LIMIT 50",
+                    get_current_blog_id(), time() - Better_Messages_Locked_Files::UNSENT * DAY_IN_SECONDS, time() - self::RECENT * DAY_IN_SECONDS, time() - DAY_IN_SECONDS, $after );
+                $wait = $this->still_paid_for( $rows );
 
-                if ( ! (int) $row->bought && ! $this->files()->of( (int) $row->id ) ) {
-                    $this->drop_item( (int) $row->id );
+                foreach ( $rows as $row ) {
+                    $after = (int) $row->id;
+
+                    if ( in_array( $after, $wait, true ) ) {
+                        continue;
+                    }
+
+                    $this->files()->clear( $after );
+                    $wpdb->update( $items, array( 'hidden' => '' ), array( 'id' => $after ), array( '%s' ), array( '%d' ) );
+
+                    if ( ! (int) $row->bought && ! $this->files()->of( $after ) ) {
+                        $this->drop_item( $after );
+                    }
+                }
+
+                if ( 50 > count( $rows ) || count( $wait ) < count( $rows ) ) {
+                    return 50 === count( $rows );
                 }
             }
 
-            return 50 === count( $rows );
+            return false;
         }
 
         public function bought( $member ) {
@@ -1468,6 +2116,12 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $member = static function ( $request ) {
                 return true === Better_Messages_Rest_Api()->is_user_authorized( $request ) && Better_Messages()->functions->get_current_user_id() > 0;
             };
+            $buyer  = static function ( $request ) use ( $member ) {
+                return $member( $request ) ? true : ( is_user_logged_in() ? false : self::sign_in() );
+            };
+            $reader = static function ( $request ) {
+                return true === Better_Messages_Rest_Api()->is_user_authorized( $request ) && 0 !== (int) Better_Messages()->functions->get_current_user_id();
+            };
             $team   = static function () {
                 return current_user_can( 'bm_can_administrate' );
             };
@@ -1483,11 +2137,23 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $route( '/thread/(?P<id>\d+)/locked', 'POST', array( Better_Messages_Rest_Api(), 'can_reply' ), function ( $request, $user ) {
                 return $this->rest_send( $request, $user );
             } );
-            $route( '/locked/(?P<send>\d+)/offer', 'GET', $member, function ( $request, $user ) {
+            $route( '/locked/(?P<send>\d+)/offer', 'GET', $buyer, function ( $request, $user ) {
                 return $this->offer( $user, (int) $request['send'], (int) $request->get_param( 'file' ) );
             } );
-            $route( '/locked/(?P<send>\d+)/open', 'POST', $member, function ( $request, $user ) {
+            $route( '/locked/(?P<send>\d+)/open', 'POST', $buyer, function ( $request, $user ) {
                 return $this->rest_open( $request, $user );
+            } );
+            $route( '/locked/(?P<send>\d+)/pay', 'POST', $buyer, function ( $request, $user ) {
+                return $this->rest_pay( $request, $user );
+            } );
+            $route( '/locked/(?P<send>\d+)/payment', 'GET', $buyer, function ( $request, $user ) {
+                return $this->rest_payment( $user, (int) $request['send'], (int) $request->get_param( 'file' ) );
+            } );
+            $route( '/locked/(?P<send>\d+)/card', 'GET', $reader, function ( $request, $user ) {
+                return $this->card_of( $user, (int) $request['send'] );
+            } );
+            $route( '/locked/money', 'GET', $member, function ( $request, $user ) {
+                return $this->rest_money( $user, $request->get_param( 'coins' ) );
             } );
             $route( '/locked/(?P<send>\d+)/content', 'GET', $member, function ( $request, $user ) {
                 return $this->content( $user, (int) $request['send'] );
@@ -1533,8 +2199,10 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             }
 
             $rules = $this->seller( $member );
+            $earns = $this->earns( $member, array( $rules['least'], $rules['most'] ) );
 
-            return array( 'teaser' => self::TEASER, 'hidden' => self::HIDDEN ) + $this->files()->form( $thread_id, $member, $rules ) + $rules;
+            return array( 'teaser' => self::TEASER, 'hidden' => self::HIDDEN ) + $this->files()->form( $thread_id, $member, $rules ) + $rules
+                + ( null === $earns ? array() : array( 'money' => true, 'only' => $this->money_only( $member, $rules['most'] ), 'earns' => $earns ) );
         }
 
         private function rest_send( $request, $member ) {
@@ -1568,7 +2236,77 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
                 return self::no( 'locked_off', _x( 'This can’t be opened now, as the site has turned its wallet off.', 'Locked messages', 'bp-better-messages' ) );
             }
 
-            return $wallet->offer( $sale );
+            $offer = $wallet->offer( $sale );
+
+            return is_array( $offer ) && self::in_app() ? array_diff_key( $offer, array_flip( array( 'ways', 'money', 'agree', 'first', 'goes', 'waits' ) ) ) : $offer;
+        }
+
+        private function rest_money( $member, $coins ) {
+            $coins = is_string( $coins ) && preg_match( '/^\d{1,9}(,\d{1,9}){0,59}$/D', $coins ) ? array_map( 'intval', explode( ',', $coins ) ) : array();
+            $rules = $coins && ! self::in_app() ? $this->seller( $member ) : array();
+
+            if ( is_wp_error( $rules ) ) {
+                return $rules;
+            }
+
+            return array( 'money' => (object) ( $rules ? $this->monies( $member, $coins ) : array() ) );
+        }
+
+        private function rest_pay( $request, $member ) {
+            $asked = array();
+
+            foreach ( array( 'file', 'price', 'way', 'amount', 'currency', 'agreed', 'return' ) as $name ) {
+                $asked[ $name ] = $request->get_param( $name );
+            }
+
+            $agreed = null === $asked['agreed'] ? array() : $asked['agreed'];
+            $right  = is_int( $asked['price'] ) && $asked['price'] > 0 && ( null === $asked['file'] || ( is_int( $asked['file'] ) && $asked['file'] >= 0 ) ) && is_int( $asked['amount'] ) && $asked['amount'] > 0
+                && is_string( $asked['way'] ) && preg_match( '/^[\w:.-]{1,64}$/D', $asked['way'] ) && 'coins' !== $asked['way']
+                && is_string( $asked['currency'] ) && preg_match( '/^[A-Za-z]{3,10}$/D', $asked['currency'] )
+                && is_array( $agreed ) && count( $agreed ) < 20 && $agreed === array_filter( $agreed, 'is_string' );
+
+            if ( ! $right ) {
+                return self::no( 'locked_price', _x( 'Look at the price again.', 'Locked messages', 'bp-better-messages' ), 400 );
+            }
+
+            $done = $this->pay( $member, (int) $request['send'], (int) $asked['file'], $asked['price'], $asked['way'], array(
+                'amount'   => $asked['amount'],
+                'currency' => $asked['currency'],
+                'agreed'   => array_values( $agreed ),
+                'return'   => $this->way_back( $member, (int) $request['send'], (int) $asked['file'], $asked['return'] ),
+            ) );
+
+            return true === $done ? $this->opened( $member, (int) $request['send'] ) : $done;
+        }
+
+        private function rest_payment( $member, $send_id, $file ) {
+            $is   = $this->payment( $member, $send_id, $file );
+            $send = $this->sent( $send_id );
+            $more = true === $is ? $this->opened( $member, $send_id ) : array();
+
+            if ( is_wp_error( $is ) || is_wp_error( $more ) ) {
+                return is_wp_error( $is ) ? $is : $more;
+            }
+
+            return ( true === $is ? array( 'state' => 'paid', 'said' => $this->said_of( $send->item, $member, $file ) ) : $is ) + array( 'thread' => $send->thread_id, 'message' => $send->message_id ) + $more;
+        }
+
+        private function said_of( $item, $member, $file ) {
+            $row = ( (array) $this->mine( $item, $member ) )[ $file ] ?? null;
+            $is  = $row && 'open' === $row->state && self::is_money( $row->ticket ) && $this->payments() ? $this->payments()->payment( $row->ticket ) : null;
+
+            return 'paid' === ( $is['state'] ?? '' ) && is_string( $is['said'] ?? null ) ? $is['said'] : '';
+        }
+
+        private function way_back( $member, $send_id, $file, $url ) {
+            $url  = is_string( $url ) && strlen( $url ) <= 1000 ? wp_validate_redirect( esc_url_raw( $url ), '' ) : '';
+            $send = '' === $url ? $this->sent( $send_id ) : null;
+
+            if ( $send ) {
+                $url = Better_Messages()->functions->get_user_messages_url( $member, $send->thread_id );
+            }
+
+            return add_query_arg( self::BACK, $send_id . '.' . $file, '' === $url ? home_url( '/' ) : $url );
         }
 
         private function rest_open( $request, $member ) {
@@ -1577,13 +2315,13 @@ if ( ! class_exists( 'Better_Messages_Locked' ) ) :
             $done  = is_int( $price ) && $price > 0 && ( null === $file || is_int( $file ) ) ? $this->open( $member, (int) $request['send'], (int) $file, $price ) :
                 self::no( 'locked_price', _x( 'Look at the price again.', 'Locked messages', 'bp-better-messages' ), 400 );
 
-            if ( is_wp_error( $done ) ) {
-                return $done;
-            }
+            return is_wp_error( $done ) ? $done : $this->opened( $member, (int) $request['send'] );
+        }
 
-            $content = $this->content( $member, (int) $request['send'] );
+        private function opened( $member, $send_id ) {
+            $content = $this->content( $member, $send_id );
 
-            return is_wp_error( $content ) ? $content : array( 'me' => $this->state_of( $this->sent( (int) $request['send'] ), $member ) ) + $content;
+            return is_wp_error( $content ) ? $content : array( 'me' => $this->state_of( $this->sent( $send_id ), $member ) ) + $content;
         }
 
         public function exporter( $exporters ) {

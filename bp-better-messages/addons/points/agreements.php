@@ -61,7 +61,7 @@ final class Better_Messages_Points_Agreements
             'thread' => (int) $target['thread'],
             'code' => $refused ? $outcome->get_error_code() : '',
             'coins' => is_array( $details ) ? (int) ( $details['coins'] ?? 0 ) : 0,
-        ] + self::terms( (int) $target['thread'], $target['thread'] ? [] : $target['recipients'], $member );
+        ] + self::short( $details ) + self::terms( (int) $target['thread'], $target['thread'] ? [] : $target['recipients'], $member );
         if ( is_wp_error( $response ) ) {
             $data = $response->get_error_data();
             $response->add_data( [ 'points' => $points ] + ( is_array( $data ) ? $data : [] ) );
@@ -76,6 +76,12 @@ final class Better_Messages_Points_Agreements
             $answer->set_data( $data + [ 'points' => $points ] );
         }
         return $answer;
+    }
+
+    private static function short( $details )
+    {
+        $missing = is_array( $details ) ? $details['missing'] ?? 0 : 0;
+        return is_int( $missing ) && $missing > 0 ? [ 'short' => array_intersect_key( $details, [ 'missing' => 1, 'bought' => 1, 'mode' => 1 ] ) ] : [];
     }
 
     private static function note( $target, $member, $consent, $outcome )
@@ -193,13 +199,15 @@ final class Better_Messages_Points_Agreements
         if ( $space ) {
             return [ 'kind' => 'space', 'id' => $space ];
         }
-        $room = (int) $functions->get_thread_meta( $thread, 'chat_id' );
-        if ( ! $room ) {
-            return null;
-        }
-        $rooms = get_option( 'wordplus_stream_rooms', [] );
-        $stream = is_array( $rooms ) ? (int) ( $rooms[ $room ] ?? 0 ) : 0;
-        return $stream || '' !== (string) get_post_meta( $room, '_wordplus_stream_made', true ) ? [ 'kind' => 'stream', 'id' => $stream ] : null;
+        return Better_Messages()->network->of_thread( $thread, static function () use ( $thread ) {
+            $room = Better_Messages()->network->linked_id( $thread, 'chat_id' );
+            if ( ! $room ) {
+                return null;
+            }
+            $rooms = get_option( 'wordplus_stream_rooms', [] );
+            $stream = is_array( $rooms ) ? (int) ( $rooms[ $room ] ?? 0 ) : 0;
+            return $stream || '' !== (string) get_post_meta( $room, '_wordplus_stream_made', true ) ? [ 'kind' => 'stream', 'id' => $stream ] : null;
+        } );
     }
 
     public static function owner( $thread, $member )

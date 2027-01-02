@@ -741,6 +741,10 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
                 $map['attachments'] = $attachments;
             }
 
+            if ( ! empty( $files ) && Better_Messages()->network->is_active() ) {
+                $map[ Better_Messages_Network::FILES_SITE ] = get_current_blog_id();
+            }
+
             if ( ! empty( $meta['reply_to'] ) ) {
                 $map['reply_to'] = (int) $meta['reply_to'];
             }
@@ -814,7 +818,7 @@ if ( ! class_exists( 'Better_Messages_Scheduled_Messages' ) ) :
             add_filter( 'delete_bm_message_metadata', array( $this, 'preview_meta_write' ), 1, 4 );
 
             try {
-                $meta = apply_filters( 'better_messages_rest_message_meta', array(), $id, $thread_id, $content );
+                $meta = Better_Messages()->network->message_meta( $id, $thread_id, $content );
                 $html = Better_Messages()->functions->format_message( $content, $id, 'stack', $sender_id );
             } finally {
                 remove_filter( 'get_bm_message_metadata', array( $this, 'preview_meta_read' ), 1 );

@@ -112,10 +112,6 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
                 $this->flush_gif_cache();
             }
 
-            if ( isset( $differed['emojiSet'] ) && current_user_can( 'manage_options' ) && method_exists( $this->emoji(), 'fetch_data' ) ) {
-                $this->emoji()->fetch_data( (string) $differed['emojiSet'], 15 );
-            }
-
             if ( $emoji ) {
                 $this->emoji()->delete_data();
             }
@@ -227,6 +223,11 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
         {
             if ( null === $this->emoji ) {
                 require_once __DIR__ . '/pickers/class-emoji.php';
+
+                if ( $this->sdk->has_part( 'emoji-cdn' ) ) {
+                    require_once $this->sdk->path( 'src/pickers/class-emoji-cdn.php' );
+                }
+
                 $root        = dirname( __DIR__ );
                 $this->emoji = new WordPlus_SDK_Emoji( $this, $root, plugins_url( '', $root . '/start.php' ), $this->sdk->version() );
             }
@@ -288,7 +289,7 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
         {
             $args   = array_merge( array( 'cdn' => false, 'gifs' => true, 'direct' => true, 'stickers' => false, 'dark' => false ), $args );
             $emoji  = $this->emoji();
-            $own    = ! $args['cdn'] || 'self-hosted' === (string) $this->settings()['emojiSpriteDelivery'];
+            $own    = ! $args['cdn'] || ! $emoji->cdn_shipped() || 'self-hosted' === (string) $this->settings()['emojiSpriteDelivery'];
             $images = $own ? $emoji->text_config( '', false ) : array( 'set' => 'native' );
             $sprite = 'native' === $images['set'] ? $emoji->sprite_url( (bool) $args['cdn'] ) : '';
             $gifs   = $args['gifs'] ? $this->active_gif_provider() : null;
@@ -466,8 +467,8 @@ if ( ! class_exists( 'WordPlus_SDK_Pickers' ) ) {
             global $wpdb;
 
             $wpdb->query( $wpdb->prepare(
-                "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
-                $wpdb->esc_like( '_transient_wplus_gifs_' ) . '%',
+                "DELETE FROM %i WHERE option_name LIKE %s OR option_name LIKE %s",
+                $wpdb->options, $wpdb->esc_like( '_transient_wplus_gifs_' ) . '%',
                 $wpdb->esc_like( '_transient_timeout_wplus_gifs_' ) . '%'
             ) );
         }

@@ -4,7 +4,7 @@
     Plugin Name: Better Messages
     Plugin URI: https://www.wordplus.org
     Description: Realtime private messaging system for WordPress
-    Version: 3.3.8
+    Version: 3.3.9
     Author: WordPlus
     Author URI: https://www.wordplus.org
     Requires PHP: 7.4
@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 if ( ! class_exists( 'Better_Messages' ) ) {
     class Better_Messages
     {
-        public  $version = '3.3.8';
+        public  $version = '3.3.9';
 
         public  $db_version = '3.0.0';
 
@@ -81,6 +81,8 @@ if ( ! class_exists( 'Better_Messages' ) ) {
         public $guests;
 
         public $encryption;
+
+        public $network;
 
         public $cleaner;
 
@@ -186,6 +188,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             require_once __DIR__ . '/inc/worker.php';
             require_once __DIR__ . '/inc/asset-versions.php';
             require_once __DIR__ . '/inc/functions.php';
+            require_once __DIR__ . '/inc/network.php';
             require_once __DIR__ . '/inc/encryption.php';
             require_once __DIR__ . '/inc/encryption-files.php';
             if ( class_exists( 'BP_Component' ) ) {
@@ -200,6 +203,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             require_once __DIR__ . '/inc/notification-levels.php';
             require_once __DIR__ . '/inc/push-content.php';
             require_once __DIR__ . '/inc/chats.php';
+            require_once __DIR__ . '/inc/chat-room-previews.php';
             require_once __DIR__ . '/inc/mini-list.php';
             require_once __DIR__ . '/inc/navigation.php';
             require_once __DIR__ . '/inc/offers.php';
@@ -223,6 +227,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             require_once __DIR__ . '/inc/message-requests.php';
             require_once __DIR__ . '/inc/guests.php';
             require_once __DIR__ . '/inc/profiles.php';
+            require_once __DIR__ . '/inc/guest-joins.php';
             require_once __DIR__ . '/inc/design.php';
             require_once __DIR__ . '/inc/assistant.php';
             require_once __DIR__ . '/inc/get-started.php';
@@ -264,6 +269,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
         {
             $this->worker = Better_Messages_Worker();
             $this->functions = Better_Messages_Functions();
+            $this->network = Better_Messages_Network();
             $this->encryption = Better_Messages_Encryption();
             Better_Messages_Encryption_Files::instance();
             $this->options = Better_Messages_Options();
@@ -273,6 +279,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             $this->users  = Better_Messages_Users();
             $this->guests = Better_Messages_Guests();
             Better_Messages_Profiles();
+            Better_Messages_Guest_Joins();
 
             $this->notifications = Better_Messages_Notifications();
             $this->notification_levels = Better_Messages_Notification_Levels();
@@ -306,6 +313,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             Better_Messages_Refused_Messages();
             Better_Messages_Message_Addresses();
             Better_Messages_Message_Quotes();
+            Better_Messages_Chat_Room_Previews();
             Better_Messages_Transcripts();
             Better_Messages_Group_Calls_Log();
             $this->moderation   = Better_Messages_Moderation();
@@ -835,6 +843,8 @@ if ( ! class_exists( 'Better_Messages' ) ) {
 
             wp_enqueue_script( 'better-messages' );
 
+            Better_Messages_Guest_Joins()->enqueue();
+
             $this->js_loaded = true;
         }
 
@@ -983,9 +993,9 @@ if ( ! class_exists( 'Better_Messages' ) ) {
             'mobile',
             'miniWidgetsOrder', 'sidePanelTabsOrder', 'mobileTabsOrder',
             'color', 'darkColor', 'locale', 'widgetsPosition',
-            'datePosition', 'timeFormat', 'avatars', 'avatarsSelf', 'subName',
+            'datePosition', 'timeFormat', 'timeZone', 'siteTimeZone', 'avatars', 'avatarsSelf', 'subName',
             'typingPosition',
-            'formattingButtons', 'mobileFormattingButtons', 'miniFormattingButtons', 'formattingButtonsList',
+            'formattingButtons', 'mobileFormattingButtons', 'miniFormattingButtons', 'formattingButtonsList', 'largerMessageField',
             'bubbleFill', 'messagesLayout', 'dateEnabled', 'dateSticky', 'showAvatarGroup', 'messengerFill',
             'threadMenuButton', 'mobileThreadMenuButton', 'miniChatsMessageButtons', 'mobileMessageButtons',
             'miniChatsAvatars',
@@ -1124,6 +1134,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'myProfile'             => ( $this->settings['myProfileButton'] == '1' ? '1' : '0' ),
                 'replies'               => ( $this->settings['enableReplies'] == '1' ? '1' : '0' ),
                 'selfReplies'           => ( $this->settings['enableSelfReplies'] == '1' ? '1' : '0' ),
+                'selfQuotes'            => ( $this->settings['enableSelfQuotes'] == '1' ? '1' : '0' ),
                 'privateReplies'        => ( $this->settings['privateReplies'] == '1' ? '1' : '0' ),
                 'forwardMessages'       => ( $this->settings['enableForwardMessages'] == '1' && $db_reads ? '1' : '0' ),
                 'systemMessagesShowActor' => ( ( $this->settings['systemMessagesShowActor'] ?? '0' ) === '1' ? '1' : '0' ),
@@ -1153,6 +1164,11 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'search'                => ( $this->settings['disableSearch'] == '1' ? '0' : '1' ),
                 'datePosition'          =>  Better_Messages_Design::instance()->get_design_option( 'datePosition', 'message' ),
                 'timeFormat'            =>  Better_Messages_Design::instance()->get_design_option( 'timeFormat', '24' ),
+                'timeZone'              =>  Better_Messages_Design::instance()->get_design_option( 'timeZone', 'device' ),
+                'siteTimeZone'          => array(
+                    'name'   => (string) get_option( 'timezone_string' ),
+                    'offset' => (int) ( wp_timezone()->getOffset( new DateTime( 'now', new DateTimeZone( 'UTC' ) ) ) / 60 ),
+                ),
                 'avatars'               =>  Better_Messages_Design::instance()->get_design_option( 'avatarsList', 'show' ),
                 'avatarsSelf'           => ( Better_Messages_Design::instance()->get_design_option( 'showAvatarSelf', true ) ? '1' : '0' ),
                 'miniChatsAvatars'      => ( Better_Messages_Design::instance()->get_design_option( 'miniChatsAvatars', true ) ? '1' : '0' ),
@@ -1164,6 +1180,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'mobileFormattingButtons' => (string) Better_Messages_Design::instance()->get_design_option( 'mobileFormattingButtons', 'hidden' ),
                 'miniFormattingButtons'   => (string) Better_Messages_Design::instance()->get_design_option( 'miniFormattingButtons', 'selection' ),
                 'formattingButtonsList'   => (string) Better_Messages_Design::instance()->get_design_option( 'formattingButtonsList', 'bold,italic,underline,strike,bulleted,numbered,heading1,heading2,heading3,link' ),
+                'largerMessageField'      => (string) Better_Messages_Design::instance()->get_design_option( 'largerMessageField', 'long' ),
                 'bubbleFill'              => (string) Better_Messages_Design::instance()->get_design_option( 'bubbleFill', 'filled' ),
                 'messagesLayout'          => (string) Better_Messages_Design::instance()->get_design_option( 'messagesLayout', 'default' ),
                 'dateEnabled'             => ( Better_Messages_Design::instance()->get_design_option( 'dateEnabled', true ) ? '1' : '0' ),
@@ -1229,6 +1246,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                 'widgetChatRoomsShowSearch' => ( ( $this->settings['widgetChatRoomsShowSearch'] ?? '1' ) === '1' ? '1' : '0' ),
                 'widgetUsersShowSearch'     => ( ( $this->settings['widgetUsersShowSearch']     ?? '1' ) === '1' ? '1' : '0' ),
                 'chatRoomsJoinOnClick'      => ( ( $this->settings['chatRoomsJoinOnClick']      ?? '1' ) === '1' ? '1' : '0' ),
+                'chatRoomsShowLastMessage'  => ( ( $this->settings['chatRoomsShowLastMessage']  ?? '0' ) === '1' ? '1' : '0' ),
                 'combinedChats'          => ( $this->realtime && $this->settings['combinedChatsEnable'] == '1' ? '1' : '0' ),
                 'miniWidgetsStyle'       => ( $this->settings['miniWidgetsStyle'] ?? 'classic' ),
                 'widgetsPosition'        => Better_Messages_Design::instance()->get_design_option( 'widgetsPosition', 'right' ),
@@ -1514,6 +1532,7 @@ if ( ! class_exists( 'Better_Messages' ) ) {
                     }
                     $local_tell = $this->settings['callsLocalCaptureTell'] ?? 'recording';
                     $script_variables['callsLocalCaptureTell'] = in_array( $local_tell, array( 'none', 'recording', 'all', 'ask' ), true ) ? $local_tell : 'recording';
+                    $script_variables['callsMissingBackground'] = ( $this->settings['callsMissingBackground'] ?? 'hold' ) === 'tell' ? 'tell' : 'hold';
                     $call_reactions = Better_Messages_Options::call_reactions( $this->settings );
                     if ( $call_reactions !== null ) {
                         $script_variables['callReactions'] = $call_reactions;

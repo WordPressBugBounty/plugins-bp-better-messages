@@ -404,7 +404,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors' ) ) {
             if ( ! wp_script_is( self::HANDLE, 'registered' ) ) {
                 wp_register_script( self::HANDLE, $this->sdk->url( 'visitors/visitor.min.js' ), array(), $this->sdk->asset_version( 'visitors/visitor.min.js' ), false );
                 wp_add_inline_script( self::HANDLE, 'window.wordplusVisitorConfig = ' . wp_json_encode( array(
-                    'endpoint' => rest_url( 'wordplus/v1/visitors' ),
+                    'endpoint' => ! method_exists( $this->sdk, 'pages_make_visitors' ) || $this->sdk->pages_make_visitors() ? rest_url( 'wordplus/v1/visitors' ) : '',
                 ) ) . ';', 'before' );
             }
 
@@ -420,11 +420,23 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
 
         const SCHEMA_OPTION = 'wordplus_visitors_db';
 
+        const NUMBERS       = 'wordplus_visitor_numbers';
+        const NETWORK_START = 1500000000;
+
+        const END = 2000000000;
+
         public function __construct()
+        {
+            $this->table();
+        }
+
+        private function table()
         {
             global $wpdb;
 
             WordPlus_SDK::name_table( 'wordplus_visitors', $wpdb->prefix . 'wordplus_visitors' );
+
+            return $wpdb->wordplus_visitors;
         }
 
         private function exists()
@@ -442,9 +454,9 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
 
             require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-            $table = $wpdb->wordplus_visitors;
+            $table = $this->table();
 
-            dbDelta( "CREATE TABLE {$table} (
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   number bigint(20) unsigned DEFAULT NULL,
   kind varchar(20) NOT NULL DEFAULT 'visitor',
@@ -455,7 +467,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
   PRIMARY KEY  (id),
   UNIQUE KEY number (number),
   KEY user_id (user_id)
-) " . $wpdb->get_charset_collate() . ';' );
+) ", $table ) . $wpdb->get_charset_collate() . ';' );
 
             if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
                 return false;
@@ -470,8 +482,12 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->wordplus_visitors}" );
+            $wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $this->table() ) );
             delete_option( self::SCHEMA_OPTION );
+
+            if ( is_multisite() && array() === $this->tables_of_network() ) {
+                $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $this->numbers() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+            }
         }
 
         public function insert( $kind, $secret_hash )
@@ -483,13 +499,18 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
             }
 
             $now = current_time( 'mysql', true );
-
-            if ( ! $wpdb->insert( $wpdb->wordplus_visitors, array(
+            $row = array(
                 'kind'        => (string) $kind,
                 'secret_hash' => (string) $secret_hash,
                 'created_at'  => $now,
                 'seen_at'     => $now,
-            ) ) ) {
+            );
+
+            if ( is_multisite() ) {
+                return $this->insert_on_network( $row );
+            }
+
+            if ( ! $wpdb->insert( $this->table(), $row ) ) {
                 return 0;
             }
 
@@ -502,6 +523,120 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
             return $number;
         }
 
+        private function insert_on_network( array $row )
+        {
+            global $wpdb;
+
+            for ( $attempt = 0; $attempt < 2; $attempt++ ) {
+                $number = $this->next_number();
+
+                if ( 0 === $number ) {
+                    return 0;
+                }
+
+                $quiet = $wpdb->suppress_errors( true );
+                $kept  = $wpdb->insert( $this->table(), array( 'number' => $number ) + $row );
+                $wpdb->suppress_errors( $quiet );
+
+                if ( $kept ) {
+                    return $number;
+                }
+
+                $highest = $this->highest( array( $this->table() ) );
+
+                if ( $highest < $number || ! $this->pass_number( $highest ) ) {
+                    return 0;
+                }
+            }
+
+            return 0;
+        }
+
+        private function next_number()
+        {
+            $number = $this->add_number();
+
+            if ( $number < self::NETWORK_START ) {
+                $number = $this->begin_numbers() ? $this->add_number() : 0;
+            }
+
+            return $number >= self::NETWORK_START && $number < self::END ? $number : 0;
+        }
+
+        private function add_number()
+        {
+            global $wpdb;
+
+            $quiet = $wpdb->suppress_errors( true );
+            $added = $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (blog_id) VALUES (%d)', $this->numbers(), get_current_blog_id() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $wpdb->suppress_errors( $quiet );
+
+            return $added ? (int) $wpdb->insert_id : 0;
+        }
+
+        private function begin_numbers()
+        {
+            global $wpdb;
+
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+            $table = $this->numbers();
+
+            dbDelta( $wpdb->prepare( "CREATE TABLE %i (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  blog_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY  (id)
+) ", $table ) . $wpdb->get_charset_collate() . ';' );
+
+            if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                return false;
+            }
+
+            return $this->pass_number( max( self::NETWORK_START + random_int( 0, 400000000 ), $this->highest( $this->tables_of_network() ) ) );
+        }
+
+        private function pass_number( $number )
+        {
+            global $wpdb;
+
+            if ( $number < self::NETWORK_START || $number >= self::END ) {
+                return false;
+            }
+
+            $quiet = $wpdb->suppress_errors( true );
+            $held  = false !== $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (id, blog_id) VALUES (%d, %d)', $this->numbers(), (int) $number, get_current_blog_id() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $wpdb->suppress_errors( $quiet );
+
+            return $held;
+        }
+
+        private function numbers()
+        {
+            global $wpdb;
+
+            return $wpdb->base_prefix . self::NUMBERS;
+        }
+
+        private function tables_of_network()
+        {
+            global $wpdb;
+
+            return (array) $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->base_prefix ) . '%' . $wpdb->esc_like( 'wordplus_visitors' ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        }
+
+        private function highest( array $tables )
+        {
+            global $wpdb;
+
+            $highest = 0;
+
+            foreach ( $tables as $table ) {
+                $highest = max( $highest, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(number) FROM %i WHERE number < %d', $table, self::END ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            }
+
+            return $highest;
+        }
+
         public function skip_past( $number )
         {
             global $wpdb;
@@ -512,19 +647,25 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
                 return false;
             }
 
-            if ( (int) $wpdb->get_var( "SELECT COALESCE( MAX(id), 0 ) FROM {$wpdb->wordplus_visitors}" ) < $id ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            if ( is_multisite() ) {
+                return (int) $number < self::NETWORK_START || $this->pass_number( (int) $number ) || ( $this->begin_numbers() && $this->pass_number( (int) $number ) );
+            }
+
+            $this->table();
+
+            if ( (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE( MAX(id), 0 ) FROM %i", $wpdb->wordplus_visitors ) ) < $id ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
                 $now = current_time( 'mysql', true );
 
                 $wpdb->query( $wpdb->prepare(
-                    "INSERT IGNORE INTO {$wpdb->wordplus_visitors} (id, number, kind, secret_hash, created_at, seen_at) VALUES (%d, %d, 'visitor', '', %s, %s)",
-                    $id,
+                    "INSERT IGNORE INTO %i (id, number, kind, secret_hash, created_at, seen_at) VALUES (%d, %d, 'visitor', '', %s, %s)",
+                    $wpdb->wordplus_visitors, $id,
                     (int) $number,
                     $now,
                     $now
                 ) );
             }
 
-            return (int) $wpdb->get_var( "SELECT COALESCE( MAX(id), 0 ) FROM {$wpdb->wordplus_visitors}" ) >= $id; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE( MAX(id), 0 ) FROM %i", $wpdb->wordplus_visitors ) ) >= $id; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         }
 
         public function insert_at( $number, $kind, $secret_hash )
@@ -538,8 +679,8 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
             $now = current_time( 'mysql', true );
 
             return 1 === (int) $wpdb->query( $wpdb->prepare(
-                "INSERT IGNORE INTO {$wpdb->wordplus_visitors} (number, kind, secret_hash, created_at, seen_at) VALUES (%d, %s, %s, %s, %s)",
-                (int) $number,
+                "INSERT IGNORE INTO %i (number, kind, secret_hash, created_at, seen_at) VALUES (%d, %s, %s, %s, %s)",
+                $this->table(), (int) $number,
                 (string) $kind,
                 (string) $secret_hash,
                 $now,
@@ -559,7 +700,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
             $added = 0;
 
             foreach ( $rows as $row ) {
-                $added += (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->wordplus_visitors} (number, kind, secret_hash, created_at, seen_at) VALUES (%d, %s, %s, %s, %s)", (int) $row[0], (string) $row[1], (string) $row[2], $now, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                $added += (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO %i (number, kind, secret_hash, created_at, seen_at) VALUES (%d, %s, %s, %s, %s)", $this->table(), (int) $row[0], (string) $row[1], (string) $row[2], $now, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
             }
 
             return $added;
@@ -574,8 +715,8 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
             }
 
             $row = $wpdb->get_row( $wpdb->prepare(
-                "SELECT number, kind, secret_hash, user_id, seen_at FROM {$wpdb->wordplus_visitors} WHERE number = %d",
-                (int) $number
+                "SELECT number, kind, secret_hash, user_id, seen_at FROM %i WHERE number = %d",
+                $this->table(), (int) $number
             ), ARRAY_A );
 
             if ( ! is_array( $row ) ) {
@@ -595,7 +736,7 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
         {
             global $wpdb;
 
-            $wpdb->update( $wpdb->wordplus_visitors, array( 'seen_at' => current_time( 'mysql', true ) ), array( 'number' => (int) $number ) );
+            $wpdb->update( $this->table(), array( 'seen_at' => current_time( 'mysql', true ) ), array( 'number' => (int) $number ) );
         }
 
         public function link( $number, $user_id )
@@ -603,8 +744,8 @@ if ( ! class_exists( 'WordPlus_SDK_Visitors_Table' ) ) {
             global $wpdb;
 
             return 1 === (int) $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->wordplus_visitors} SET user_id = %d WHERE number = %d AND user_id = 0",
-                (int) $user_id,
+                "UPDATE %i SET user_id = %d WHERE number = %d AND user_id = 0",
+                $this->table(), (int) $user_id,
                 (int) $number
             ) );
         }

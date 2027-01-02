@@ -406,15 +406,19 @@ if ( ! class_exists( 'Better_Messages_AI_Provider' ) ) {
                 return $parts;
             }
 
-            foreach ( $attachments as $id => $url ) {
-                $part = $this->attachment_part( $id, $bot_settings, $context );
+            return Better_Messages()->network->of_files( $message_id, function () use ( $message_id, $attachments, $bot_settings, $context ) {
+                $parts = array();
 
-                if ( $part ) {
-                    $parts[] = $part;
+                foreach ( Better_Messages()->network->has_files_here( $message_id ) ? $attachments : array() as $id => $url ) {
+                    $part = $this->attachment_part( $id, $bot_settings, $context );
+
+                    if ( $part ) {
+                        $parts[] = $part;
+                    }
                 }
-            }
 
-            return $parts;
+                return $parts;
+            } );
         }
 
         protected function sampling_request( $bot_settings )

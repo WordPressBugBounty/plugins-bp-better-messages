@@ -191,6 +191,7 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
                 'appearance'      => $this->appearance_changed(),
                 'related'          => $this->related_plugins(),
                 'relatedDismissed' => $this->related_dismissed(),
+                'polyCommunity'    => $this->related_plugin( 'poly-community' ),
                 'detected'        => array(
                     'hasPolyCommunity'    => function_exists( 'Poly_Community' ),
                     'hasWpForo'           => defined( 'WPFORO_VERSION' ),
@@ -210,49 +211,79 @@ if ( ! class_exists( 'Better_Messages_Get_Started' ) ) :
 
         public function related_plugins()
         {
-            $active = array(
-                'evo-support'          => defined( 'EVO_SUPPORT_VERSION' ),
-                'poly-community'       => function_exists( 'Poly_Community' ),
-                'wordplus-live-stream' => defined( 'WORDPLUS_STREAM_VERSION' ),
-                'wordplus-payments'    => defined( 'WORDPLUS_PAYMENTS_PLUGIN_FILE' ),
-            );
-
             $installed = $this->installed_related();
             $plugins   = array();
 
             foreach ( self::RELATED as $slug => $plugin ) {
-                if ( empty( $active[ $slug ] ) && ! ( is_php_version_compatible( $plugin['php'] ) && is_wp_version_compatible( isset( $plugin['wp'] ) ? $plugin['wp'] : '' ) ) ) {
-                    continue;
+                if ( $this->related_active( $slug ) || ( is_php_version_compatible( $plugin['php'] ) && is_wp_version_compatible( isset( $plugin['wp'] ) ? $plugin['wp'] : '' ) ) ) {
+                    $plugins[] = $this->related_row( $slug, $installed );
                 }
-
-                $action     = '';
-                $action_url = '';
-
-                if ( ! empty( $active[ $slug ] ) ) {
-                    $action = 'active';
-                } else if ( isset( $installed[ $slug ] ) ) {
-                    if ( current_user_can( 'activate_plugins' ) ) {
-                        $file       = $installed[ $slug ];
-                        $action     = 'activate';
-                        $action_url = add_query_arg( '_wpnonce', wp_create_nonce( 'activate-plugin_' . $file ), admin_url( 'plugins.php?action=activate&plugin=' . rawurlencode( $file ) ) );
-                    }
-                } else if ( $plugin['listed'] && current_user_can( 'install_plugins' ) ) {
-                    $search     = 'plugin-install.php?tab=search&type=term&s=' . rawurlencode( $slug );
-                    $action     = 'install';
-                    $action_url = is_multisite() ? network_admin_url( $search ) : admin_url( $search );
-                }
-
-                $plugins[] = array(
-                    'slug'      => $slug,
-                    'name'      => $plugin['name'],
-                    'icon'      => Better_Messages()->url . 'assets/images/plugins/' . $slug . '.png',
-                    'url'       => $plugin['url'],
-                    'action'    => $action,
-                    'actionUrl' => $action_url,
-                );
             }
 
             return $plugins;
+        }
+
+        public function related_plugin( $slug )
+        {
+            $row        = $this->related_row( $slug, $this->installed_related() );
+            $row['php'] = null;
+
+            if ( 'active' !== $row['action'] && ! is_php_version_compatible( self::RELATED[ $slug ]['php'] ) ) {
+                $row['action']    = '';
+                $row['actionUrl'] = '';
+                $row['php']       = array(
+                    'needs' => self::RELATED[ $slug ]['php'],
+                    'has'   => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+                );
+            }
+
+            return $row;
+        }
+
+        private function related_active( $slug )
+        {
+            switch ( $slug ) {
+                case 'evo-support':
+                    return defined( 'EVO_SUPPORT_VERSION' );
+                case 'poly-community':
+                    return function_exists( 'Poly_Community' );
+                case 'wordplus-live-stream':
+                    return defined( 'WORDPLUS_STREAM_VERSION' );
+                case 'wordplus-payments':
+                    return defined( 'WORDPLUS_PAYMENTS_PLUGIN_FILE' );
+            }
+
+            return false;
+        }
+
+        private function related_row( $slug, $installed )
+        {
+            $plugin     = self::RELATED[ $slug ];
+            $action     = '';
+            $action_url = '';
+
+            if ( $this->related_active( $slug ) ) {
+                $action = 'active';
+            } else if ( isset( $installed[ $slug ] ) ) {
+                if ( current_user_can( 'activate_plugins' ) ) {
+                    $file       = $installed[ $slug ];
+                    $action     = 'activate';
+                    $action_url = add_query_arg( '_wpnonce', wp_create_nonce( 'activate-plugin_' . $file ), admin_url( 'plugins.php?action=activate&plugin=' . rawurlencode( $file ) ) );
+                }
+            } else if ( $plugin['listed'] && current_user_can( 'install_plugins' ) ) {
+                $search     = 'plugin-install.php?tab=search&type=term&s=' . rawurlencode( $slug );
+                $action     = 'install';
+                $action_url = is_multisite() ? network_admin_url( $search ) : admin_url( $search );
+            }
+
+            return array(
+                'slug'      => $slug,
+                'name'      => $plugin['name'],
+                'icon'      => Better_Messages()->url . 'assets/images/plugins/' . $slug . '.png',
+                'url'       => $plugin['url'],
+                'action'    => $action,
+                'actionUrl' => $action_url,
+            );
         }
 
         private function installed_related()

@@ -192,10 +192,20 @@ if ( !class_exists( 'Better_Messages_Cleaner' ) ):
                     $attachment_id = Better_Messages()->functions->get_message_meta( $message_id, $meta_key, true );
 
                     if ( $attachment_id ) {
-                        $file_path = get_attached_file( (int) $attachment_id );
-                        wp_delete_attachment( (int) $attachment_id, true );
-                        if ( $file_path && function_exists( 'Better_Messages_Files' ) ) {
-                            Better_Messages()->files->cleanup_empty_directories( $file_path );
+                        Better_Messages()->network->of_files( $message_id, function () use ( $attachment_id, $message_id ) {
+                            if ( ! Better_Messages()->network->is_file_of( $attachment_id, $message_id ) ) {
+                                return;
+                            }
+
+                            $file_path = get_attached_file( (int) $attachment_id );
+                            wp_delete_attachment( (int) $attachment_id, true );
+                            if ( $file_path && function_exists( 'Better_Messages_Files' ) ) {
+                                Better_Messages()->files->cleanup_empty_directories( $file_path );
+                            }
+                        } );
+
+                        if ( ! Better_Messages()->network->knows_files_site( $message_id ) ) {
+                            Better_Messages()->network->keep_files_left( $message_id );
                         }
                     }
 

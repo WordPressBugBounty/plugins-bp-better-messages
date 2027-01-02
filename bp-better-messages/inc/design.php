@@ -801,7 +801,7 @@ class Better_Messages_Design {
             . '.bm-preview-stage { display: flex; height: 100vh; height: 100dvh; padding: 0; box-sizing: border-box; }'
             . '.bm-preview-stage > .bm-wrap-main { flex: 1 1 auto; min-width: 0; min-height: 0; }'
             . '.bm-preview-stage .bm-composer, .bm-preview-stage .bm-composer * { pointer-events: none; user-select: none; }'
-            . '.bm-preview-stage .bm-composer .bm-editor-content, .bm-preview-stage .bm-composer .bm-editor-content *, .bm-preview-stage .bm-composer .bm-format-toolbar, .bm-preview-stage .bm-composer .bm-format-toolbar *, .bm-preview-stage .bm-composer .bm-composer__format, .bm-preview-stage .bm-composer .bm-composer__format * { pointer-events: auto; }'
+            . '.bm-preview-stage .bm-composer .bm-editor-content, .bm-preview-stage .bm-composer .bm-editor-content *, .bm-preview-stage .bm-composer .bm-format-toolbar, .bm-preview-stage .bm-composer .bm-format-toolbar *, .bm-preview-stage .bm-composer .bm-composer__format, .bm-preview-stage .bm-composer .bm-composer__format *, .bm-preview-stage .bm-composer .bm-composer__size, .bm-preview-stage .bm-composer .bm-composer__size * { pointer-events: auto; }'
             . '.bm-preview-stage .bm-composer .bm-editor-content, .bm-preview-stage .bm-composer .bm-editor-content *, .bm-preview-stage .bm-composer .bm-format-toolbar input { user-select: text; -webkit-user-select: text; }'
             . 'body.bm-preview-surface-widgets .bm-preview-stage { display: block; }'
             . '</style>';

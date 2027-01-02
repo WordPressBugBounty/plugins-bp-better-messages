@@ -780,7 +780,7 @@ if ( ! class_exists( 'Better_Messages_Storage' ) ):
 
         public function rest_api_init()
         {
-            if ( ! $this->has_locations() ) {
+            if ( ! $this->has_locations() && ! Better_Messages()->network->is_active() ) {
                 return;
             }
 
@@ -816,8 +816,41 @@ if ( ! class_exists( 'Better_Messages_Storage' ) ):
 
             return array(
                 'now'   => time(),
-                'links' => (object) $links,
+                'links' => (object) ( $links + $this->links_of_other_subsites( (array) $request->get_param( 'other' ), $user_id ) ),
             );
+        }
+
+        private function links_of_other_subsites( array $wanted, int $user_id ): array
+        {
+            $links   = array();
+            $by_site = array();
+
+            if ( $user_id === 0 || ! Better_Messages()->network->is_active() ) {
+                return $links;
+            }
+
+            foreach ( array_slice( $wanted, 0, 100 ) as $file ) {
+                if ( is_string( $file ) && preg_match( '/^(\d+):(\d+)$/', $file, $match ) && get_site( (int) $match[1] ) ) {
+                    $by_site[ (int) $match[1] ][] = (int) $match[2];
+                }
+            }
+
+            foreach ( $by_site as $site => $ids ) {
+                Better_Messages()->network->run( $site, function () use ( $site, $ids, $user_id, &$links ) {
+                    update_meta_cache( 'post', $ids );
+                    $this->prime( $ids );
+
+                    foreach ( $ids as $attachment_id ) {
+                        $link = Better_Messages_Files()->access_error( $attachment_id, $user_id ) ? null : $this->file_link( $attachment_id );
+
+                        if ( $link ) {
+                            $links[ $site . ':' . $attachment_id ] = $link;
+                        }
+                    }
+                } );
+            }
+
+            return $links;
         }
 
         public function serve_cloud_file( $attachment_id, WP_REST_Request $request )
@@ -970,6 +1003,10 @@ if ( ! class_exists( 'Better_Messages_Storage' ) ):
 
         public function storage_origins( $origins )
         {
+            foreach ( Better_Messages()->network->origins() as $origin ) {
+                $origins[ $origin ] = true;
+            }
+
             if ( Better_Messages()->mobile_app ) {
                 $origins['capacitor://localhost'] = true;
                 $origins['https://localhost']     = true;
@@ -1161,7 +1198,11 @@ if ( ! class_exists( 'Better_Messages_Storage' ) ):
 
             $media = array();
 
-            foreach ( $wpdb->get_results( "SELECT meta_key, meta_value FROM " . bm_get_table( 'meta' ) . " WHERE meta_key IN ('bpbm_voice_messages','bpbm_video_messages') AND meta_value IN ('" . implode( "','", $ids ) . "')" ) as $item ) {
+            foreach ( $wpdb->get_results( "SELECT bm_message_id, meta_key, meta_value FROM " . bm_get_table( 'meta' ) . " WHERE meta_key IN ('bpbm_voice_messages','bpbm_video_messages') AND meta_value IN ('" . implode( "','", $ids ) . "')" ) as $item ) {
+                if ( ! Better_Messages()->network->has_files_here( $item->bm_message_id ) ) {
+                    continue;
+                }
+
                 $media[ (int) $item->meta_value ] = $item->meta_key === 'bpbm_video_messages' ? 'video' : 'voice';
             }
 

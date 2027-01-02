@@ -380,10 +380,12 @@ if ( ! class_exists( 'Better_Messages_Locked_Many' ) ) :
                 return self::no( 'locked_unsure', _x( 'This can’t be counted right now. Try again in a moment.', 'Locked messages', 'bp-better-messages' ), 503 );
             }
 
+            $earns = self::locked()->earns( $member, array( $price ) );
+
             return array(
                 'price' => $may['send']->price, 'chosen' => $people['chosen'], 'missed' => $people['missed'], 'count' => count( $people['people'] ),
                 'next'  => $this->next_day( $member, time(), $may['rules']['days'] ), 'most' => $may['rules']['people'], 'days' => $may['rules']['days'], 'sent' => $sent,
-            );
+            ) + ( null === $earns ? array() : array( 'earns' => $earns ) );
         }
 
         private function next_day( $member, $at, $days ) {
